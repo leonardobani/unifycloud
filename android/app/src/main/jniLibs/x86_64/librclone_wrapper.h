@@ -105,6 +105,10 @@ extern char* CancelTransfer(char* jobId);
 extern char* ClearCompletedTransfers(void);
 extern char* CreatePublicLink(char* remote, char* filePath, int unlink);
 extern char* StartSync(char* srcRemote, char* srcPath, char* dstRemote, char* dstPath, char* syncMode);
+extern char* StartSearch(char* requestJson);
+extern char* GetSearchStatus(char* jobId);
+extern char* CancelSearch(char* jobId);
+extern char* ClearSearch(char* jobId);
 
 #ifdef __cplusplus
 }
