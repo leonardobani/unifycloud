@@ -10,9 +10,9 @@ import 'package:unifycloud/src/providers/favorites_provider.dart';
 import 'package:unifycloud/src/providers/file_explorer_provider.dart';
 import 'package:unifycloud/src/services/file_opener_service.dart';
 import 'package:unifycloud/src/services/rclone_service.dart';
+import 'package:unifycloud/src/ui/screens/add_cloud_screen.dart';
 import 'package:unifycloud/src/ui/screens/file_explorer_screen.dart';
 import 'package:unifycloud/src/ui/screens/home_screen.dart';
-import 'package:unifycloud/src/ui/widgets/add_cloud_dialog.dart';
 import 'package:unifycloud/src/ui/widgets/file_type_icon.dart';
 import 'package:unifycloud/src/ui/widgets/unify_cloud_logo.dart';
 
@@ -234,23 +234,23 @@ void main() {
       await tester.pumpAndSettle();
       expect(accounts.loadRemotesCalls, 1);
 
-      // Connect New Cloud button opens AddCloudDialog
+      // Connect New Cloud button opens full-screen AddCloudScreen
       await tester.tap(find.text(l10n.connectNewCloud));
       await tester.pumpAndSettle();
-      expect(find.byType(AddCloudDialog), findsOneWidget);
-      await tester.tap(find.text(l10n.cancel));
+      expect(find.byType(AddCloudScreen), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.close));
       await tester.pumpAndSettle();
 
-      // Card 3-dots -> Create Vault opens AddCloudDialog preconfigured as crypt
+      // Card 3-dots -> Create Vault opens AddCloudScreen preconfigured as crypt
       final cardMenus = find.byIcon(Icons.more_vert);
       expect(cardMenus, findsNWidgets(2));
       await tester.tap(cardMenus.first);
       await tester.pumpAndSettle();
       await tester.tap(find.text(l10n.createVaultHere));
       await tester.pumpAndSettle();
-      expect(find.byType(AddCloudDialog), findsOneWidget);
+      expect(find.byType(AddCloudScreen), findsOneWidget);
       expect(find.text('MyDrive (drive)'), findsOneWidget);
-      await tester.tap(find.text(l10n.cancel));
+      await tester.tap(find.byIcon(Icons.close));
       await tester.pumpAndSettle();
 
       // Card 3-dots -> Disconnect deletes remote AND removes its favorites

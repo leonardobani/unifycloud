@@ -12,14 +12,29 @@ import '../../providers/file_explorer_provider.dart';
 import '../../providers/search_provider.dart';
 import '../../services/file_opener_service.dart';
 import '../theme/app_theme.dart';
-import '../widgets/add_cloud_dialog.dart';
 import '../widgets/expandable_error_box.dart';
 import '../widgets/file_type_icon.dart';
 import '../widgets/unify_cloud_logo.dart';
+import 'add_cloud_screen.dart';
 
 /// Home screen showing the aggregated storage overview and list of connected cloud providers.
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
+
+  Future<void> _openAddCloudScreen(
+    BuildContext context, {
+    String? initialProvider,
+    String? initialTargetRemote,
+  }) {
+    return Navigator.of(context, rootNavigator: true).push<void>(
+      MaterialPageRoute(
+        builder: (_) => AddCloudScreen(
+          initialProvider: initialProvider,
+          initialTargetRemote: initialTargetRemote,
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -214,12 +229,7 @@ class HomeScreen extends ConsumerWidget {
                       ),
                 ),
                 FilledButton.icon(
-                  onPressed: () {
-                    showDialog<void>(
-                      context: context,
-                      builder: (ctx) => const AddCloudDialog(),
-                    );
-                  },
+                  onPressed: () => _openAddCloudScreen(context),
                   icon: const Icon(Icons.add),
                   label: Text(l10n.connectNewCloud),
                 ),
@@ -267,12 +277,7 @@ class HomeScreen extends ConsumerWidget {
                       ),
                       const SizedBox(height: 20),
                       FilledButton.icon(
-                        onPressed: () {
-                          showDialog<void>(
-                            context: context,
-                            builder: (ctx) => const AddCloudDialog(),
-                          );
-                        },
+                        onPressed: () => _openAddCloudScreen(context),
                         icon: const Icon(Icons.add),
                         label: Text(l10n.addFirstCloud),
                       ),
@@ -397,12 +402,10 @@ class HomeScreen extends ConsumerWidget {
                                     icon: const Icon(Icons.more_vert, size: 20),
                                     onSelected: (action) async {
                                       if (action == 'create_vault') {
-                                        await showDialog<void>(
-                                          context: context,
-                                          builder: (ctx) => AddCloudDialog(
-                                            initialProvider: 'crypt',
-                                            initialTargetRemote: remote.name,
-                                          ),
+                                        await _openAddCloudScreen(
+                                          context,
+                                          initialProvider: 'crypt',
+                                          initialTargetRemote: remote.name,
                                         );
                                       } else if (action == 'delete') {
                                         final confirm = await showDialog<bool>(

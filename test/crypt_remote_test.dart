@@ -4,8 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:unifycloud/l10n/l10n_extension.dart';
 import 'package:unifycloud/src/models/cloud_models.dart';
 import 'package:unifycloud/src/providers/cloud_accounts_provider.dart';
+import 'package:unifycloud/src/ui/screens/add_cloud_screen.dart';
 import 'package:unifycloud/src/ui/theme/app_theme.dart';
-import 'package:unifycloud/src/ui/widgets/add_cloud_dialog.dart';
 
 class _RecordingCloudAccountsNotifier extends Notifier<CloudAccountsState>
     implements CloudAccountsNotifier {
@@ -74,8 +74,8 @@ void main() {
     });
   });
 
-  group('AddCloudDialog Crypt UI, Validation & Submission Tests', () {
-    Widget createDialogApp({
+  group('AddCloudScreen Crypt UI, Validation & Submission Tests', () {
+    Widget createScreenApp({
       String? initialProvider,
       String? initialTargetRemote,
       List<CloudRemote>? existingRemotes,
@@ -100,25 +100,26 @@ void main() {
         child: MaterialApp(
           supportedLocales: AppLocalizations.supportedLocales,
           localizationsDelegates: appLocalizationsDelegates,
-          home: Scaffold(
-            body: wrapInLauncher
-                ? Builder(
+          home: wrapInLauncher
+              ? Scaffold(
+                  body: Builder(
                     builder: (ctx) => FilledButton(
-                      onPressed: () => showDialog<void>(
-                        context: ctx,
-                        builder: (_) => AddCloudDialog(
-                          initialProvider: initialProvider,
-                          initialTargetRemote: initialTargetRemote,
+                      onPressed: () => Navigator.of(ctx).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => AddCloudScreen(
+                            initialProvider: initialProvider,
+                            initialTargetRemote: initialTargetRemote,
+                          ),
                         ),
                       ),
                       child: const Text('LaunchCrypt'),
                     ),
-                  )
-                : AddCloudDialog(
-                    initialProvider: initialProvider,
-                    initialTargetRemote: initialTargetRemote,
                   ),
-          ),
+                )
+              : AddCloudScreen(
+                  initialProvider: initialProvider,
+                  initialTargetRemote: initialTargetRemote,
+                ),
         ),
       );
     }
@@ -128,7 +129,7 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(900, 1200));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
-      await tester.pumpWidget(createDialogApp());
+      await tester.pumpWidget(createScreenApp());
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('E2E Encryption (Crypt)'));
@@ -162,7 +163,7 @@ void main() {
       ]);
 
       await tester.pumpWidget(
-        createDialogApp(
+        createScreenApp(
           initialProvider: 'crypt',
           initialTargetRemote: 'DiscoLocale',
           recorder: recorder,
@@ -173,14 +174,16 @@ void main() {
       expect(find.text('DiscoLocale (local)'), findsOneWidget);
 
       // Empty password fails validation
-      await tester.tap(find.text('Connect Cloud'));
+      final connectBtn = find.widgetWithText(FilledButton, 'Connect Cloud');
+      await tester.ensureVisible(connectBtn);
+      await tester.tap(connectBtn);
       await tester.pumpAndSettle();
       expect(find.text('Enter the encryption password'), findsOneWidget);
       expect(recorder.addRemoteCalls, isEmpty);
 
       // Password visibility toggles obscureText
       final l10n =
-          AppLocalizations.of(tester.element(find.byType(AddCloudDialog)))!;
+          AppLocalizations.of(tester.element(find.byType(AddCloudScreen)))!;
       final passField = find.widgetWithText(
         TextFormField,
         l10n.vaultMasterPasswordLabel,
@@ -226,8 +229,8 @@ void main() {
       await tester.enterText(confirmField, 'Different123!');
       await tester.ensureVisible(saltField);
       await tester.enterText(saltField, 'OptionalSalt');
-      await tester.ensureVisible(find.text('Connect Cloud'));
-      await tester.tap(find.text('Connect Cloud'));
+      await tester.ensureVisible(connectBtn);
+      await tester.tap(connectBtn);
       await tester.pumpAndSettle();
       expect(find.text(l10n.vaultPasswordsDoNotMatch), findsOneWidget);
       expect(recorder.addRemoteCalls, isEmpty);
@@ -244,7 +247,7 @@ void main() {
       ]);
 
       await tester.pumpWidget(
-        createDialogApp(
+        createScreenApp(
           initialProvider: 'crypt',
           initialTargetRemote: 'GoogleDrive',
           recorder: recorder,
@@ -257,7 +260,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final l10n =
-          AppLocalizations.of(tester.element(find.byType(AddCloudDialog)))!;
+          AppLocalizations.of(tester.element(find.byType(AddCloudScreen)))!;
 
       // Switching file name encryption to 'off' disables directory encryption switch
       final encDropdown = find.text(l10n.encryptStandard);
@@ -334,7 +337,7 @@ void main() {
       expect(call.options['password2'], 'PepperSalt42');
       expect(call.options['filename_encryption'], 'obfuscate');
       expect(call.options['directory_name_encryption'], 'false');
-      expect(find.byType(AddCloudDialog), findsNothing);
+      expect(find.byType(AddCloudScreen), findsNothing);
     });
 
     testWidgets('Empty available remotes blocks crypt submission safely',
@@ -344,7 +347,7 @@ void main() {
 
       final recorder = _RecordingCloudAccountsNotifier(const []);
       await tester.pumpWidget(
-        createDialogApp(
+        createScreenApp(
           initialProvider: 'crypt',
           recorder: recorder,
         ),
@@ -352,7 +355,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final l10n =
-          AppLocalizations.of(tester.element(find.byType(AddCloudDialog)))!;
+          AppLocalizations.of(tester.element(find.byType(AddCloudScreen)))!;
       await tester.enterText(
         find.widgetWithText(TextFormField, l10n.vaultMasterPasswordLabel),
         'Pass123',
@@ -361,11 +364,13 @@ void main() {
         find.widgetWithText(TextFormField, l10n.vaultConfirmPasswordRequired),
         'Pass123',
       );
-      await tester.tap(find.widgetWithText(FilledButton, l10n.connectCloud));
+      final connectBtn = find.widgetWithText(FilledButton, l10n.connectCloud);
+      await tester.ensureVisible(connectBtn);
+      await tester.tap(connectBtn);
       await tester.pumpAndSettle();
 
       expect(recorder.addRemoteCalls, isEmpty);
-      expect(find.byType(AddCloudDialog), findsOneWidget);
+      expect(find.byType(AddCloudScreen), findsOneWidget);
     });
   });
 }

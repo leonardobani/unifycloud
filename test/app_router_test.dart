@@ -10,6 +10,7 @@ import 'package:unifycloud/src/providers/sync_provider.dart';
 import 'package:unifycloud/src/router/app_router.dart';
 import 'package:unifycloud/src/services/rclone_service.dart';
 import 'package:unifycloud/src/services/secure_config_service.dart';
+import 'package:unifycloud/src/ui/screens/add_cloud_screen.dart';
 import 'package:unifycloud/src/ui/screens/file_explorer_screen.dart';
 import 'package:unifycloud/src/ui/screens/home_screen.dart';
 import 'package:unifycloud/src/ui/screens/settings_screen.dart';
@@ -126,6 +127,20 @@ void main() {
 
       // Pop back to Home
       appRouter.pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.byType(NavigationBar).hitTestable(), findsOneWidget);
+
+      // Connect New Cloud opens AddCloudScreen full-screen above NavigationBar
+      await tester.tap(find.text('Connect New Cloud'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(AddCloudScreen), findsOneWidget);
+      expect(find.byType(NavigationBar).hitTestable(), findsNothing);
+
+      // X button closes AddCloudScreen back to HomeScreen
+      await tester.tap(find.byIcon(Icons.close));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.byType(HomeScreen), findsOneWidget);

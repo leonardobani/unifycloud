@@ -8,7 +8,7 @@ import 'package:unifycloud/src/models/cloud_models.dart';
 import 'package:unifycloud/src/providers/cloud_accounts_provider.dart';
 import 'package:unifycloud/src/services/oauth_service.dart';
 import 'package:unifycloud/src/services/storage_permission_service.dart';
-import 'package:unifycloud/src/ui/widgets/add_cloud_dialog.dart';
+import 'package:unifycloud/src/ui/screens/add_cloud_screen.dart';
 
 class _RecordingCloudAccountsNotifier extends Notifier<CloudAccountsState>
     implements CloudAccountsNotifier {
@@ -154,8 +154,8 @@ void main() {
     });
   });
 
-  group('AddCloudDialog Interaction, Validation & Submission Tests', () {
-    Widget createDialogApp({
+  group('AddCloudScreen Layout, Compact Chips, Token Guard & Submission Tests', () {
+    Widget createScreenApp({
       required _RecordingCloudAccountsNotifier accounts,
       _FakeOAuthService? oauth,
       bool storageGranted = true,
@@ -174,22 +174,104 @@ void main() {
         child: MaterialApp(
           supportedLocales: AppLocalizations.supportedLocales,
           localizationsDelegates: appLocalizationsDelegates,
-          home: Scaffold(
-            body: wrapInLauncherButton
-                ? Builder(
+          home: wrapInLauncherButton
+              ? Scaffold(
+                  body: Builder(
                     builder: (ctx) => FilledButton(
-                      onPressed: () => showDialog<void>(
-                        context: ctx,
-                        builder: (_) => const AddCloudDialog(),
+                      onPressed: () => Navigator.of(ctx).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => const AddCloudScreen(),
+                        ),
                       ),
                       child: const Text('LaunchAddCloud'),
                     ),
-                  )
-                : const AddCloudDialog(),
-          ),
+                  ),
+                )
+              : const AddCloudScreen(),
         ),
       );
     }
+
+    testWidgets(
+        'Whole-screen layout has X close without Cancel, scrollable Connect button, compact chips, and token gate',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(900, 1200));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final accounts = _RecordingCloudAccountsNotifier();
+      await tester.pumpWidget(
+        createScreenApp(accounts: accounts, wrapInLauncherButton: true),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('LaunchAddCloud'));
+      await tester.pumpAndSettle();
+
+      // Whole screen (not Dialog popup), has X close, no Cancel button
+      expect(find.byType(AddCloudScreen), findsOneWidget);
+      expect(find.byType(Dialog), findsNothing);
+      expect(find.byIcon(Icons.close), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Cancel'), findsNothing);
+
+      // Connect Cloud button sits inside SingleChildScrollView (not pinned outside it)
+      final connectFinder = find.widgetWithText(FilledButton, 'Connect Cloud');
+      expect(
+        find.ancestor(
+          of: connectFinder,
+          matching: find.byType(SingleChildScrollView),
+        ),
+        findsOneWidget,
+      );
+
+      // Chips are compact and omit extra checkmark
+      final driveChip = tester.widget<ChoiceChip>(
+        find.ancestor(
+          of: find.text('Google Drive'),
+          matching: find.byType(ChoiceChip),
+        ),
+      );
+      expect(driveChip.showCheckmark, isFalse);
+      expect(driveChip.materialTapTargetSize, MaterialTapTargetSize.shrinkWrap);
+      expect(driveChip.visualDensity, const VisualDensity(horizontal: -2, vertical: -3));
+
+      // OAuth Connect Cloud button is disabled until a non-empty token is present
+      expect(tester.widget<FilledButton>(connectFinder).onPressed, isNull);
+
+      final l10n =
+          AppLocalizations.of(tester.element(find.byType(AddCloudScreen)))!;
+      final tokenField = find.widgetWithText(TextFormField, l10n.tokenJsonLabel);
+
+      await tester.enterText(tokenField, '   ');
+      await tester.pump();
+      expect(tester.widget<FilledButton>(connectFinder).onPressed, isNull);
+
+      await tester.enterText(tokenField, '{"access_token": "tok_123"}');
+      await tester.pump();
+      expect(tester.widget<FilledButton>(connectFinder).onPressed, isNotNull);
+
+      // Empty remote name still fails validation when token is present
+      await tester.enterText(find.byType(TextFormField).first, '');
+      await tester.ensureVisible(connectFinder);
+      await tester.tap(connectFinder);
+      await tester.pumpAndSettle();
+      expect(accounts.addRemoteCalls, isEmpty);
+
+      // Clearing token disables button again
+      await tester.enterText(tokenField, '');
+      await tester.pump();
+      expect(tester.widget<FilledButton>(connectFinder).onPressed, isNull);
+
+      // Switching to non-OAuth provider keeps Connect Cloud enabled without a token
+      await tester.tap(find.text(l10n.providerLocalName));
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(connectFinder).onPressed, isNotNull);
+
+      // X close button dismisses screen back to launcher without saving
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+      expect(find.byType(AddCloudScreen), findsNothing);
+      expect(accounts.addRemoteCalls, isEmpty);
+    });
 
     testWidgets('Client ID mode switching works across UnifyCloud, Rclone, and Personal modes',
         (tester) async {
@@ -197,7 +279,7 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
       final accounts = _RecordingCloudAccountsNotifier();
-      await tester.pumpWidget(createDialogApp(accounts: accounts));
+      await tester.pumpWidget(createScreenApp(accounts: accounts));
       await tester.pumpAndSettle();
 
       expect(find.text('UnifyCloud (Official / Recommended)'), findsOneWidget);
@@ -233,7 +315,7 @@ void main() {
       expect(find.text('Official UnifyCloud Credentials'), findsOneWidget);
     });
 
-    testWidgets('OAuth browser login shows loading state, stores token, and submits Drive remote',
+    testWidgets('OAuth browser login enables Connect Cloud, stores token, and submits Drive remote',
         (tester) async {
       await tester.binding.setSurfaceSize(const Size(900, 1200));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -243,7 +325,7 @@ void main() {
         ..pendingCompleter = Completer<Map<String, dynamic>>();
 
       await tester.pumpWidget(
-        createDialogApp(
+        createScreenApp(
           accounts: accounts,
           oauth: oauth,
           wrapInLauncherButton: true,
@@ -253,6 +335,9 @@ void main() {
 
       await tester.tap(find.text('LaunchAddCloud'));
       await tester.pumpAndSettle();
+
+      final connectBtn = find.widgetWithText(FilledButton, 'Connect Cloud');
+      expect(tester.widget<FilledButton>(connectBtn).onPressed, isNull);
 
       // Start OAuth -> shows loading indicator & disables login button while pending
       final oauthBtn = find.text('Start Browser Login (OAuth2)');
@@ -264,7 +349,7 @@ void main() {
       expect(oauth.authenticateCalls.first.providerType, 'drive');
       expect(find.byType(LinearProgressIndicator), findsNothing);
 
-      // Complete OAuth login
+      // Complete OAuth login -> button becomes enabled
       oauth.pendingCompleter!.complete(const {
         'access_token': 'ya29.ok',
         'refresh_token': '1//ok',
@@ -272,9 +357,9 @@ void main() {
         'expiry': '2030-01-01T00:00:00Z',
       });
       await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(connectBtn).onPressed, isNotNull);
 
-      // Submit dialog -> calls addRemote with drive & serialized token
-      final connectBtn = find.widgetWithText(FilledButton, 'Connect Cloud');
+      // Submit screen -> calls addRemote with drive & serialized token and pops
       await tester.ensureVisible(connectBtn);
       await tester.tap(connectBtn);
       await tester.pumpAndSettle();
@@ -284,10 +369,10 @@ void main() {
       expect(call.type, 'drive');
       expect(call.name, 'GoogleDrive');
       expect(call.options['token'], contains('ya29.ok'));
-      expect(find.byType(AddCloudDialog), findsNothing);
+      expect(find.byType(AddCloudScreen), findsNothing);
     });
 
-    testWidgets('OAuth failure shows error notice and prevents empty/broken submission',
+    testWidgets('OAuth failure shows error notice and keeps Connect Cloud disabled',
         (tester) async {
       await tester.binding.setSurfaceSize(const Size(900, 1200));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -296,16 +381,10 @@ void main() {
       final oauth = _FakeOAuthService()
         ..error = Exception('browser auth cancelled');
 
-      await tester.pumpWidget(createDialogApp(accounts: accounts, oauth: oauth));
+      await tester.pumpWidget(createScreenApp(accounts: accounts, oauth: oauth));
       await tester.pumpAndSettle();
 
-      // Empty remote name fails validation cleanly without calling addRemote
-      await tester.enterText(find.byType(TextFormField).first, '');
-      await tester.tap(find.widgetWithText(FilledButton, 'Connect Cloud'));
-      await tester.pumpAndSettle();
-      expect(accounts.addRemoteCalls, isEmpty);
-
-      // OAuth error shows inline error message and leaves dialog open
+      // OAuth error shows inline error message, keeps button disabled and screen open
       await tester.enterText(find.byType(TextFormField).first, 'MyGDrive');
       final oauthBtn = find.text('Start Browser Login (OAuth2)');
       await tester.ensureVisible(oauthBtn);
@@ -313,7 +392,16 @@ void main() {
       await tester.tap(oauthBtn);
       await tester.pumpAndSettle();
       expect(find.textContaining('browser auth cancelled'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Connect Cloud'),
+            )
+            .onPressed,
+        isNull,
+      );
       expect(accounts.addRemoteCalls, isEmpty);
+      expect(find.byType(AddCloudScreen), findsOneWidget);
     });
 
     testWidgets('WebDAV, SFTP, S3, and Local forms validate and submit exact options',
@@ -323,7 +411,7 @@ void main() {
 
       final accounts = _RecordingCloudAccountsNotifier();
       await tester.pumpWidget(
-        createDialogApp(accounts: accounts, wrapInLauncherButton: true),
+        createScreenApp(accounts: accounts, wrapInLauncherButton: true),
       );
       await tester.pumpAndSettle();
 
@@ -334,12 +422,14 @@ void main() {
       await tester.pumpAndSettle();
 
       // Submitting empty URL blocks addRemote
-      await tester.tap(find.widgetWithText(FilledButton, 'Connect Cloud'));
+      final connectBtn = find.widgetWithText(FilledButton, 'Connect Cloud');
+      await tester.ensureVisible(connectBtn);
+      await tester.tap(connectBtn);
       await tester.pumpAndSettle();
       expect(accounts.addRemoteCalls, isEmpty);
 
       final l10n =
-          AppLocalizations.of(tester.element(find.byType(AddCloudDialog)))!;
+          AppLocalizations.of(tester.element(find.byType(AddCloudScreen)))!;
       await tester.enterText(
         find.widgetWithText(TextFormField, l10n.webdavUrlLabel),
         'https://cloud.example.com/remote.php/dav/files/alice',
@@ -352,7 +442,8 @@ void main() {
         find.byType(TextFormField).at(3),
         'app-pass-1',
       );
-      await tester.tap(find.widgetWithText(FilledButton, 'Connect Cloud'));
+      await tester.ensureVisible(connectBtn);
+      await tester.tap(connectBtn);
       await tester.pumpAndSettle();
 
       expect(accounts.addRemoteCalls.last.type, 'webdav');
@@ -376,7 +467,8 @@ void main() {
       );
       await tester.enterText(find.byType(TextFormField).at(2), 'deploy');
       await tester.enterText(find.byType(TextFormField).at(3), 'ssh-secret');
-      await tester.tap(find.widgetWithText(FilledButton, 'Connect Cloud'));
+      await tester.ensureVisible(connectBtn);
+      await tester.tap(connectBtn);
       await tester.pumpAndSettle();
 
       expect(accounts.addRemoteCalls.last.type, 'sftp');
@@ -399,7 +491,8 @@ void main() {
         'AKIAIOSFODNN7EXAMPLE',
       );
       await tester.enterText(find.byType(TextFormField).at(3), 'wJalrXUtnFEMI');
-      await tester.tap(find.widgetWithText(FilledButton, 'Connect Cloud'));
+      await tester.ensureVisible(connectBtn);
+      await tester.tap(connectBtn);
       await tester.pumpAndSettle();
 
       expect(accounts.addRemoteCalls.last.type, 's3');
@@ -421,14 +514,15 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text(l10n.providerLocalName));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Connect Cloud'));
+      await tester.ensureVisible(connectBtn);
+      await tester.tap(connectBtn);
       await tester.pumpAndSettle();
 
       expect(accounts.addRemoteCalls.last.type, 'local');
       expect(accounts.addRemoteCalls.last.options, {'copy_links': 'true'});
     });
 
-    testWidgets('addRemote failure keeps dialog open and shows error SnackBar',
+    testWidgets('addRemote failure keeps screen open and shows error SnackBar',
         (tester) async {
       await tester.binding.setSurfaceSize(const Size(900, 1200));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -436,18 +530,20 @@ void main() {
       final accounts = _RecordingCloudAccountsNotifier(
         throwOnAdd: Exception('backend save rejected'),
       );
-      await tester.pumpWidget(createDialogApp(accounts: accounts));
+      await tester.pumpWidget(createScreenApp(accounts: accounts));
       await tester.pumpAndSettle();
 
       final l10n =
-          AppLocalizations.of(tester.element(find.byType(AddCloudDialog)))!;
+          AppLocalizations.of(tester.element(find.byType(AddCloudScreen)))!;
       await tester.tap(find.text(l10n.providerLocalName));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Connect Cloud'));
+      final connectBtn = find.widgetWithText(FilledButton, 'Connect Cloud');
+      await tester.ensureVisible(connectBtn);
+      await tester.tap(connectBtn);
       await tester.pumpAndSettle();
 
       expect(accounts.addRemoteCalls, hasLength(1));
-      expect(find.byType(AddCloudDialog), findsOneWidget);
+      expect(find.byType(AddCloudScreen), findsOneWidget);
       expect(find.byType(SnackBar), findsOneWidget);
     });
   });
