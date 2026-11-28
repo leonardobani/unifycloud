@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:unifycloud/l10n/l10n_extension.dart';
 import 'package:unifycloud/src/models/cloud_models.dart';
 import 'package:unifycloud/src/providers/cloud_accounts_provider.dart';
 import 'package:unifycloud/src/providers/file_explorer_provider.dart';
@@ -11,7 +12,7 @@ import 'package:unifycloud/src/ui/screens/file_explorer_screen.dart';
 import 'package:unifycloud/src/ui/widgets/file_context_menu.dart';
 import 'package:unifycloud/src/ui/widgets/share_link_dialog.dart';
 
-class MockShareRcloneService extends RcloneService {
+class _MockShareRcloneService extends Fake implements RcloneService {
   String? mockLinkToReturn;
   Exception? errorToThrow;
   String? lastRemote;
@@ -32,9 +33,9 @@ class MockShareRcloneService extends RcloneService {
   }
 }
 
-class FakeFileExplorerNotifier extends Notifier<FileExplorerState>
+class _FakeFileExplorerNotifier extends Notifier<FileExplorerState>
     implements FileExplorerNotifier {
-  FakeFileExplorerNotifier(this._initial);
+  _FakeFileExplorerNotifier(this._initial);
   final FileExplorerState _initial;
 
   @override
@@ -44,9 +45,9 @@ class FakeFileExplorerNotifier extends Notifier<FileExplorerState>
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class FakeCloudAccountsNotifier extends Notifier<CloudAccountsState>
+class _FakeCloudAccountsNotifier extends Notifier<CloudAccountsState>
     implements CloudAccountsNotifier {
-  FakeCloudAccountsNotifier(this._initial);
+  _FakeCloudAccountsNotifier(this._initial);
   final CloudAccountsState _initial;
 
   @override
@@ -72,9 +73,23 @@ void main() {
       isDir: true,
     );
 
-    testWidgets('renders file information, link, and buttons correctly', (tester) async {
+    testWidgets('renders file & folder variants and inline copy keeps dialog open',
+        (tester) async {
+      final clipboardCalls = <MethodCall>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        clipboardCalls.add(call);
+        return null;
+      });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null);
+      });
+
       await tester.pumpWidget(
         const MaterialApp(
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: appLocalizationsDelegates,
           home: Scaffold(
             body: ShareLinkDialog(
               item: testFile,
@@ -83,20 +98,38 @@ void main() {
           ),
         ),
       );
+      await tester.pumpAndSettle();
 
       expect(find.text('Shareable Link'), findsOneWidget);
       expect(find.text('presentation.pdf'), findsOneWidget);
-      expect(find.text('Anyone with this link will be able to access this file:'), findsOneWidget);
-      expect(find.text('https://drive.google.com/file/d/abc123xyz'), findsOneWidget);
-      expect(find.text('Close'), findsOneWidget);
-      expect(find.text('Open'), findsOneWidget);
-      expect(find.text('Copy Link'), findsOneWidget);
+      expect(
+        find.text('Anyone with this link will be able to access this file:'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('https://drive.google.com/file/d/abc123xyz'),
+        findsOneWidget,
+      );
       expect(find.byIcon(Icons.insert_drive_file_rounded), findsOneWidget);
-    });
 
-    testWidgets('renders folder information correctly', (tester) async {
+      // Tapping inline suffix copy IconButton copies link & keeps dialog open
+      await tester.tap(find.byTooltip('Copy Link'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ShareLinkDialog), findsOneWidget);
+      final copyCall =
+          clipboardCalls.lastWhere((c) => c.method == 'Clipboard.setData');
+      expect(
+        (copyCall.arguments as Map)['text'],
+        'https://drive.google.com/file/d/abc123xyz',
+      );
+      expect(find.text('Link copied to clipboard!'), findsOneWidget);
+
+      // Folder variant renders folder icon & copy
       await tester.pumpWidget(
         const MaterialApp(
+          key: ValueKey('folder_variant'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: appLocalizationsDelegates,
           home: Scaffold(
             body: ShareLinkDialog(
               item: testFolder,
@@ -105,98 +138,90 @@ void main() {
           ),
         ),
       );
-
-      expect(find.text('Shareable Link'), findsOneWidget);
+      await tester.pumpAndSettle();
       expect(find.text('shared_photos'), findsOneWidget);
-      expect(find.text('Anyone with this link will be able to access this folder:'), findsOneWidget);
-      expect(find.text('https://onedrive.live.com/?id=folder123'), findsOneWidget);
+      expect(
+        find.text('Anyone with this link will be able to access this folder:'),
+        findsOneWidget,
+      );
       expect(find.byIcon(Icons.folder_rounded), findsOneWidget);
     });
 
-    testWidgets('tapping "Copy Link" copies link to clipboard, shows SnackBar and closes dialog', (tester) async {
-      final List<MethodCall> clipboardCalls = [];
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        (MethodCall methodCall) async {
-          clipboardCalls.add(methodCall);
-          return null;
-        },
-      );
+    testWidgets(
+        'Copy Link button copies & closes dialog, Close leaves clipboard untouched, and Open handles invalid URLs',
+        (tester) async {
+      final clipboardCalls = <MethodCall>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        clipboardCalls.add(call);
+        return null;
+      });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null);
+      });
 
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => ElevatedButton(
-                onPressed: () => ShareLinkDialog.show(
-                  context,
-                  item: testFile,
-                  link: 'https://dropbox.com/s/sample_link',
+      Future<void> openWithLink(String link) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            key: UniqueKey(),
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: appLocalizationsDelegates,
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => ElevatedButton(
+                  onPressed: () => ShareLinkDialog.show(
+                    context,
+                    item: testFile,
+                    link: link,
+                  ),
+                  child: const Text('Open Dialog'),
                 ),
-                child: const Text('Open Dialog'),
               ),
             ),
           ),
-        ),
-      );
+        );
+        await tester.tap(find.text('Open Dialog'));
+        await tester.pumpAndSettle();
+      }
 
-      await tester.tap(find.text('Open Dialog'));
-      await tester.pumpAndSettle();
-
-      expect(find.byType(ShareLinkDialog), findsOneWidget);
-
+      // 1. Copy Link copies and pops dialog
+      await openWithLink('https://dropbox.com/s/sample_link');
       await tester.tap(find.widgetWithText(FilledButton, 'Copy Link'));
       await tester.pumpAndSettle();
-
       expect(find.byType(ShareLinkDialog), findsNothing);
-
-      final copyCall = clipboardCalls.firstWhere((c) => c.method == 'Clipboard.setData');
-      expect((copyCall.arguments as Map)['text'], equals('https://dropbox.com/s/sample_link'));
-
+      expect(
+        (clipboardCalls.lastWhere((c) => c.method == 'Clipboard.setData').arguments
+            as Map)['text'],
+        'https://dropbox.com/s/sample_link',
+      );
       expect(find.text('Link copied to clipboard!'), findsOneWidget);
-    });
 
-    testWidgets('tapping "Close" closes dialog without modifying clipboard', (tester) async {
-      final List<MethodCall> clipboardCalls = [];
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        (MethodCall methodCall) async {
-          clipboardCalls.add(methodCall);
-          return null;
-        },
-      );
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => ElevatedButton(
-                onPressed: () => ShareLinkDialog.show(
-                  context,
-                  item: testFile,
-                  link: 'https://dropbox.com/s/sample_link',
-                ),
-                child: const Text('Open Dialog'),
-              ),
-            ),
-          ),
-        ),
-      );
-
-      await tester.tap(find.text('Open Dialog'));
-      await tester.pumpAndSettle();
-
-      expect(find.byType(ShareLinkDialog), findsOneWidget);
-
+      // 2. Close pops without modifying clipboard
+      clipboardCalls.clear();
+      await openWithLink('https://dropbox.com/s/sample_link');
       await tester.tap(find.text('Close'));
       await tester.pumpAndSettle();
-
       expect(find.byType(ShareLinkDialog), findsNothing);
       expect(clipboardCalls.any((c) => c.method == 'Clipboard.setData'), isFalse);
+
+      // 3. Open with disallowed scheme shows invalidUrlOrBrowser SnackBar safely
+      await openWithLink('ftp://unsupported.example/file');
+      final l10n =
+          AppLocalizations.of(tester.element(find.byType(ShareLinkDialog)))!;
+      await tester.tap(find.widgetWithText(OutlinedButton, l10n.open));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.invalidUrlOrBrowser), findsOneWidget);
+
+      // 4. Open with malformed URI triggers catch -> errorOpenBrowserGeneric SnackBar
+      await openWithLink('http://[::1');
+      await tester.tap(find.widgetWithText(OutlinedButton, l10n.open));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('FormatException'), findsOneWidget);
     });
   });
 
-  group('FileContextMenu Share Link Tests', () {
+  group('FileContextMenu & Explorer 3-Dots Share Link Tests', () {
     const testFile = CloudItem(
       path: 'contracts/document.pdf',
       name: 'document.pdf',
@@ -204,11 +229,11 @@ void main() {
       isDir: false,
     );
 
-    testWidgets('shows "Create shareable link" in right-click context menu and handles success', (tester) async {
-      final mockRclone = MockShareRcloneService();
-      mockRclone.mockLinkToReturn = 'https://drive.google.com/file/d/test-doc-123';
-
-      const fileExplorerState = FileExplorerState(
+    testWidgets(
+        'Context menu share link handles success, unsupported provider, empty link, and generic error',
+        (tester) async {
+      final mockRclone = _MockShareRcloneService();
+      const explorerState = FileExplorerState(
         currentRemote: 'gdrive_work',
         currentPath: 'contracts',
         items: [testFile],
@@ -218,9 +243,12 @@ void main() {
         ProviderScope(
           overrides: [
             rcloneServiceProvider.overrideWithValue(mockRclone),
-            fileExplorerProvider.overrideWith(() => FakeFileExplorerNotifier(fileExplorerState)),
+            fileExplorerProvider
+                .overrideWith(() => _FakeFileExplorerNotifier(explorerState)),
           ],
           child: const MaterialApp(
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: appLocalizationsDelegates,
             home: Scaffold(
               body: FileContextMenuRegion(
                 item: testFile,
@@ -231,117 +259,107 @@ void main() {
         ),
       );
 
-      // Trigger secondary tap (right click)
+      final l10n = AppLocalizations.of(
+        tester.element(find.text('Right click target')),
+      )!;
+
+      // 1. Success opens ShareLinkDialog with full resolved path (avoid duplicating currentPath)
+      mockRclone.mockLinkToReturn = 'https://drive.google.com/file/d/test-doc-123';
       await tester.tap(find.text('Right click target'), buttons: kSecondaryButton);
       await tester.pumpAndSettle();
-
-      expect(find.text('Create shareable link'), findsOneWidget);
-
-      // Tap the share link menu option
-      await tester.tap(find.text('Create shareable link'));
+      await tester.tap(find.text(l10n.createShareLink));
       await tester.pumpAndSettle();
 
-      // Verify RcloneService was called with expected parameters
-      expect(mockRclone.lastRemote, equals('gdrive_work'));
-      expect(mockRclone.lastFilePath, equals('contracts/document.pdf'));
-
-      // Verify ShareLinkDialog appeared
+      expect(mockRclone.lastRemote, 'gdrive_work');
+      expect(mockRclone.lastFilePath, 'contracts/document.pdf');
       expect(find.byType(ShareLinkDialog), findsOneWidget);
-      expect(find.text('https://drive.google.com/file/d/test-doc-123'), findsOneWidget);
-    });
+      await tester.tap(find.text(l10n.close));
+      await tester.pumpAndSettle();
 
-    testWidgets('shows informative message when provider does not support public links', (tester) async {
-      final mockRclone = MockShareRcloneService();
-      mockRclone.errorToThrow = Exception("local doesn't support public links");
-
-      const fileExplorerState = FileExplorerState(
-        currentRemote: 'local_disk',
-        items: [testFile],
-      );
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            rcloneServiceProvider.overrideWithValue(mockRclone),
-            fileExplorerProvider.overrideWith(() => FakeFileExplorerNotifier(fileExplorerState)),
-          ],
-          child: const MaterialApp(
-            home: Scaffold(
-              body: FileContextMenuRegion(
-                item: testFile,
-                child: Text('Right click target'),
-              ),
-            ),
-          ),
-        ),
-      );
-
+      // 2. Empty/whitespace link shows noLinkReturnedByProvider SnackBar
+      mockRclone.mockLinkToReturn = '   ';
       await tester.tap(find.text('Right click target'), buttons: kSecondaryButton);
       await tester.pumpAndSettle();
-
-      await tester.tap(find.text('Create shareable link'));
+      await tester.tap(find.text(l10n.createShareLink));
       await tester.pumpAndSettle();
-
       expect(find.byType(ShareLinkDialog), findsNothing);
-      expect(find.text('This cloud provider does not support creating public links.'), findsOneWidget);
+      expect(find.text(l10n.noLinkReturnedByProvider), findsOneWidget);
+
+      // Clear active 2s SnackBar cleanly before triggering next SnackBar
+      await tester.pump(const Duration(seconds: 3));
+
+      // 3. Provider not supported error shows publicLinksNotSupported
+      mockRclone.errorToThrow = Exception("local doesn't support public links");
+      await tester.tap(find.text('Right click target'), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.createShareLink));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.publicLinksNotSupported), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 3));
+
+      // 4. Generic error shows errorCreatingShareLink
+      mockRclone.errorToThrow = Exception('network reset');
+      await tester.tap(find.text('Right click target'), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.createShareLink));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('network reset'), findsOneWidget);
     });
-  });
 
-  group('FileExplorerScreen 3-Dots Menu Share Link Tests', () {
-    const testFile = CloudItem(
-      path: 'notes.txt',
-      name: 'notes.txt',
-      size: 512,
-      isDir: false,
-    );
+    testWidgets('3-dots menu in FileExplorerScreen creates and displays share link',
+        (tester) async {
+      final mockRclone = _MockShareRcloneService()
+        ..mockLinkToReturn = 'https://onedrive.live.com/redir?resid=notes-file';
 
-    testWidgets('3-dots menu contains "Create shareable link" and creates link', (tester) async {
-      final mockRclone = MockShareRcloneService();
-      mockRclone.mockLinkToReturn = 'https://onedrive.live.com/redir?resid=notes-file';
-
-      const fileExplorerState = FileExplorerState(
-        currentRemote: 'my_onedrive',
-        items: [testFile],
-      );
-
-      const cloudAccountsState = CloudAccountsState(
-        remotes: [
-          CloudRemote(name: 'my_onedrive', type: 'onedrive'),
-        ],
+      const notes = CloudItem(
+        path: 'notes.txt',
+        name: 'notes.txt',
+        size: 512,
+        isDir: false,
       );
 
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             rcloneServiceProvider.overrideWithValue(mockRclone),
-            fileExplorerProvider.overrideWith(() => FakeFileExplorerNotifier(fileExplorerState)),
-            cloudAccountsProvider.overrideWith(() => FakeCloudAccountsNotifier(cloudAccountsState)),
+            fileExplorerProvider.overrideWith(
+              () => _FakeFileExplorerNotifier(
+                const FileExplorerState(
+                  currentRemote: 'my_onedrive',
+                  items: [notes],
+                ),
+              ),
+            ),
+            cloudAccountsProvider.overrideWith(
+              () => _FakeCloudAccountsNotifier(
+                const CloudAccountsState(
+                  remotes: [CloudRemote(name: 'my_onedrive', type: 'onedrive')],
+                ),
+              ),
+            ),
           ],
           child: const MaterialApp(
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: appLocalizationsDelegates,
             home: FileExplorerScreen(),
           ),
         ),
       );
-
       await tester.pumpAndSettle();
 
-      // Find the 3-dots popup menu button for notes.txt
-      final moreButton = find.byTooltip('Options for notes.txt');
-      expect(moreButton, findsOneWidget);
-
-      await tester.tap(moreButton);
+      await tester.tap(find.byTooltip('Options for notes.txt'));
       await tester.pumpAndSettle();
-
-      expect(find.text('Create shareable link'), findsOneWidget);
-
       await tester.tap(find.text('Create shareable link'));
       await tester.pumpAndSettle();
 
-      expect(mockRclone.lastRemote, equals('my_onedrive'));
-      expect(mockRclone.lastFilePath, equals('notes.txt'));
-
+      expect(mockRclone.lastRemote, 'my_onedrive');
+      expect(mockRclone.lastFilePath, 'notes.txt');
       expect(find.byType(ShareLinkDialog), findsOneWidget);
-      expect(find.text('https://onedrive.live.com/redir?resid=notes-file'), findsOneWidget);
+      expect(
+        find.text('https://onedrive.live.com/redir?resid=notes-file'),
+        findsOneWidget,
+      );
     });
   });
 }

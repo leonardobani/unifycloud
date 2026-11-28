@@ -1,9 +1,12 @@
+import 'dart:ui';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:unifycloud/l10n/l10n_extension.dart';
 import 'package:unifycloud/src/models/sync_rule_model.dart';
 
 void main() {
   group('SyncRule Model Tests', () {
-    test('Default values are correct', () {
+    test('default values are correct', () {
       const rule = SyncRule(
         id: 'rule_1',
         name: 'Backup Foto',
@@ -26,7 +29,7 @@ void main() {
       expect(rule.activeJobId, isNull);
     });
 
-    test('copyWith updates specified fields correctly', () {
+    test('copyWith updates and clears nullable fields properly', () {
       const rule = SyncRule(
         id: 'rule_1',
         name: 'Backup Foto',
@@ -55,10 +58,19 @@ void main() {
       expect(updated.lastStatus, equals(SyncStatus.completed));
       expect(updated.lastError, equals('Nessun errore'));
       expect(updated.activeJobId, equals('job_123'));
+
+      final cleared = updated.copyWith(
+        lastSyncTime: () => null,
+        lastError: () => null,
+        activeJobId: () => null,
+      );
+      expect(cleared.lastSyncTime, isNull);
+      expect(cleared.lastError, isNull);
+      expect(cleared.activeJobId, isNull);
     });
 
-    test('toJson and fromJson serialize and deserialize accurately', () {
-      final now = DateTime(2026, 9, 19, 10, 30);
+    test('toJson, fromJson, equality, and hashCode handle full, fallback, and malformed payloads', () {
+      final now = DateTime.utc(2026, 9, 19, 10, 30);
       final rule = SyncRule(
         id: 'rule_100',
         name: 'Backup Documenti',
@@ -68,34 +80,47 @@ void main() {
         mode: SyncMode.sync,
         frequency: SyncFrequency.hours6,
         lastSyncTime: now,
-        lastStatus: SyncStatus.completed,
+        lastStatus: SyncStatus.failed,
+        lastError: 'timeout',
+        activeJobId: 'job_99',
       );
 
       final json = rule.toJson();
       expect(json['id'], equals('rule_100'));
       expect(json['name'], equals('Backup Documenti'));
+      expect(json['local_path'], equals('/home/user/Documents'));
+      expect(json['remote'], equals('onedrive'));
+      expect(json['remote_path'], equals('Lavoro/Doc'));
       expect(json['mode'], equals('sync'));
       expect(json['frequency'], equals('hours6'));
       expect(json['is_enabled'], isTrue);
-      expect(json['last_status'], equals('completed'));
+      expect(json['last_sync_time'], equals(now.toIso8601String()));
+      expect(json['last_status'], equals('failed'));
+      expect(json['last_error'], equals('timeout'));
+      expect(json['active_job_id'], equals('job_99'));
 
       final restored = SyncRule.fromJson(json);
-      expect(restored.id, equals(rule.id));
-      expect(restored.name, equals(rule.name));
-      expect(restored.localPath, equals(rule.localPath));
-      expect(restored.remote, equals(rule.remote));
-      expect(restored.remotePath, equals(rule.remotePath));
-      expect(restored.mode, equals(rule.mode));
-      expect(restored.frequency, equals(rule.frequency));
-      expect(restored.isEnabled, equals(rule.isEnabled));
-      expect(restored.lastSyncTime, equals(rule.lastSyncTime));
-      expect(restored.lastStatus, equals(rule.lastStatus));
+      expect(restored, equals(rule));
+      expect(restored.hashCode, equals(rule.hashCode));
+      expect(restored, isNot(equals(rule.copyWith(name: 'Different'))));
+
+      // Defensive fallbacks for empty/unknown JSON
+      final fallback = SyncRule.fromJson(const {
+        'mode': 'unknown_mode',
+        'frequency': 'every_millennium',
+        'last_status': 'weird_status',
+        'last_sync_time': 'not-a-date',
+      });
+      expect(fallback.id, equals(''));
+      expect(fallback.mode, equals(SyncMode.copy));
+      expect(fallback.frequency, equals(SyncFrequency.hourly));
+      expect(fallback.lastStatus, equals(SyncStatus.idle));
+      expect(fallback.lastSyncTime, isNull);
     });
 
-    test('isDue calculation logic handles intervals correctly', () {
+    test('isDue enforces exact interval boundaries across frequencies and statuses', () {
       final baseTime = DateTime(2026, 9, 19, 12);
 
-      // Rule never synced before -> isDue is true
       const newRule = SyncRule(
         id: 'rule_new',
         name: 'New',
@@ -104,40 +129,73 @@ void main() {
         remotePath: 'path',
       );
       expect(newRule.isDue(baseTime), isTrue);
+      expect(newRule.copyWith(isEnabled: false).isDue(baseTime), isFalse);
+      expect(newRule.copyWith(frequency: SyncFrequency.manual).isDue(baseTime), isFalse);
+      expect(newRule.copyWith(lastStatus: SyncStatus.inProgress).isDue(baseTime), isFalse);
 
-      // Disabled rule -> never due
-      final disabledRule = newRule.copyWith(isEnabled: false);
-      expect(disabledRule.isDue(baseTime), isFalse);
-
-      // Manual rule -> never due automatically
-      final manualRule = newRule.copyWith(frequency: SyncFrequency.manual);
-      expect(manualRule.isDue(baseTime), isFalse);
-
-      // In-progress rule -> not due while running
-      final runningRule = newRule.copyWith(lastStatus: SyncStatus.inProgress);
-      expect(runningRule.isDue(baseTime), isFalse);
-
-      // Hourly rule synced 30 minutes ago -> not due yet
-      final synced30m = newRule.copyWith(
-        lastSyncTime: () => baseTime.subtract(const Duration(minutes: 30)),
+      // Exact boundary: 60 minutes for hourly => due; 59m59s => not due
+      expect(
+        newRule.copyWith(lastSyncTime: () => baseTime.subtract(const Duration(hours: 1))).isDue(baseTime),
+        isTrue,
       );
-      expect(synced30m.isDue(baseTime), isFalse);
-
-      // Hourly rule synced 61 minutes ago -> due
-      final synced61m = newRule.copyWith(
-        lastSyncTime: () => baseTime.subtract(const Duration(minutes: 61)),
+      expect(
+        newRule.copyWith(
+          lastSyncTime: () => baseTime.subtract(const Duration(minutes: 59, seconds: 59)),
+        ).isDue(baseTime),
+        isFalse,
       );
-      expect(synced61m.isDue(baseTime), isTrue);
+
+      // Check all interval frequencies
+      final expectedDurations = {
+        SyncFrequency.minutes15: const Duration(minutes: 15),
+        SyncFrequency.minutes30: const Duration(minutes: 30),
+        SyncFrequency.hourly: const Duration(hours: 1),
+        SyncFrequency.hours6: const Duration(hours: 6),
+        SyncFrequency.hours12: const Duration(hours: 12),
+        SyncFrequency.daily: const Duration(hours: 24),
+      };
+      for (final entry in expectedDurations.entries) {
+        final r = newRule.copyWith(frequency: entry.key);
+        expect(
+          r.copyWith(lastSyncTime: () => baseTime.subtract(entry.value)).isDue(baseTime),
+          isTrue,
+        );
+        expect(
+          r.copyWith(
+            lastSyncTime: () => baseTime.subtract(entry.value - const Duration(seconds: 1)),
+          ).isDue(baseTime),
+          isFalse,
+        );
+      }
     });
 
-    test('Enum labels and descriptions are user friendly', () {
+    test('Enum labels, descriptions, durations, and localizations are complete and distinct', () {
+      final en = resolveAppLocalizations(const Locale('en'));
+
       expect(SyncMode.copy.label, equals('Incremental Backup'));
       expect(SyncMode.sync.label, equals('Mirror Synchronization'));
+      for (final mode in SyncMode.values) {
+        expect(mode.description, isNotEmpty);
+        expect(mode.localizedLabel(en), isNotEmpty);
+        expect(mode.localizedDescription(en), isNotEmpty);
+      }
+
       expect(SyncFrequency.manual.duration, isNull);
-      expect(SyncFrequency.minutes15.duration, equals(const Duration(minutes: 15)));
-      expect(SyncFrequency.hourly.duration, equals(const Duration(hours: 1)));
-      expect(SyncFrequency.daily.duration, equals(const Duration(hours: 24)));
+      expect(SyncFrequency.minutes30.duration, equals(const Duration(minutes: 30)));
+      expect(SyncFrequency.hours6.duration, equals(const Duration(hours: 6)));
+      expect(SyncFrequency.hours12.duration, equals(const Duration(hours: 12)));
+      for (final freq in SyncFrequency.values) {
+        expect(freq.label, isNotEmpty);
+        expect(freq.localizedLabel(en), isNotEmpty);
+      }
+
+      expect(SyncStatus.idle.label, equals('Pending'));
       expect(SyncStatus.inProgress.label, equals('In progress...'));
+      expect(SyncStatus.completed.label, equals('Completed'));
+      expect(SyncStatus.failed.label, equals('Failed'));
+      for (final status in SyncStatus.values) {
+        expect(status.localizedLabel(en), isNotEmpty);
+      }
     });
   });
 }

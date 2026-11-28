@@ -119,38 +119,15 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
     WidgetRef ref,
     GlobalSearchState searchState,
   ) async {
-    final l10n = context.l10n;
-    final controller = TextEditingController(
-      text: searchState.customExtensions.join(', '),
-    );
-    final confirmed = await showDialog<bool>(
+    final result = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.customExtensionsTitle),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: InputDecoration(
-            hintText: l10n.customExtensionsHint,
-            border: const OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(l10n.confirm),
-          ),
-        ],
+      builder: (ctx) => _CustomExtensionsDialog(
+        initialText: searchState.customExtensions.join(', '),
       ),
     );
-    controller.dispose();
 
-    if (confirmed == true) {
-      final exts = controller.text
+    if (result != null) {
+      final exts = result
           .split(RegExp(r'[\s,;]+'))
           .map((e) => e.trim())
           .where((e) => e.isNotEmpty)
@@ -933,6 +910,54 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
           onTap: () => _openItem(context, ref, item),
         );
       },
+    );
+  }
+}
+
+class _CustomExtensionsDialog extends StatefulWidget {
+  const _CustomExtensionsDialog({required this.initialText});
+
+  final String initialText;
+
+  @override
+  State<_CustomExtensionsDialog> createState() =>
+      _CustomExtensionsDialogState();
+}
+
+class _CustomExtensionsDialogState extends State<_CustomExtensionsDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialText,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return AlertDialog(
+      title: Text(l10n.customExtensionsTitle),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        decoration: InputDecoration(
+          hintText: l10n.customExtensionsHint,
+          border: const OutlineInputBorder(),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: Text(l10n.confirm),
+        ),
+      ],
     );
   }
 }

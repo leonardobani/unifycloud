@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:unifycloud/l10n/l10n_extension.dart';
 import 'package:unifycloud/src/models/cloud_models.dart';
 import 'package:unifycloud/src/models/pane_drag_data.dart';
 import 'package:unifycloud/src/models/settings_models.dart';
@@ -16,23 +17,19 @@ import 'package:unifycloud/src/ui/screens/file_explorer_screen.dart';
 import 'package:unifycloud/src/ui/widgets/commander_action_bar.dart';
 import 'package:unifycloud/src/ui/widgets/file_explorer_pane_view.dart';
 
-class RcloneServiceMock implements RcloneService {
+class _FakeDualPaneRclone extends Fake implements RcloneService {
+  final List<Map<String, dynamic>> transfers = [];
+  bool throwOnTransfer = false;
+
   @override
   Future<List<TransferJob>> getAllTransfers() async => [];
 
   @override
-  Future<List<CloudItem>> listDirectory({required String remote, String path = ''}) async => [];
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-class TransferNotifierMock extends Notifier<TransferState>
-    implements TransferNotifier {
-  final List<Map<String, dynamic>> recordedTransfers = [];
-
-  @override
-  TransferState build() => const TransferState();
+  Future<List<CloudItem>> listDirectory({
+    required String remote,
+    String path = '',
+  }) async =>
+      const [];
 
   @override
   Future<TransferJob> startTransfer({
@@ -42,35 +39,29 @@ class TransferNotifierMock extends Notifier<TransferState>
     required String dstPath,
     bool isMove = false,
   }) async {
-    recordedTransfers.add({
+    if (throwOnTransfer) throw Exception('backend transfer error');
+    transfers.add({
       'srcRemote': srcRemote,
       'srcPath': srcPath,
       'dstRemote': dstRemote,
       'dstPath': dstPath,
       'isMove': isMove,
     });
-
     return TransferJob(
-      id: 'job_dual_pane_${recordedTransfers.length}',
+      id: 'dp_${transfers.length}',
       srcRemote: srcRemote,
       srcPath: srcPath,
       dstRemote: dstRemote,
       dstPath: dstPath,
       isMove: isMove,
       status: TransferStatus.running,
-      totalBytes: 1024,
-      speed: 100,
-      startTime: DateTime.now(),
     );
   }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class CloudAccountsNotifierMock extends Notifier<CloudAccountsState>
+class _CloudAccountsNotifierMock extends Notifier<CloudAccountsState>
     implements CloudAccountsNotifier {
-  CloudAccountsNotifierMock(this._state);
+  _CloudAccountsNotifierMock(this._state);
   final CloudAccountsState _state;
 
   @override
@@ -80,15 +71,38 @@ class CloudAccountsNotifierMock extends Notifier<CloudAccountsState>
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class FakePaneNotifier extends Notifier<FileExplorerState>
+class _SpyPaneNotifier extends Notifier<FileExplorerState>
     implements FileExplorerNotifier {
-
-  FakePaneNotifier(this._initial);
+  _SpyPaneNotifier(this._initial);
   final FileExplorerState _initial;
-  final List<Map<String, dynamic>> directTransfers = [];
+  int refreshCalls = 0;
+  final List<({String remote, String path})> openRemoteCalls = [];
 
   @override
   FileExplorerState build() => _initial;
+
+  @override
+  Future<void> refresh() async {
+    refreshCalls++;
+  }
+
+  @override
+  Future<void> openRemote(String remote, {String path = ''}) async {
+    openRemoteCalls.add((remote: remote, path: path));
+    state = state.copyWith(currentRemote: remote, currentPath: path);
+  }
+
+  @override
+  void clearSelection() {
+    state = state.copyWith(selectionModeActive: false, selectedPaths: const {});
+  }
+
+  @override
+  void toggleSelection(String path) {
+    final next = Set<String>.from(state.selectedPaths);
+    if (!next.remove(path)) next.add(path);
+    state = state.copyWith(selectedPaths: next);
+  }
 
   @override
   Future<List<TransferJob>> transferItemsDirectly({
@@ -97,47 +111,27 @@ class FakePaneNotifier extends Notifier<FileExplorerState>
     required String dstPath,
     bool isMove = false,
   }) async {
+    final srcRemote = state.currentRemote;
+    if (srcRemote == null || srcRemote.isEmpty || dstRemote.isEmpty) {
+      throw StateError('Both source and destination remotes must be selected');
+    }
+    final transfer = ref.read(transferProvider.notifier);
+    final jobs = <TransferJob>[];
     for (final item in items) {
-      directTransfers.add({
-        'item': item,
-        'dstRemote': dstRemote,
-        'dstPath': dstPath,
-        'isMove': isMove,
-      });
-      // Also invoke transferProvider to simulate real behavior
-      await ref.read(transferProvider.notifier).startTransfer(
-            srcRemote: state.currentRemote ?? '',
-            srcPath: item.path,
-            dstRemote: dstRemote,
-            dstPath: dstPath.isEmpty ? item.name : '$dstPath/${item.name}',
-            isMove: isMove,
-          );
+      final cleanDst = dstPath.endsWith('/') && dstPath.isNotEmpty
+          ? dstPath.substring(0, dstPath.length - 1)
+          : dstPath;
+      final fullDst = cleanDst.isEmpty ? item.name : '$cleanDst/${item.name}';
+      final job = await transfer.startTransfer(
+        srcRemote: srcRemote,
+        srcPath: item.path,
+        dstRemote: dstRemote,
+        dstPath: fullDst,
+        isMove: isMove,
+      );
+      jobs.add(job);
     }
-    return [];
-  }
-
-  @override
-  void toggleSelection(String path) {
-    final current = Set<String>.from(state.selectedPaths);
-    if (current.contains(path)) {
-      current.remove(path);
-    } else {
-      current.add(path);
-    }
-    state = state.copyWith(selectedPaths: current);
-  }
-
-  @override
-  void clearSelection() {
-    state = state.copyWith(selectedPaths: const {});
-  }
-
-  @override
-  Future<void> refresh() async {}
-
-  @override
-  Future<void> openRemote(String remote, {String path = ''}) async {
-    state = state.copyWith(currentRemote: remote, currentPath: path);
+    return jobs;
   }
 
   @override
@@ -145,79 +139,91 @@ class FakePaneNotifier extends Notifier<FileExplorerState>
 }
 
 void main() {
-  const item1 = CloudItem(name: 'photo.jpg', path: 'photo.jpg', isDir: false, size: 5000);
-  const folder1 = CloudItem(name: 'Backup', path: 'Backup', isDir: true, size: 0);
+  const item1 =
+      CloudItem(name: 'photo.jpg', path: 'photo.jpg', isDir: false, size: 5000);
+  const item2 =
+      CloudItem(name: 'doc.pdf', path: 'Archives/doc.pdf', isDir: false, size: 2000);
+  const folder1 =
+      CloudItem(name: 'Backup', path: 'Backup', isDir: true, size: 0);
 
   const remoteDrive = CloudRemote(name: 'GoogleDrive', type: 'drive');
   const remoteOneDrive = CloudRemote(name: 'OneDrive', type: 'onedrive');
   const remoteLocal = CloudRemote(name: 'Disco Locale', type: 'local');
 
-  group('Dual-Pane & Commander View Unit & State Tests', () {
-    test('secondaryFileExplorerProvider maintains independent state from primary', () {
+  group('Real FileExplorerNotifier & DualPane Unit Tests', () {
+    test('Real FileExplorerNotifier.transferItemsDirectly dispatches copy/move and guards missing remote',
+        () async {
+      final fakeRclone = _FakeDualPaneRclone();
       final container = ProviderContainer(
         overrides: [
-          rcloneServiceProvider.overrideWithValue(RcloneServiceMock()),
+          rcloneServiceProvider.overrideWithValue(fakeRclone),
         ],
       );
+      addTearDown(container.dispose);
 
-      final leftNotifier = container.read(fileExplorerProvider.notifier);
-      final rightNotifier = container.read(secondaryFileExplorerProvider.notifier);
+      final left = container.read(fileExplorerProvider.notifier);
+      final right = container.read(secondaryFileExplorerProvider.notifier);
 
-      expect(container.read(fileExplorerProvider).currentRemote, isNull);
-      expect(container.read(secondaryFileExplorerProvider).currentRemote, isNull);
+      // Missing source remote guard returns empty list cleanly
+      expect(
+        await left.transferItemsDirectly(
+          items: const [item1],
+          dstRemote: 'OneDrive',
+          dstPath: 'Dest',
+        ),
+        isEmpty,
+      );
+      expect(fakeRclone.transfers, isEmpty);
 
-      leftNotifier.openRemote('GoogleDrive', path: 'Work');
-      rightNotifier.openRemote('OneDrive', path: 'Personal');
-
+      await left.openRemote('GoogleDrive', path: 'Work');
+      await right.openRemote('OneDrive', path: 'Personal');
       expect(container.read(fileExplorerProvider).currentRemote, 'GoogleDrive');
-      expect(container.read(fileExplorerProvider).currentPath, 'Work');
+      expect(
+        container.read(secondaryFileExplorerProvider).currentRemote,
+        'OneDrive',
+      );
 
-      expect(container.read(secondaryFileExplorerProvider).currentRemote, 'OneDrive');
-      expect(container.read(secondaryFileExplorerProvider).currentPath, 'Personal');
+      final jobs = await left.transferItemsDirectly(
+        items: const [item1],
+        dstRemote: 'OneDrive',
+        dstPath: 'Personal',
+        isMove: true,
+      );
+      expect(jobs, hasLength(1));
+      expect(fakeRclone.transfers.single['srcRemote'], 'GoogleDrive');
+      expect(fakeRclone.transfers.single['dstRemote'], 'OneDrive');
+      expect(fakeRclone.transfers.single['dstPath'], 'Personal/photo.jpg');
+      expect(fakeRclone.transfers.single['isMove'], isTrue);
     });
 
-    test('dualPaneActiveProvider defaults to settings.dualPaneEnabled and toggles correctly', () {
+    test('dualPaneActiveProvider toggles and AppSettings serializes dual_pane_enabled', () {
       final container = ProviderContainer();
+      addTearDown(container.dispose);
       expect(container.read(dualPaneActiveProvider), isTrue);
-
       container.read(dualPaneActiveProvider.notifier).toggle();
       expect(container.read(dualPaneActiveProvider), isFalse);
 
-      container.read(dualPaneActiveProvider.notifier).toggle();
-      expect(container.read(dualPaneActiveProvider), isTrue);
-    });
-
-    test('AppSettings includes dualPaneEnabled with serialization support', () {
-      const defaultSettings = AppSettings();
-      expect(defaultSettings.dualPaneEnabled, isTrue);
-
-      final json = defaultSettings.toJson();
-      expect(json['dual_pane_enabled'], isTrue);
-
-      final deserialized = AppSettings.fromJson(json);
-      expect(deserialized.dualPaneEnabled, isTrue);
-
-      final modified = defaultSettings.copyWith(dualPaneEnabled: false);
-      expect(modified.dualPaneEnabled, isFalse);
+      const s = AppSettings(dualPaneEnabled: false);
+      expect(AppSettings.fromJson(s.toJson()).dualPaneEnabled, isFalse);
     });
   });
 
-  group('Dual-Pane Responsive & Widget Tests', () {
-    testWidgets('Renders dual panes and CommanderActionBar on wide screens (>= 900px)',
+  group('Dual-Pane Responsive, CommanderActionBar & DragTarget Tests', () {
+    testWidgets(
+        'Wide renders dual panes & ActionBar, narrow renders single pane, very compact shows IconButton tooltips',
         (tester) async {
       tester.view.physicalSize = const Size(1200, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
 
-      final leftNotifier = FakePaneNotifier(
+      final leftNotifier = _SpyPaneNotifier(
         const FileExplorerState(
           currentRemote: 'GoogleDrive',
           currentPath: 'Projects',
           items: [item1],
         ),
       );
-
-      final rightNotifier = FakePaneNotifier(
+      final rightNotifier = _SpyPaneNotifier(
         const FileExplorerState(
           currentRemote: 'OneDrive',
           currentPath: 'Archives',
@@ -227,9 +233,10 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
+          key: UniqueKey(),
           overrides: [
             cloudAccountsProvider.overrideWith(
-              () => CloudAccountsNotifierMock(
+              () => _CloudAccountsNotifierMock(
                 const CloudAccountsState(
                   remotes: [remoteDrive, remoteOneDrive, remoteLocal],
                 ),
@@ -239,86 +246,88 @@ void main() {
             secondaryFileExplorerProvider.overrideWith(() => rightNotifier),
           ],
           child: const MaterialApp(
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: appLocalizationsDelegates,
             home: FileExplorerScreen(),
           ),
         ),
       );
-
       await tester.pumpAndSettle();
 
-      // Expect both pane views to be rendered
       expect(find.byType(FileExplorerPaneView), findsNWidgets(2));
-      expect(find.text('Left: '), findsOneWidget);
-      expect(find.text('Right: '), findsOneWidget);
-
-      // Expect items from both panes
-      expect(find.text('photo.jpg'), findsOneWidget);
-      expect(find.text('Backup'), findsOneWidget);
-
-      // Expect Commander action bar at the bottom
       expect(find.byType(CommanderActionBar), findsOneWidget);
       expect(find.text('Copy to right ->'), findsOneWidget);
       expect(find.text('<- Copy to left'), findsOneWidget);
-    });
 
-    testWidgets('Renders single pane on narrow screens (< 900px)', (tester) async {
+      // Toggle off & back on via AppBar splitscreen button
+      await tester.tap(find.byIcon(Icons.splitscreen).first);
+      await tester.pumpAndSettle();
+      expect(find.byType(FileExplorerPaneView), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.view_sidebar_outlined));
+      await tester.pumpAndSettle();
+      expect(find.byType(FileExplorerPaneView), findsNWidgets(2));
+
+      // Narrow < 900 renders single pane
       tester.view.physicalSize = const Size(750, 800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() => tester.view.resetPhysicalSize());
+      await tester.pumpAndSettle();
+      expect(find.byType(FileExplorerPaneView), findsOneWidget);
+      expect(find.byType(CommanderActionBar), findsNothing);
 
-      final leftNotifier = FakePaneNotifier(
-        const FileExplorerState(
-          currentRemote: 'GoogleDrive',
-          currentPath: 'Projects',
-          items: [item1],
-        ),
-      );
-
-      final rightNotifier = FakePaneNotifier(
-        const FileExplorerState(
-          currentRemote: 'OneDrive',
-          currentPath: 'Archives',
-          items: [folder1],
-        ),
-      );
-
+      // Standalone CommanderActionBar at < 680 renders very-compact IconButtons with tooltips
       await tester.pumpWidget(
         ProviderScope(
+          key: UniqueKey(),
           overrides: [
-            cloudAccountsProvider.overrideWith(
-              () => CloudAccountsNotifierMock(
-                const CloudAccountsState(
-                  remotes: [remoteDrive, remoteOneDrive],
+            fileExplorerProvider.overrideWith(
+              () => _SpyPaneNotifier(
+                const FileExplorerState(
+                  currentRemote: 'GoogleDrive',
+                  currentPath: 'Projects',
+                  items: [item1],
                 ),
               ),
             ),
-            fileExplorerProvider.overrideWith(() => leftNotifier),
-            secondaryFileExplorerProvider.overrideWith(() => rightNotifier),
+            secondaryFileExplorerProvider.overrideWith(
+              () => _SpyPaneNotifier(
+                const FileExplorerState(
+                  currentRemote: 'OneDrive',
+                  currentPath: 'Archives',
+                  items: [folder1],
+                ),
+              ),
+            ),
           ],
-          child: const MaterialApp(
-            home: FileExplorerScreen(),
+          child: MaterialApp(
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: appLocalizationsDelegates,
+            home: Scaffold(
+              body: SizedBox(
+                width: 600,
+                child: CommanderActionBar(
+                  leftProvider: fileExplorerProvider,
+                  rightProvider: secondaryFileExplorerProvider,
+                ),
+              ),
+            ),
           ),
         ),
       );
-
       await tester.pumpAndSettle();
-
-      // Expect ONLY single pane view
-      expect(find.byType(FileExplorerPaneView), findsOneWidget);
-      expect(find.byType(CommanderActionBar), findsNothing);
-      expect(find.text('photo.jpg'), findsOneWidget);
-      expect(find.text('Backup'), findsNothing);
+      expect(find.byTooltip('Copy ->'), findsOneWidget);
+      expect(find.byTooltip('Move ->'), findsOneWidget);
+      expect(find.byTooltip('<- Move'), findsOneWidget);
+      expect(find.byTooltip('<- Copy'), findsOneWidget);
     });
 
-    testWidgets('Commander action bar transfers items directly without touching clipboard',
+    testWidgets(
+        'CommanderActionBar covers Move right, Copy/Move left, Swap, Refresh, and missing remote guards',
         (tester) async {
       tester.view.physicalSize = const Size(1200, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
 
-      final transferMock = TransferNotifierMock();
-
-      final leftNotifier = FakePaneNotifier(
+      final fakeRclone = _FakeDualPaneRclone();
+      final leftNotifier = _SpyPaneNotifier(
         const FileExplorerState(
           currentRemote: 'GoogleDrive',
           currentPath: 'Work',
@@ -326,22 +335,21 @@ void main() {
           selectedPaths: {'photo.jpg'},
         ),
       );
-
-      final rightNotifier = FakePaneNotifier(
+      final rightNotifier = _SpyPaneNotifier(
         const FileExplorerState(
           currentRemote: 'OneDrive',
-          currentPath: 'BackupDest',
+          currentPath: 'Archives',
+          items: [item2],
         ),
       );
 
-      late ProviderContainer containerRef;
-
+      late ProviderContainer container;
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            transferProvider.overrideWith(() => transferMock),
+            rcloneServiceProvider.overrideWithValue(fakeRclone),
             cloudAccountsProvider.overrideWith(
-              () => CloudAccountsNotifierMock(
+              () => _CloudAccountsNotifierMock(
                 const CloudAccountsState(
                   remotes: [remoteDrive, remoteOneDrive],
                 ),
@@ -351,56 +359,164 @@ void main() {
             secondaryFileExplorerProvider.overrideWith(() => rightNotifier),
           ],
           child: Consumer(
-            builder: (context, ref, child) {
-              containerRef = ProviderScope.containerOf(context);
+            builder: (ctx, ref, _) {
+              container = ProviderScope.containerOf(ctx);
               return const MaterialApp(
+                supportedLocales: AppLocalizations.supportedLocales,
+                localizationsDelegates: appLocalizationsDelegates,
                 home: FileExplorerScreen(),
               );
             },
           ),
         ),
       );
-
       await tester.pumpAndSettle();
 
-      // Tap 'Copy right' button in CommanderActionBar
-      final copyBtn = find.text('Copy right (1) ->');
-      expect(copyBtn, findsOneWidget);
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(FileExplorerScreen)),
+      )!;
 
-      await tester.tap(copyBtn);
-      await tester.pump();
+      Future<void> tapBar(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.pumpAndSettle();
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
 
-      // Check transfer was dispatched via TransferProvider
-      expect(transferMock.recordedTransfers.length, 1);
-      final recorded = transferMock.recordedTransfers.first;
-      expect(recorded['srcRemote'], 'GoogleDrive');
-      expect(recorded['srcPath'], 'photo.jpg');
-      expect(recorded['dstRemote'], 'OneDrive');
-      expect(recorded['dstPath'], 'BackupDest/photo.jpg');
-      expect(recorded['isMove'], isFalse);
+      // 1. Move right (uses left selectedPaths) -> touches transfer, leaves clipboard empty, clears selection & refreshes right
+      await tapBar(find.text(l10n.moveRightWithCount(1)));
+      expect(fakeRclone.transfers.last['isMove'], isTrue);
+      expect(fakeRclone.transfers.last['dstRemote'], 'OneDrive');
+      expect(fakeRclone.transfers.last['dstPath'], 'Archives/photo.jpg');
+      expect(container.read(clipboardProvider).hasItem, isFalse);
+      expect(rightNotifier.refreshCalls, 1);
 
-      // Verify that clipboard was completely UNTOUCHED
-      final clipboardState = containerRef.read(clipboardProvider);
-      expect(clipboardState.hasItem, isFalse);
-      expect(clipboardState.items, isEmpty);
+      // Clear previous SnackBar
+      await tester.pump(const Duration(seconds: 3));
+
+      // 2. Copy left (uses right displayItems) -> refreshes left
+      await tapBar(find.text(l10n.copyLeft));
+      expect(fakeRclone.transfers.last['srcRemote'], 'OneDrive');
+      expect(fakeRclone.transfers.last['dstRemote'], 'GoogleDrive');
+      expect(fakeRclone.transfers.last['dstPath'], 'Work/doc.pdf');
+      expect(fakeRclone.transfers.last['isMove'], isFalse);
+      expect(leftNotifier.refreshCalls, 1);
+
+      await tester.pump(const Duration(seconds: 3));
+
+      // 3. Move left
+      await tapBar(find.text(l10n.moveLeft));
+      expect(fakeRclone.transfers.last['isMove'], isTrue);
+      expect(fakeRclone.transfers.last['dstRemote'], 'GoogleDrive');
+
+      // Clear previous SnackBar before tapping bottom CommanderActionBar buttons
+      ScaffoldMessenger.of(
+        tester.element(find.byType(CommanderActionBar)),
+      ).clearSnackBars();
+      await tester.pumpAndSettle();
+
+      // 4. Refresh both panes icon button
+      await tapBar(find.byTooltip(l10n.refreshBothPanesTooltip));
+      expect(leftNotifier.refreshCalls, 3);
+      expect(rightNotifier.refreshCalls, 2);
+
+      // 5. Swap panes icon button swaps remotes & paths
+      await tapBar(find.byTooltip(l10n.swapPanesTooltip));
+      expect(leftNotifier.state.currentRemote, 'OneDrive');
+      expect(leftNotifier.state.currentPath, 'Archives');
+      expect(rightNotifier.state.currentRemote, 'GoogleDrive');
+      expect(rightNotifier.state.currentPath, 'Work');
+
+      // 6. Empty folder guard on CommanderActionBar
+      ScaffoldMessenger.of(
+        tester.element(find.byType(CommanderActionBar)),
+      ).clearSnackBars();
+      leftNotifier.state = const FileExplorerState(currentRemote: 'OneDrive');
+      await tester.pumpAndSettle();
+      await tapBar(find.text(l10n.copyRight));
+      expect(find.text(l10n.noFilesToTransfer), findsOneWidget);
+
+      // 7. Missing source / destination remote guards on standalone CommanderActionBar
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            fileExplorerProvider.overrideWith(
+              () => _SpyPaneNotifier(const FileExplorerState()),
+            ),
+            secondaryFileExplorerProvider.overrideWith(
+              () => _SpyPaneNotifier(
+                const FileExplorerState(currentRemote: 'OneDrive'),
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: appLocalizationsDelegates,
+            home: Scaffold(
+              body: CommanderActionBar(
+                leftProvider: fileExplorerProvider,
+                rightProvider: secondaryFileExplorerProvider,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.copyRight));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.selectCloudFirstLeft), findsOneWidget);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            fileExplorerProvider.overrideWith(
+              () => _SpyPaneNotifier(
+                const FileExplorerState(
+                  currentRemote: 'GoogleDrive',
+                  items: [item1],
+                ),
+              ),
+            ),
+            secondaryFileExplorerProvider.overrideWith(
+              () => _SpyPaneNotifier(const FileExplorerState()),
+            ),
+          ],
+          child: MaterialApp(
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: appLocalizationsDelegates,
+            home: Scaffold(
+              body: CommanderActionBar(
+                leftProvider: fileExplorerProvider,
+                rightProvider: secondaryFileExplorerProvider,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.copyRight));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.selectDestinationCloudRight), findsOneWidget);
     });
 
-    testWidgets('Drag-and-drop between panes dispatches direct cloud transfer',
+    testWidgets(
+        'Drag-and-drop handles pane drop, folder DragTarget drop, and same-directory rejection guard',
         (tester) async {
       tester.view.physicalSize = const Size(1200, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() => tester.view.resetPhysicalSize());
 
-      final transferMock = TransferNotifierMock();
-
-      final leftNotifier = FakePaneNotifier(
+      final fakeRclone = _FakeDualPaneRclone();
+      final leftNotifier = _SpyPaneNotifier(
         const FileExplorerState(
           currentRemote: 'GoogleDrive',
+          currentPath: 'SameDir',
           items: [item1],
         ),
       );
-
-      final rightNotifier = FakePaneNotifier(
+      final rightNotifier = _SpyPaneNotifier(
         const FileExplorerState(
           currentRemote: 'OneDrive',
           currentPath: 'DestinationFolder',
@@ -411,9 +527,9 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            transferProvider.overrideWith(() => transferMock),
+            rcloneServiceProvider.overrideWithValue(fakeRclone),
             cloudAccountsProvider.overrideWith(
-              () => CloudAccountsNotifierMock(
+              () => _CloudAccountsNotifierMock(
                 const CloudAccountsState(
                   remotes: [remoteDrive, remoteOneDrive],
                 ),
@@ -423,105 +539,64 @@ void main() {
             secondaryFileExplorerProvider.overrideWith(() => rightNotifier),
           ],
           child: const MaterialApp(
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: appLocalizationsDelegates,
             home: FileExplorerScreen(),
           ),
         ),
       );
-
       await tester.pumpAndSettle();
 
-      // Find the draggable item in left pane
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(FileExplorerScreen)),
+      )!;
+
       final draggableFinder = find.byWidgetPredicate(
         (w) => w is Draggable<PaneDragData>,
       );
-      expect(draggableFinder, findsAtLeastNWidgets(1));
 
-      // Find the drag target in the right pane
-      final dragTargets = find.byWidgetPredicate(
+      // 1. Drop onto folder item ('Backup') in right pane -> dstPath becomes Backup/photo.jpg!
+      final backupTarget = find.ancestor(
+        of: find.text('Backup'),
+        matching: find.byWidgetPredicate((w) => w is DragTarget<PaneDragData>),
+      ).first;
+      final g1 = await tester.startGesture(
+        tester.getCenter(draggableFinder.first),
+        kind: PointerDeviceKind.mouse,
+      );
+      await g1.moveTo(tester.getCenter(backupTarget));
+      await tester.pump();
+      await g1.up();
+      await tester.pumpAndSettle();
+
+      expect(fakeRclone.transfers, hasLength(1));
+      expect(fakeRclone.transfers.single['srcRemote'], 'GoogleDrive');
+      expect(fakeRclone.transfers.single['dstRemote'], 'OneDrive');
+      expect(fakeRclone.transfers.single['dstPath'], 'Backup/photo.jpg');
+
+      await tester.pump(const Duration(seconds: 3));
+
+      // 2. Dropping onto same remote + same folder shows filesAlreadyInDirectory without dispatching transfer
+      rightNotifier.state = const FileExplorerState(
+        currentRemote: 'GoogleDrive',
+        currentPath: 'SameDir',
+      );
+      await tester.pumpAndSettle();
+
+      final rightPaneTarget = find.byWidgetPredicate(
         (w) => w is DragTarget<PaneDragData>,
+      ).last;
+      final g2 = await tester.startGesture(
+        tester.getCenter(draggableFinder.first),
+        kind: PointerDeviceKind.mouse,
       );
-      expect(dragTargets, findsAtLeastNWidgets(2)); // Pane targets + folder targets
-
-      // Drag from item to right pane center
-      final rightPaneCenter = tester.getCenter(dragTargets.last);
-      final itemCenter = tester.getCenter(draggableFinder.first);
-
-      final gesture = await tester.startGesture(itemCenter, kind: PointerDeviceKind.mouse);
-      await gesture.moveTo(rightPaneCenter);
+      await g2.moveTo(tester.getCenter(rightPaneTarget));
       await tester.pump();
-      await gesture.up();
-      await tester.pump();
-
-      // Expect transfer to have been dispatched
-      expect(transferMock.recordedTransfers.isNotEmpty, isTrue);
-      final transfer = transferMock.recordedTransfers.first;
-      expect(transfer['srcRemote'], 'GoogleDrive');
-      expect(transfer['dstRemote'], 'OneDrive');
-    });
-
-    testWidgets('AppBar toggle button toggles between single-pane and dual-pane on wide screens',
-        (tester) async {
-      tester.view.physicalSize = const Size(1200, 800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(() => tester.view.resetPhysicalSize());
-
-      final leftNotifier = FakePaneNotifier(
-        const FileExplorerState(
-          currentRemote: 'GoogleDrive',
-          items: [item1],
-        ),
-      );
-
-      final rightNotifier = FakePaneNotifier(
-        const FileExplorerState(
-          currentRemote: 'OneDrive',
-          items: [folder1],
-        ),
-      );
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            cloudAccountsProvider.overrideWith(
-              () => CloudAccountsNotifierMock(
-                const CloudAccountsState(
-                  remotes: [remoteDrive, remoteOneDrive],
-                ),
-              ),
-            ),
-            fileExplorerProvider.overrideWith(() => leftNotifier),
-            secondaryFileExplorerProvider.overrideWith(() => rightNotifier),
-          ],
-          child: const MaterialApp(
-            home: FileExplorerScreen(),
-          ),
-        ),
-      );
-
+      await g2.up();
       await tester.pumpAndSettle();
 
-      // Initially dual pane is active
-      expect(find.byType(FileExplorerPaneView), findsNWidgets(2));
-
-      // Find the toggle icon button
-      final toggleButton = find.byIcon(Icons.splitscreen);
-      expect(toggleButton, findsAtLeastNWidgets(1));
-
-      // Tap to toggle off
-      await tester.tap(toggleButton.first);
-      await tester.pumpAndSettle();
-
-      // Now single pane is rendered
-      expect(find.byType(FileExplorerPaneView), findsOneWidget);
-
-      // Tap to toggle back on
-      final toggleOnButton = find.byIcon(Icons.view_sidebar_outlined);
-      expect(toggleOnButton, findsOneWidget);
-      await tester.tap(toggleOnButton);
-      await tester.pumpAndSettle();
-
-      // Dual pane is back
-      expect(find.byType(FileExplorerPaneView), findsNWidgets(2));
+      expect(fakeRclone.transfers, hasLength(1));
+      expect(find.text(l10n.filesAlreadyInDirectory), findsOneWidget);
     });
   });
 }

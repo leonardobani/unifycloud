@@ -121,6 +121,113 @@ void main() {
         equals(['hasAllFilesAccess', 'requestAllFilesAccess', 'hasAllFilesAccess']),
       );
     });
+
+    test('handles null return, MissingPluginException, and PlatformException safely', () async {
+      final nullService = StoragePermissionService(
+        channel: const MethodChannel('unifycloud/test_null_storage'),
+        isAndroidOverride: () => true,
+      );
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+        const MethodChannel('unifycloud/test_null_storage'),
+        (_) async => null,
+      );
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+          const MethodChannel('unifycloud/test_null_storage'),
+          null,
+        ),
+      );
+      expect(await nullService.hasAllFilesAccess(), isFalse);
+      expect(await nullService.requestAllFilesAccess(), isFalse);
+
+      // Unregistered channel throws MissingPluginException -> falls back to true
+      final missingService = StoragePermissionService(
+        channel: const MethodChannel('unifycloud/missing_channel'),
+        isAndroidOverride: () => true,
+      );
+      expect(await missingService.hasAllFilesAccess(), isTrue);
+      expect(await missingService.requestAllFilesAccess(), isTrue);
+
+      // PlatformException -> returns false
+      const errChannel = MethodChannel('unifycloud/err_storage');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(errChannel, (_) async {
+        throw PlatformException(code: 'ERR', message: 'Denied');
+      });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(errChannel, null),
+      );
+      final errService = StoragePermissionService(
+        channel: errChannel,
+        isAndroidOverride: () => true,
+      );
+      expect(await errService.hasAllFilesAccess(), isFalse);
+      expect(await errService.requestAllFilesAccess(), isFalse);
+    });
+  });
+
+  group('StorageAccessNotifier Lifecycle Tests', () {
+    const channel = MethodChannel('dev.leonardobani.unifycloud/storage_permission');
+
+    tearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    test('refreshes on resumed lifecycle event, ignores paused, and handles disposal safely', () async {
+      var granted = false;
+      var hasChecks = 0;
+
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'hasAllFilesAccess') {
+          hasChecks++;
+          return granted;
+        }
+        if (call.method == 'requestAllFilesAccess') {
+          granted = true;
+          return true;
+        }
+        return null;
+      });
+
+      final service = StoragePermissionService(
+        channel: channel,
+        isAndroidOverride: () => true,
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          storagePermissionServiceProvider.overrideWithValue(service),
+        ],
+      );
+
+      // Reading triggers microtask refresh
+      container.read(storageAccessProvider);
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(storageAccessProvider), isFalse);
+      final checksBeforePause = hasChecks;
+
+      // Paused must NOT re-check
+      TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await Future<void>.delayed(Duration.zero);
+      expect(hasChecks, equals(checksBeforePause));
+
+      // User grants in OS Settings, then resumes app
+      granted = true;
+      TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await Future<void>.delayed(Duration.zero);
+      expect(hasChecks, greaterThan(checksBeforePause));
+      expect(container.read(storageAccessProvider), isTrue);
+
+      // Disposing cleans up observer without throwing on subsequent resume
+      container.dispose();
+      TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await Future<void>.delayed(Duration.zero);
+    });
   });
 
   group('FileExplorerPaneView Android Storage Permission Banner Tests', () {

@@ -1,0 +1,175 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:unifycloud/l10n/l10n_extension.dart';
+import 'package:unifycloud/src/models/cloud_models.dart';
+import 'package:unifycloud/src/models/settings_models.dart';
+import 'package:unifycloud/src/models/transfer_models.dart';
+import 'package:unifycloud/src/providers/settings_provider.dart';
+import 'package:unifycloud/src/providers/sync_provider.dart';
+import 'package:unifycloud/src/router/app_router.dart';
+import 'package:unifycloud/src/services/rclone_service.dart';
+import 'package:unifycloud/src/services/secure_config_service.dart';
+import 'package:unifycloud/src/ui/screens/file_explorer_screen.dart';
+import 'package:unifycloud/src/ui/screens/home_screen.dart';
+import 'package:unifycloud/src/ui/screens/settings_screen.dart';
+import 'package:unifycloud/src/ui/screens/sync_rules_screen.dart';
+import 'package:unifycloud/src/ui/widgets/transfer_panel.dart';
+
+class _FakeRcloneService extends Fake implements RcloneService {
+  @override
+  Future<String> exportConfigInMemory() async => '';
+
+  @override
+  Future<List<String>> loadConfigInMemory(String configContent) async => const [];
+
+  @override
+  Future<List<CloudRemote>> listRemotes() async => const [
+        CloudRemote(name: 'MyDrive', type: 'drive'),
+      ];
+
+  @override
+  Future<StorageQuota?> getRemoteAbout(String remote) async => null;
+
+  @override
+  Future<List<CloudItem>> listDirectory({
+    required String remote,
+    String path = '',
+  }) async =>
+      const [];
+
+  @override
+  Future<List<TransferJob>> getAllTransfers() async => const [
+        TransferJob(
+          id: 't1',
+          srcRemote: 'MyDrive',
+          srcPath: 'a.bin',
+          dstRemote: '',
+          dstPath: '/tmp/a.bin',
+          status: TransferStatus.running,
+          percentage: 50,
+          speed: 1024,
+        ),
+      ];
+}
+
+class _FakeSecureConfigService extends Fake implements SecureConfigService {
+  @override
+  Future<String?> loadEncryptedConfig() async => null;
+
+  @override
+  Future<void> saveEncryptedConfig(String configContent) async {}
+}
+
+void main() {
+  Widget buildRouterTestApp() {
+    final fakeRclone = _FakeRcloneService();
+    return ProviderScope(
+      overrides: [
+        rcloneServiceProvider.overrideWithValue(fakeRclone),
+        secureConfigServiceProvider.overrideWithValue(_FakeSecureConfigService()),
+        settingsProvider.overrideWith(
+          () => SettingsNotifier(const AppSettings()),
+        ),
+        syncProvider.overrideWith(SyncNotifier.new),
+      ],
+      child: MaterialApp.router(
+        locale: const Locale('en'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: appLocalizationsDelegates,
+        routerConfig: appRouter,
+      ),
+    );
+  }
+
+  group('AppRouter & MainScaffold Responsive Navigation Tests', () {
+    testWidgets('navigates across Home, Explorer, Sync, and Settings on mobile NavigationBar (<= 768px)',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(600, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      appRouter.go('/');
+      await tester.pumpWidget(buildRouterTestApp());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Starts at HomeScreen with bottom NavigationBar and TransferFloatingBar
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.byType(NavigationBar), findsOneWidget);
+      expect(find.byType(NavigationRail), findsNothing);
+      expect(find.byType(TransferFloatingBar), findsOneWidget);
+
+      // Navigate to Explorer via NavigationBar
+      await tester.tap(find.text('Explorer'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(FileExplorerScreen), findsOneWidget);
+
+      // Navigate to Sync via NavigationBar
+      await tester.tap(find.text('Sync'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(SyncRulesScreen), findsOneWidget);
+
+      // Return to Home
+      await tester.tap(find.text('Home'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(HomeScreen), findsOneWidget);
+
+      // Push top-level /settings route above shell
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(SettingsScreen), findsOneWidget);
+      expect(find.byType(NavigationBar).hitTestable(), findsNothing);
+
+      // Pop back to Home
+      appRouter.pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.byType(NavigationBar).hitTestable(), findsOneWidget);
+
+      // Dispose active explorer / transfer timers cleanly
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('uses NavigationRail (compact and extended) on tablet/desktop (> 768px and > 1000px)',
+        (tester) async {
+      // 900px: NavigationRail non-extended
+      await tester.binding.setSurfaceSize(const Size(900, 700));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      appRouter.go('/');
+      await tester.pumpWidget(buildRouterTestApp());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.byType(NavigationRail), findsOneWidget);
+      expect(find.byType(NavigationBar), findsNothing);
+      expect(tester.widget<NavigationRail>(find.byType(NavigationRail)).extended, isFalse);
+      expect(find.byType(TransferFloatingBar), findsOneWidget);
+
+      // 1100px: NavigationRail extended
+      await tester.binding.setSurfaceSize(const Size(1100, 700));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.widget<NavigationRail>(find.byType(NavigationRail)).extended, isTrue);
+
+      // Switch tab via NavigationRail
+      await tester.tap(find.byIcon(Icons.sync_outlined));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(SyncRulesScreen), findsOneWidget);
+      expect(
+        tester.widget<NavigationRail>(find.byType(NavigationRail)).selectedIndex,
+        equals(2),
+      );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 1));
+    });
+  });
+}

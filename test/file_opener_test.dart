@@ -15,6 +15,7 @@ import 'package:unifycloud/src/ui/screens/file_explorer_screen.dart';
 
 class MockRcloneService extends RcloneService {
   final List<Map<String, dynamic>> copyCalls = [];
+  bool throwOnCopy = false;
 
   @override
   Future<void> copyFile({
@@ -29,6 +30,9 @@ class MockRcloneService extends RcloneService {
       'dstRemote': dstRemote,
       'dstPath': dstPath,
     });
+    if (throwOnCopy) {
+      throw Exception('Copy download failed');
+    }
     final f = File(dstPath);
     if (!f.existsSync()) {
       f.createSync(recursive: true);
@@ -37,10 +41,23 @@ class MockRcloneService extends RcloneService {
   }
 }
 
-class FakeFileOpenerService extends FileOpenerService {
+class RecordedOpenCall {
+  const RecordedOpenCall({
+    required this.item,
+    required this.remote,
+    required this.currentPath,
+    required this.isQuickPeek,
+  });
 
+  final CloudItem item;
+  final String? remote;
+  final String? currentPath;
+  final bool isQuickPeek;
+}
+
+class FakeFileOpenerService extends FileOpenerService {
   FakeFileOpenerService({required super.rcloneService});
-  final List<CloudItem> recordedOpens = [];
+  final List<RecordedOpenCall> recordedOpens = [];
 
   @override
   Future<void> openCloudItem({
@@ -50,7 +67,14 @@ class FakeFileOpenerService extends FileOpenerService {
     String? currentPath,
     bool isQuickPeek = false,
   }) async {
-    recordedOpens.add(item);
+    recordedOpens.add(
+      RecordedOpenCall(
+        item: item,
+        remote: remote,
+        currentPath: currentPath,
+        isQuickPeek: isQuickPeek,
+      ),
+    );
   }
 }
 
@@ -79,6 +103,30 @@ class FakeCloudAccountsNotifier extends Notifier<CloudAccountsState>
 }
 
 void main() {
+  group('Path & Filename Sanitization Helpers', () {
+    test('resolveRemoteItemPath resolves relative and subfolder paths without prefix duplication', () {
+      expect(resolveRemoteItemPath('doc.pdf', ''), equals('doc.pdf'));
+      expect(resolveRemoteItemPath('doc.pdf', '/'), equals('doc.pdf'));
+      expect(resolveRemoteItemPath('doc.pdf', 'folder'), equals('folder/doc.pdf'));
+      expect(resolveRemoteItemPath('folder/doc.pdf', 'folder'), equals('folder/doc.pdf'));
+      expect(resolveRemoteItemPath('folder/doc.pdf', '/folder'), equals('folder/doc.pdf'));
+      expect(resolveRemoteItemPath('/folder/doc.pdf', '/folder/'), equals('folder/doc.pdf'));
+      expect(resolveRemoteItemPath('a/b/c.pdf', '/a/b'), equals('a/b/c.pdf'));
+      expect(resolveRemoteItemPath('c.pdf', '/a/b'), equals('a/b/c.pdf'));
+    });
+
+    test('sanitizeLocalFileName strips traversal, backslashes, null bytes, trailing slashes, and dot segments', () {
+      expect(sanitizeLocalFileName('../../evil.txt'), equals('evil.txt'));
+      expect(sanitizeLocalFileName(r'..\..\win\secret.pdf'), equals('secret.pdf'));
+      expect(sanitizeLocalFileName('evil\x00.txt'), equals('evil.txt'));
+      expect(sanitizeLocalFileName('folder/sub/'), equals('sub'));
+      expect(sanitizeLocalFileName('.'), equals('file'));
+      expect(sanitizeLocalFileName('..'), equals('file'));
+      expect(sanitizeLocalFileName('   ', fallback: 'preview_file'), equals('preview_file'));
+      expect(sanitizeLocalFileName('', fallback: 'custom'), equals('custom'));
+    });
+  });
+
   group('FileOpenerService Unit Tests', () {
     late Directory tempDir;
     late MockRcloneService mockRclone;
@@ -100,11 +148,11 @@ void main() {
       }
     });
 
-    test('Opens file without downloading if already cached with matching size', () async {
+    test('opens file without downloading if already cached with matching size', () async {
       final cachedDir = Directory(p.join(tempDir.path, 'unifycloud_previews', 'MyDrive'));
       cachedDir.createSync(recursive: true);
-      final cachedFile = File(p.join(cachedDir.path, 'document.pdf'));
-      cachedFile.writeAsBytesSync(List.filled(256, 0));
+      final cachedFile = File(p.join(cachedDir.path, 'document.pdf'))
+        ..writeAsBytesSync(List.filled(256, 0));
 
       final service = FileOpenerService(
         rcloneService: mockRclone,
@@ -115,25 +163,20 @@ void main() {
         },
       );
 
-      const testItem = CloudItem(
-        name: 'document.pdf',
-        path: 'document.pdf',
-        size: 256,
-        isDir: false,
-      );
-
       await service.openCloudItem(
-        item: testItem,
+        item: const CloudItem(name: 'document.pdf', path: 'document.pdf', size: 256, isDir: false),
         remote: 'MyDrive',
       );
 
-      // No download should occur because it is cached
       expect(mockRclone.copyCalls, isEmpty);
-      // File should have been opened
-      expect(openedFiles, contains(cachedFile.path));
+      expect(openedFiles, equals([cachedFile.path]));
     });
 
-    test('Downloads file to preview cache before opening if not cached', () async {
+    test('downloads file to preview cache when uncached or size mismatches', () async {
+      final cachedDir = Directory(p.join(tempDir.path, 'unifycloud_previews', 'MyDrive'));
+      cachedDir.createSync(recursive: true);
+      File(p.join(cachedDir.path, 'document.pdf')).writeAsBytesSync(List.filled(50, 0));
+
       final service = FileOpenerService(
         rcloneService: mockRclone,
         getTempDir: () async => tempDir,
@@ -143,35 +186,22 @@ void main() {
         },
       );
 
-      const testItem = CloudItem(
-        name: 'photo.jpg',
-        path: 'vacation/photo.jpg',
-        size: 100,
-        isDir: false,
-      );
-
       await service.openCloudItem(
-        item: testItem,
+        item: const CloudItem(name: 'document.pdf', path: 'Work/document.pdf', size: 256, isDir: false),
         remote: 'MyDrive',
-        currentPath: 'vacation',
+        currentPath: '/Work',
       );
 
-      expect(mockRclone.copyCalls.length, equals(1));
+      expect(mockRclone.copyCalls, hasLength(1));
       expect(mockRclone.copyCalls.first['srcRemote'], equals('MyDrive'));
-      expect(mockRclone.copyCalls.first['srcPath'], equals('vacation/photo.jpg'));
+      expect(mockRclone.copyCalls.first['srcPath'], equals('Work/document.pdf'));
       expect(mockRclone.copyCalls.first['dstRemote'], equals(''));
-
-      final expectedCachedPath = p.join(
-        tempDir.path,
-        'unifycloud_previews',
-        'MyDrive',
-        'photo.jpg',
-      );
-      expect(mockRclone.copyCalls.first['dstPath'], equals(expectedCachedPath));
-      expect(openedFiles, contains(expectedCachedPath));
+      final expectedPath = p.join(cachedDir.path, 'document.pdf');
+      expect(mockRclone.copyCalls.first['dstPath'], equals(expectedPath));
+      expect(openedFiles, equals([expectedPath]));
     });
 
-    test('Ignores directories when openCloudItem is called', () async {
+    test('ignores directories when openCloudItem is called', () async {
       final service = FileOpenerService(
         rcloneService: mockRclone,
         getTempDir: () async => tempDir,
@@ -181,15 +211,8 @@ void main() {
         },
       );
 
-      const dirItem = CloudItem(
-        name: 'MyFolder',
-        path: 'MyFolder',
-        size: 0,
-        isDir: true,
-      );
-
       await service.openCloudItem(
-        item: dirItem,
+        item: const CloudItem(name: 'MyFolder', path: 'MyFolder', size: 0, isDir: true),
         remote: 'MyDrive',
       );
 
@@ -197,407 +220,257 @@ void main() {
       expect(openedFiles, isEmpty);
     });
 
-    test('Re-downloads if cached file size does not match item size', () async {
-      final cachedDir = Directory(p.join(tempDir.path, 'unifycloud_previews', 'MyDrive'));
-      cachedDir.createSync(recursive: true);
-      final cachedFile = File(p.join(cachedDir.path, 'document.pdf'));
-      cachedFile.writeAsBytesSync(List.filled(50, 0)); // Old size 50
-
-      final service = FileOpenerService(
-        rcloneService: mockRclone,
-        getTempDir: () async => tempDir,
-        openFile: (path) async {
-          openedFiles.add(path);
-          return mockResult;
-        },
-      );
-
-      const testItem = CloudItem(
-        name: 'document.pdf',
-        path: 'document.pdf',
-        size: 256, // New size 256
-        isDir: false,
-      );
-
-      await service.openCloudItem(
-        item: testItem,
-        remote: 'MyDrive',
-      );
-
-      // Should have triggered copyFile due to size mismatch
-      expect(mockRclone.copyCalls.length, equals(1));
-      expect(openedFiles, contains(cachedFile.path));
-    });
-
-    test('Sanitizes remote name for local preview folder path', () async {
-      final service = FileOpenerService(
-        rcloneService: mockRclone,
-        getTempDir: () async => tempDir,
-        openFile: (path) async {
-          openedFiles.add(path);
-          return mockResult;
-        },
-      );
-
-      const testItem = CloudItem(
-        name: 'notes.txt',
-        path: 'notes.txt',
-        size: 100,
-        isDir: false,
-      );
-
-      await service.openCloudItem(
-        item: testItem,
-        remote: 'My Drive (Work) / 2026',
-      );
-
-      expect(mockRclone.copyCalls.length, equals(1));
-      final dstPath = mockRclone.copyCalls.first['dstPath'] as String;
-      // Should sanitize special chars with underscore
-      expect(dstPath, contains('My_Drive__Work____2026'));
-    });
-
-    test('resolveRemoteItemPath correctly resolves relative and subfolder paths without duplication', () {
-      expect(resolveRemoteItemPath('doc.pdf', ''), equals('doc.pdf'));
-      expect(resolveRemoteItemPath('doc.pdf', '/'), equals('doc.pdf'));
-      expect(resolveRemoteItemPath('doc.pdf', 'folder'), equals('folder/doc.pdf'));
-      expect(resolveRemoteItemPath('folder/doc.pdf', 'folder'), equals('folder/doc.pdf'));
-      expect(resolveRemoteItemPath('folder/doc.pdf', '/folder'), equals('folder/doc.pdf'));
-      expect(resolveRemoteItemPath('/folder/doc.pdf', '/folder/'), equals('folder/doc.pdf'));
-      expect(resolveRemoteItemPath('a/b/c.pdf', '/a/b'), equals('a/b/c.pdf'));
-      expect(resolveRemoteItemPath('c.pdf', '/a/b'), equals('a/b/c.pdf'));
-    });
-
-    test('Opens local file directly in place without downloading or copying', () async {
-      final localFile = File(p.join(tempDir.path, 'local_doc.txt'));
-      localFile.writeAsStringSync('Local content');
-
-      final service = FileOpenerService(
-        rcloneService: mockRclone,
-        getTempDir: () async => tempDir,
-        openFile: (path) async {
-          openedFiles.add(path);
-          return mockResult;
-        },
-      );
-
-      final testItem = CloudItem(
-        name: 'local_doc.txt',
-        path: localFile.path,
-        size: localFile.lengthSync(),
-        isDir: false,
-      );
-
-      await service.openCloudItem(
-        item: testItem,
-        remote: 'DiscoLocale',
-      );
-
-      // Should open directly in place
-      expect(mockRclone.copyCalls, isEmpty);
-      expect(openedFiles, contains(localFile.path));
-    });
-
-    test('Does not duplicate path when currentPath has leading slashes', () async {
-      final service = FileOpenerService(
-        rcloneService: mockRclone,
-        getTempDir: () async => tempDir,
-        openFile: (path) async {
-          openedFiles.add(path);
-          return mockResult;
-        },
-      );
-
-      const testItem = CloudItem(
-        name: 'presentation.pdf',
-        path: 'Work/presentation.pdf',
-        size: 500,
-        isDir: false,
-      );
-
-      await service.openCloudItem(
-        item: testItem,
-        remote: 'MyDrive',
-        currentPath: '/Work',
-      );
-
-      expect(mockRclone.copyCalls.length, equals(1));
-      // Crucial: srcPath must NOT be /Work/Work/presentation.pdf
-      expect(mockRclone.copyCalls.first['srcPath'], equals('Work/presentation.pdf'));
-    });
-
-    test('getCachedFile sanitizes path traversal filenames within preview dir', () async {
+    test('sanitizes remote name and traversal filenames for preview cache', () async {
       final service = FileOpenerService(
         rcloneService: mockRclone,
         getTempDir: () async => tempDir,
         openFile: (path) async => mockResult,
       );
 
-      const traversalItem = CloudItem(
-        name: '../../evil.txt',
-        path: '../../evil.txt',
-        size: 10,
-        isDir: false,
-      );
-
       final cached = await service.getCachedFile(
-        remote: 'MyDrive',
-        item: traversalItem,
+        remote: 'My Drive (Work) / 2026',
+        item: const CloudItem(name: '../../evil\x00.txt', path: '../../evil.txt', size: 10, isDir: false),
       );
-      final previewRoot = p.join(tempDir.path, 'unifycloud_previews', 'MyDrive');
+      final previewRoot = p.join(tempDir.path, 'unifycloud_previews', 'My_Drive__Work____2026');
       expect(p.isWithin(previewRoot, cached.path), isTrue);
       expect(p.basename(cached.path), equals('evil.txt'));
     });
+
+    test('opens local files directly across alias remote names and relative currentPath', () async {
+      final subDir = Directory(p.join(tempDir.path, 'local_sub'))..createSync();
+      final absFile = File(p.join(tempDir.path, 'abs.txt'))..writeAsStringSync('abs');
+      final relFile = File(p.join(subDir.path, 'rel.txt'))..writeAsStringSync('rel');
+
+      final service = FileOpenerService(
+        rcloneService: mockRclone,
+        getTempDir: () async => tempDir,
+        openFile: (path) async {
+          openedFiles.add(path);
+          return mockResult;
+        },
+      );
+
+      await service.openCloudItem(
+        item: CloudItem(name: 'abs.txt', path: absFile.path, size: 3, isDir: false),
+        remote: 'DiscoLocale',
+      );
+      await service.openCloudItem(
+        item: const CloudItem(name: 'rel.txt', path: 'rel.txt', size: 3, isDir: false),
+        remote: 'LocalDisk',
+        currentPath: subDir.path,
+      );
+
+      expect(mockRclone.copyCalls, isEmpty);
+      expect(openedFiles, equals([absFile.path, relFile.path]));
+    });
+
+    testWidgets('resolves local remote via cloudAccountsProvider and shows SnackBars for all OpenResult and error branches',
+        (tester) async {
+      final subDir = Directory(p.join(tempDir.path, 'vault_local'))..createSync();
+      final localFile = File(p.join(subDir.path, 'secret.txt'))..writeAsStringSync('hi');
+
+      late OpenResult nextResult;
+      late BuildContext capturedContext;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            rcloneServiceProvider.overrideWithValue(mockRclone),
+            cloudAccountsProvider.overrideWith(
+              () => FakeCloudAccountsNotifier(
+                const CloudAccountsState(
+                  remotes: [CloudRemote(name: 'Telefono', type: 'local')],
+                ),
+              ),
+            ),
+            fileExplorerProvider.overrideWith(
+              () => FakeFileExplorerNotifier(
+                FileExplorerState(currentRemote: 'Telefono', currentPath: subDir.path),
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Consumer(
+                builder: (context, ref, _) {
+                  capturedContext = context;
+                  return const SizedBox.shrink();
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final container = ProviderScope.containerOf(capturedContext);
+      final opener = FileOpenerService(
+        rcloneService: mockRclone,
+        ref: container.read(fileOpenerServiceProvider).ref,
+        getTempDir: () async => tempDir,
+        openFile: (path) async {
+          openedFiles.add(path);
+          return nextResult;
+        },
+      );
+
+      // 1. Custom-named local remote reads remote & currentPath from fileExplorerProvider
+      nextResult = OpenResult(type: ResultType.noAppToOpen);
+      await opener.openCloudItem(
+        context: capturedContext,
+        item: const CloudItem(name: 'secret.txt', path: 'secret.txt', size: 2, isDir: false),
+      );
+      await tester.pump();
+      expect(openedFiles, equals([localFile.path]));
+      expect(find.textContaining('secret.txt'), findsOneWidget);
+      ScaffoldMessenger.of(capturedContext).clearSnackBars();
+
+      // 2. permissionDenied
+      nextResult = OpenResult(type: ResultType.permissionDenied);
+      await opener.openCloudItem(
+        context: capturedContext,
+        item: const CloudItem(name: 'secret.txt', path: 'secret.txt', size: 2, isDir: false),
+      );
+      await tester.pump();
+      expect(find.text('Permission denied to open file with system app.'), findsOneWidget);
+      ScaffoldMessenger.of(capturedContext).clearSnackBars();
+
+      // 3. 'there are some errors' maps to noDefaultAppFound
+      nextResult = OpenResult(type: ResultType.error, message: 'there are some errors');
+      await opener.openCloudItem(
+        context: capturedContext,
+        item: const CloudItem(name: 'secret.txt', path: 'secret.txt', size: 2, isDir: false),
+      );
+      await tester.pump();
+      expect(find.textContaining('No default application found'), findsOneWidget);
+      ScaffoldMessenger.of(capturedContext).clearSnackBars();
+
+      // 4. Custom error message preserved
+      nextResult = OpenResult(type: ResultType.fileNotFound, message: 'Missing target');
+      await opener.openCloudItem(
+        context: capturedContext,
+        item: const CloudItem(name: 'secret.txt', path: 'secret.txt', size: 2, isDir: false),
+      );
+      await tester.pump();
+      expect(find.textContaining('Missing target'), findsOneWidget);
+      ScaffoldMessenger.of(capturedContext).clearSnackBars();
+
+      // 5. Empty remote with missing local file shows noCloudSelected
+      await opener.openCloudItem(
+        context: capturedContext,
+        remote: '',
+        currentPath: '',
+        item: const CloudItem(name: 'missing.bin', path: 'missing.bin', size: 10, isDir: false),
+      );
+      await tester.pump();
+      expect(find.text('No cloud selected.'), findsOneWidget);
+      ScaffoldMessenger.of(capturedContext).clearSnackBars();
+
+      // 6. Remote download error queues errorOpeningFile SnackBar after downloading SnackBar
+      mockRclone.throwOnCopy = true;
+      await opener.openCloudItem(
+        context: capturedContext,
+        remote: 'CloudDrive',
+        currentPath: '',
+        item: const CloudItem(name: 'remote.bin', path: 'remote.bin', size: 10, isDir: false),
+      );
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Copy download failed'), findsOneWidget);
+    });
   });
 
-  group('FileExplorerScreen Integration Tests', () {
-    testWidgets('Tapping on a file opens it via FileOpenerService', (tester) async {
-      final mockRclone = MockRcloneService();
-      final fakeFileOpener = FakeFileOpenerService(rcloneService: mockRclone);
-
-      const testItem = CloudItem(
-        name: 'presentation.key',
-        path: 'presentation.key',
-        size: 100,
-        isDir: false,
-      );
-
-      const initialState = FileExplorerState(
-        currentRemote: 'MyDrive',
-        items: [testItem],
-      );
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            rcloneServiceProvider.overrideWithValue(mockRclone),
-            fileOpenerServiceProvider.overrideWithValue(fakeFileOpener),
-            fileExplorerProvider.overrideWith(
-              () => FakeFileExplorerNotifier(initialState),
-            ),
-            cloudAccountsProvider.overrideWith(
-              () => FakeCloudAccountsNotifier(
-                const CloudAccountsState(
-                  remotes: [
-                    CloudRemote(name: 'MyDrive', type: 'drive'),
-                  ],
-                ),
+  group('FileExplorerScreen File Opening Integration Tests', () {
+    Widget buildExplorerApp({
+      required MockRcloneService mockRclone,
+      required FakeFileOpenerService fakeFileOpener,
+      required List<CloudItem> items,
+    }) {
+      return ProviderScope(
+        overrides: [
+          rcloneServiceProvider.overrideWithValue(mockRclone),
+          fileOpenerServiceProvider.overrideWithValue(fakeFileOpener),
+          fileExplorerProvider.overrideWith(
+            () => FakeFileExplorerNotifier(
+              FileExplorerState(
+                currentRemote: 'MyDrive',
+                currentPath: 'Work',
+                items: items,
               ),
             ),
-          ],
-          child: const MaterialApp(
-            home: FileExplorerScreen(),
           ),
-        ),
+          cloudAccountsProvider.overrideWith(
+            () => FakeCloudAccountsNotifier(
+              const CloudAccountsState(
+                remotes: [CloudRemote(name: 'MyDrive', type: 'drive')],
+              ),
+            ),
+          ),
+        ],
+        child: const MaterialApp(home: FileExplorerScreen()),
       );
+    }
 
-      await tester.pumpAndSettle();
-
-      expect(find.text('presentation.key'), findsOneWidget);
-
-      // Tap on file
-      await tester.tap(find.text('presentation.key'));
-      await tester.pumpAndSettle();
-
-      // Verify file was opened
-      expect(fakeFileOpener.recordedOpens.length, equals(1));
-      expect(fakeFileOpener.recordedOpens.first.name, equals('presentation.key'));
-    });
-
-    testWidgets('3-dots menu contains "Apri con app di sistema" and calls FileOpenerService',
+    testWidgets('tapping file, 3-dots menu, and right-click pass exact remote, currentPath, and isQuickPeek',
         (tester) async {
       final mockRclone = MockRcloneService();
       final fakeFileOpener = FakeFileOpenerService(rcloneService: mockRclone);
 
-      const testItem = CloudItem(
-        name: 'report.pdf',
-        path: 'report.pdf',
-        size: 100,
-        isDir: false,
-      );
-
-      const initialState = FileExplorerState(
-        currentRemote: 'MyDrive',
-        items: [testItem],
-      );
+      const pdfItem = CloudItem(name: 'manual.pdf', path: 'Work/manual.pdf', size: 5000, isDir: false);
+      const txtItem = CloudItem(name: 'notes.txt', path: 'Work/notes.txt', size: 200, isDir: false);
 
       await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            rcloneServiceProvider.overrideWithValue(mockRclone),
-            fileOpenerServiceProvider.overrideWithValue(fakeFileOpener),
-            fileExplorerProvider.overrideWith(
-              () => FakeFileExplorerNotifier(initialState),
-            ),
-            cloudAccountsProvider.overrideWith(
-              () => FakeCloudAccountsNotifier(
-                const CloudAccountsState(
-                  remotes: [
-                    CloudRemote(name: 'MyDrive', type: 'drive'),
-                  ],
-                ),
-              ),
-            ),
-          ],
-          child: const MaterialApp(
-            home: FileExplorerScreen(),
-          ),
+        buildExplorerApp(
+          mockRclone: mockRclone,
+          fakeFileOpener: fakeFileOpener,
+          items: const [pdfItem, txtItem],
         ),
       );
-
       await tester.pumpAndSettle();
 
-      // Open 3-dots menu
-      final moreButton = find.byTooltip('Options for report.pdf');
-      expect(moreButton, findsOneWidget);
-      await tester.tap(moreButton);
-      await tester.pumpAndSettle();
-
-      // Verify "Open with system app" is present
-      expect(find.text('Open with system app'), findsOneWidget);
-
-      // Tap "Open with system app"
-      await tester.tap(find.text('Open with system app'));
-      await tester.pumpAndSettle();
-
-      // Verify opened
-      expect(fakeFileOpener.recordedOpens.length, equals(1));
-      expect(fakeFileOpener.recordedOpens.first.name, equals('report.pdf'));
-    });
-
-    testWidgets('Right-click context menu contains "Apri con app di sistema" and opens file',
-        (tester) async {
-      final mockRclone = MockRcloneService();
-      final fakeFileOpener = FakeFileOpenerService(rcloneService: mockRclone);
-
-      const testItem = CloudItem(
-        name: 'document.docx',
-        path: 'document.docx',
-        size: 200,
-        isDir: false,
-      );
-
-      const initialState = FileExplorerState(
-        currentRemote: 'MyDrive',
-        items: [testItem],
-      );
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            rcloneServiceProvider.overrideWithValue(mockRclone),
-            fileOpenerServiceProvider.overrideWithValue(fakeFileOpener),
-            fileExplorerProvider.overrideWith(
-              () => FakeFileExplorerNotifier(initialState),
-            ),
-            cloudAccountsProvider.overrideWith(
-              () => FakeCloudAccountsNotifier(
-                const CloudAccountsState(
-                  remotes: [
-                    CloudRemote(name: 'MyDrive', type: 'drive'),
-                  ],
-                ),
-              ),
-            ),
-          ],
-          child: const MaterialApp(
-            home: FileExplorerScreen(),
-          ),
-        ),
-      );
-
-      await tester.pumpAndSettle();
-
-      // Right-click on file tile
-      await tester.tap(find.text('document.docx'), buttons: kSecondaryButton);
-      await tester.pumpAndSettle();
-
-      expect(find.text('Open with system app'), findsOneWidget);
-
-      await tester.tap(find.text('Open with system app'));
-      await tester.pumpAndSettle();
-
-      expect(fakeFileOpener.recordedOpens.length, equals(1));
-      expect(fakeFileOpener.recordedOpens.first.name, equals('document.docx'));
-    });
-
-    testWidgets('Tapping on a .pdf file DOES open it in quick peek',
-        (tester) async {
-      final mockRclone = MockRcloneService();
-      final fakeFileOpener = FakeFileOpenerService(rcloneService: mockRclone);
-
-      const pdfItem = CloudItem(
-        name: 'manual.pdf',
-        path: 'manual.pdf',
-        size: 5000,
-        isDir: false,
-      );
-      const txtItem = CloudItem(
-        name: 'notes.txt',
-        path: 'notes.txt',
-        size: 200,
-        isDir: false,
-      );
-
-      const initialState = FileExplorerState(
-        currentRemote: 'MyDrive',
-        items: [pdfItem, txtItem],
-      );
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            rcloneServiceProvider.overrideWithValue(mockRclone),
-            fileOpenerServiceProvider.overrideWithValue(fakeFileOpener),
-            fileExplorerProvider.overrideWith(
-              () => FakeFileExplorerNotifier(initialState),
-            ),
-            cloudAccountsProvider.overrideWith(
-              () => FakeCloudAccountsNotifier(
-                const CloudAccountsState(
-                  remotes: [
-                    CloudRemote(name: 'MyDrive', type: 'drive'),
-                  ],
-                ),
-              ),
-            ),
-          ],
-          child: const MaterialApp(
-            home: FileExplorerScreen(),
-          ),
-        ),
-      );
-
-      await tester.pumpAndSettle();
-
-      // Tap on the PDF item
+      // 1. Tap PDF -> opens with system viewer (isQuickPeek defaults to false)
       await tester.tap(find.text('manual.pdf'));
       await tester.pumpAndSettle();
+      expect(fakeFileOpener.recordedOpens, hasLength(1));
+      expect(fakeFileOpener.recordedOpens.last.item.name, equals('manual.pdf'));
+      expect(fakeFileOpener.recordedOpens.last.remote, equals('MyDrive'));
+      expect(fakeFileOpener.recordedOpens.last.currentPath, equals('Work'));
+      expect(fakeFileOpener.recordedOpens.last.isQuickPeek, isFalse);
 
-      // PDF must be opened in quick peek
-      expect(fakeFileOpener.recordedOpens.length, equals(1));
-      expect(fakeFileOpener.recordedOpens.first.name, equals('manual.pdf'));
-
-      // Tap on the text item
+      // 2. Tap non-PDF -> opens with isQuickPeek = false
       await tester.tap(find.text('notes.txt'));
       await tester.pumpAndSettle();
+      expect(fakeFileOpener.recordedOpens, hasLength(2));
+      expect(fakeFileOpener.recordedOpens.last.item.name, equals('notes.txt'));
+      expect(fakeFileOpener.recordedOpens.last.isQuickPeek, isFalse);
 
-      // Both items are opened
-      expect(fakeFileOpener.recordedOpens.length, equals(2));
-      expect(fakeFileOpener.recordedOpens.last.name, equals('notes.txt'));
+      // 3. 3-dots menu "Open with system app" -> opens with isQuickPeek = false
+      await tester.tap(find.byTooltip('Options for manual.pdf'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open with system app'));
+      await tester.pumpAndSettle();
+      expect(fakeFileOpener.recordedOpens, hasLength(3));
+      expect(fakeFileOpener.recordedOpens.last.item.name, equals('manual.pdf'));
+      expect(fakeFileOpener.recordedOpens.last.isQuickPeek, isFalse);
+
+      // 4. Right-click context menu "Open with system app"
+      await tester.tap(find.text('notes.txt'), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open with system app'));
+      await tester.pumpAndSettle();
+      expect(fakeFileOpener.recordedOpens, hasLength(4));
+      expect(fakeFileOpener.recordedOpens.last.item.name, equals('notes.txt'));
+      expect(fakeFileOpener.recordedOpens.last.remote, equals('MyDrive'));
+      expect(fakeFileOpener.recordedOpens.last.currentPath, equals('Work'));
     });
 
     test('isPdf accurately detects PDF files by extension or mimeType', () {
       expect(
-        FileOpenerService.isPdf(
-          const CloudItem(name: 'doc.pdf', path: 'doc.pdf', size: 10, isDir: false),
-        ),
+        FileOpenerService.isPdf(const CloudItem(name: 'doc.pdf', path: 'doc.pdf', size: 10, isDir: false)),
         isTrue,
       );
       expect(
-        FileOpenerService.isPdf(
-          const CloudItem(name: 'REPORT.PDF', path: 'REPORT.PDF', size: 10, isDir: false),
-        ),
+        FileOpenerService.isPdf(const CloudItem(name: 'REPORT.PDF', path: 'REPORT.PDF', size: 10, isDir: false)),
         isTrue,
       );
       expect(
@@ -613,15 +486,11 @@ void main() {
         isTrue,
       );
       expect(
-        FileOpenerService.isPdf(
-          const CloudItem(name: 'photo.jpg', path: 'photo.jpg', size: 10, isDir: false),
-        ),
+        FileOpenerService.isPdf(const CloudItem(name: 'photo.jpg', path: 'photo.jpg', size: 10, isDir: false)),
         isFalse,
       );
       expect(
-        FileOpenerService.isPdf(
-          const CloudItem(name: 'code.dart', path: 'code.dart', size: 10, isDir: false),
-        ),
+        FileOpenerService.isPdf(const CloudItem(name: 'code.dart', path: 'code.dart', size: 10, isDir: false)),
         isFalse,
       );
     });

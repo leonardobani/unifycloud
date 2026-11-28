@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -40,212 +42,270 @@ class SettingsMock extends SettingsNotifier {
   AppSettings build() => _initial;
 }
 
+double _contrastRatio(Color a, Color b) {
+  final l1 = a.computeLuminance();
+  final l2 = b.computeLuminance();
+  return (math.max(l1, l2) + 0.05) / (math.min(l1, l2) + 0.05);
+}
+
 void main() {
-  group('Material 3 Theme Definition Tests', () {
-    test('AppTheme.lightTheme follows M3 specifications', () {
+  group('AppTheme Tokens, Provider Mapping & WCAG Contrast Tests', () {
+    test('AppTheme lightTheme and darkTheme specify M3 tokens & WCAG AA foreground contrast', () {
       final light = AppTheme.lightTheme;
       expect(light.useMaterial3, isTrue);
-      expect(light.brightness, equals(Brightness.light));
-      expect(light.scaffoldBackgroundColor, equals(AppTheme.backgroundLight));
-      expect(light.cardTheme.color, equals(AppTheme.cardLight));
-      expect(light.colorScheme.surface, equals(AppTheme.surfaceLight));
-      expect(light.appBarTheme.backgroundColor, equals(AppTheme.backgroundLight));
-      expect(light.appBarTheme.foregroundColor, equals(const Color(0xFF1A1C1E)));
-      expect(light.dividerTheme.color, equals(AppTheme.borderLight));
-    });
+      expect(light.brightness, Brightness.light);
+      expect(light.scaffoldBackgroundColor, AppTheme.backgroundLight);
+      expect(light.cardTheme.color, AppTheme.cardLight);
+      expect(light.colorScheme.surface, AppTheme.surfaceLight);
+      expect(light.appBarTheme.backgroundColor, AppTheme.backgroundLight);
+      expect(light.appBarTheme.foregroundColor, const Color(0xFF1A1C1E));
+      expect(light.dividerTheme.color, AppTheme.borderLight);
 
-    test('AppTheme.darkTheme follows M3 specifications', () {
       final dark = AppTheme.darkTheme;
       expect(dark.useMaterial3, isTrue);
-      expect(dark.brightness, equals(Brightness.dark));
-      expect(dark.scaffoldBackgroundColor, equals(AppTheme.backgroundDark));
-      expect(dark.cardTheme.color, equals(AppTheme.cardDark));
-      expect(dark.colorScheme.surface, equals(AppTheme.surfaceDark));
-      expect(dark.appBarTheme.backgroundColor, equals(AppTheme.backgroundDark));
-      expect(dark.dividerTheme.color, equals(AppTheme.borderDark));
+      expect(dark.brightness, Brightness.dark);
+      expect(dark.scaffoldBackgroundColor, AppTheme.backgroundDark);
+      expect(dark.cardTheme.color, AppTheme.cardDark);
+      expect(dark.colorScheme.surface, AppTheme.surfaceDark);
+      expect(dark.appBarTheme.backgroundColor, AppTheme.backgroundDark);
+      expect(dark.appBarTheme.foregroundColor, Colors.white);
+      expect(dark.dividerTheme.color, AppTheme.borderDark);
+
+      // WCAG AA text contrast checks (>= 4.5:1)
+      expect(
+        _contrastRatio(light.colorScheme.onSurface, AppTheme.backgroundLight),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(
+        _contrastRatio(light.colorScheme.onSurfaceVariant, AppTheme.cardLight),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(
+        _contrastRatio(dark.colorScheme.onSurface, AppTheme.backgroundDark),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(
+        _contrastRatio(dark.colorScheme.onSurfaceVariant, AppTheme.cardDark),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(
+        _contrastRatio(
+          light.appBarTheme.foregroundColor!,
+          light.appBarTheme.backgroundColor!,
+        ),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(
+        _contrastRatio(
+          dark.appBarTheme.foregroundColor!,
+          dark.appBarTheme.backgroundColor!,
+        ),
+        greaterThanOrEqualTo(4.5),
+      );
+    });
+
+    test('getProviderColor and getProviderIcon map every provider case-insensitively and fall back cleanly', () {
+      final expectedColors = {
+        'drive': const Color(0xFF4285F4),
+        'dropbox': const Color(0xFF0061FF),
+        'onedrive': const Color(0xFF0078D4),
+        's3': const Color(0xFFFF9900),
+        'sftp': const Color(0xFF4CAF50),
+        'webdav': const Color(0xFF9C27B0),
+        'local': const Color(0xFF607D8B),
+        'crypt': const Color(0xFF00BFA5),
+      };
+      final expectedIcons = {
+        'drive': Icons.add_to_drive,
+        'dropbox': Icons.inventory_2_outlined,
+        'onedrive': Icons.cloud_circle_outlined,
+        's3': Icons.storage_outlined,
+        'sftp': Icons.terminal_outlined,
+        'webdav': Icons.dns_outlined,
+        'local': Icons.laptop_outlined,
+        'crypt': Icons.lock_outline_rounded,
+      };
+
+      for (final entry in expectedColors.entries) {
+        expect(AppTheme.getProviderColor(entry.key), entry.value);
+        expect(AppTheme.getProviderColor(entry.key.toUpperCase()), entry.value);
+        expect(AppTheme.getProviderIcon(entry.key), expectedIcons[entry.key]);
+        expect(
+          AppTheme.getProviderIcon(entry.key.toUpperCase()),
+          expectedIcons[entry.key],
+        );
+      }
+
+      expect(AppTheme.getProviderColor('custom_unknown'), AppTheme.primaryColor);
+      expect(AppTheme.getProviderIcon('custom_unknown'), Icons.cloud_outlined);
     });
   });
 
-  group('Light Theme Widget & Contrast Tests', () {
-    testWidgets('HomeScreen renders properly in Light Mode with high contrast text', (tester) async {
-      const mockState = CloudAccountsState(
-        remotes: [
-          CloudRemote(
-            name: 'MyDrive',
-            type: 'drive',
-            quota: StorageQuota(
-              total: 15 * 1024 * 1024 * 1024,
-              used: 5 * 1024 * 1024 * 1024,
-              free: 10 * 1024 * 1024 * 1024,
+  group('Light & Dark Mode Widget Contrast Tests', () {
+    const sampleAccounts = CloudAccountsState(
+      remotes: [
+        CloudRemote(
+          name: 'MyDrive',
+          type: 'drive',
+          quota: StorageQuota(
+            total: 15 * 1024 * 1024 * 1024,
+            used: 5 * 1024 * 1024 * 1024,
+            free: 10 * 1024 * 1024 * 1024,
+          ),
+        ),
+      ],
+    );
+
+    for (final brightness in [Brightness.light, Brightness.dark]) {
+      final theme =
+          brightness == Brightness.light ? AppTheme.lightTheme : AppTheme.darkTheme;
+      final label = brightness == Brightness.light ? 'Light' : 'Dark';
+
+      testWidgets('HomeScreen renders free-space color appropriately in $label Mode',
+          (tester) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              cloudAccountsProvider.overrideWith(() => CloudAccountsMock(sampleAccounts)),
+            ],
+            child: MaterialApp(
+              theme: theme,
+              locale: const Locale('it'),
+              supportedLocales: AppLocalizations.supportedLocales,
+              localizationsDelegates: appLocalizationsDelegates,
+              home: const HomeScreen(),
             ),
           ),
-        ],
-      );
+        );
+        await tester.pumpAndSettle();
 
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            cloudAccountsProvider.overrideWith(() => CloudAccountsMock(mockState)),
-          ],
-          child: MaterialApp(
-            theme: AppTheme.lightTheme,
-            locale: const Locale('it'),
-            supportedLocales: AppLocalizations.supportedLocales,
-            localizationsDelegates: appLocalizationsDelegates,
-            home: const HomeScreen(),
-          ),
-        ),
-      );
+        expect(find.text('Panoramica Storage Aggregato'), findsOneWidget);
+        final freeSpaceText = tester.widget<Text>(find.text('10.0 GB disponibili'));
+        expect(
+          freeSpaceText.style?.color,
+          brightness == Brightness.dark
+              ? const Color(0xFF69F0AE)
+              : const Color(0xFF1B5E20),
+        );
+      });
 
-      await tester.pumpAndSettle();
-
-      expect(find.text('Panoramica Storage Aggregato'), findsOneWidget);
-      expect(find.text('Account Cloud Collegati: 1'), findsOneWidget);
-      expect(find.text('33.3% occupato'), findsOneWidget);
-      expect(find.text('MyDrive'), findsOneWidget);
-
-      // Verify available space text is rendered with dark green in light mode
-      final freeSpaceText = tester.widget<Text>(find.text('10.0 GB disponibili'));
-      expect(freeSpaceText.style?.color, equals(const Color(0xFF1B5E20)));
-    });
-
-    testWidgets('FileExplorerScreen empty state is clearly readable in Light Mode', (tester) async {
-      const mockState = FileExplorerState(
-        currentRemote: 'MyDrive',
-        currentPath: 'Documents',
-      );
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            fileExplorerProvider.overrideWith(() => FileExplorerMock(mockState)),
-          ],
-          child: MaterialApp(
-            theme: AppTheme.lightTheme,
-            home: const FileExplorerScreen(),
-          ),
-        ),
-      );
-
-      await tester.pumpAndSettle();
-
-      expect(find.text('This folder is empty'), findsOneWidget);
-      final emptyText = tester.widget<Text>(find.text('This folder is empty'));
-      expect(emptyText.style?.color, equals(AppTheme.lightTheme.colorScheme.onSurfaceVariant));
-    });
-
-    testWidgets('SettingsScreen appearance and download texts use onSurfaceVariant in Light Mode', (tester) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            settingsProvider.overrideWith(
-              () => SettingsMock(
-                const AppSettings(themeMode: ThemeMode.light, language: 'it'),
+      testWidgets('Core widgets use matching theme onSurfaceVariant in $label Mode',
+          (tester) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              fileExplorerProvider.overrideWith(
+                () => FileExplorerMock(
+                  const FileExplorerState(
+                    currentRemote: 'MyDrive',
+                    currentPath: 'FolderA/FolderB',
+                  ),
+                ),
               ),
-            ),
-          ],
-          child: MaterialApp(
-            theme: AppTheme.lightTheme,
-            locale: const Locale('it'),
-            supportedLocales: AppLocalizations.supportedLocales,
-            localizationsDelegates: appLocalizationsDelegates,
-            home: const SettingsScreen(),
-          ),
-        ),
-      );
-
-      await tester.pumpAndSettle();
-
-      expect(find.text('Aspetto & Tema'), findsOneWidget);
-      final subtitle = tester.widget<Text>(
-        find.text('Scegli il tema visivo per l\'interfaccia di UnifyCloud:'),
-      );
-      expect(subtitle.style?.color, equals(AppTheme.lightTheme.colorScheme.onSurfaceVariant));
-    });
-
-    testWidgets('ExpandableErrorBox text is high contrast in Light Mode', (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.lightTheme,
-          home: const Scaffold(
-            body: ExpandableErrorBox(error: 'Detailed error trace 403 Forbidden'),
-          ),
-        ),
-      );
-
-      await tester.pumpAndSettle();
-
-      expect(find.text('Expand'), findsOneWidget);
-      final expandText = tester.widget<Text>(find.text('Expand'));
-      expect(expandText.style?.color, equals(AppTheme.lightTheme.colorScheme.onSurfaceVariant));
-
-      // Expand the box
-      await tester.tap(find.byType(ExpandableErrorBox));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Collapse'), findsOneWidget);
-      final compressedText = tester.widget<Text>(find.text('Collapse'));
-      expect(compressedText.style?.color, equals(AppTheme.lightTheme.colorScheme.onSurfaceVariant));
-    });
-
-    testWidgets('FileTypeIcon generic fallback uses onSurfaceVariant in Light Mode', (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.lightTheme,
-          home: const Scaffold(
-            body: FileTypeIcon(fileName: 'unknown.xyz', isDir: false),
-          ),
-        ),
-      );
-
-      await tester.pumpAndSettle();
-
-      final icon = tester.widget<Icon>(find.byIcon(Icons.insert_drive_file_outlined));
-      expect(icon.color, equals(AppTheme.lightTheme.colorScheme.onSurfaceVariant));
-    });
-
-    testWidgets('BreadcrumbsBar in Light Mode uses M3 theme tokens', (tester) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            fileExplorerProvider.overrideWith(
-              () => FileExplorerMock(
-                const FileExplorerState(
-                  currentRemote: 'MyDrive',
-                  currentPath: 'FolderA/FolderB',
+              settingsProvider.overrideWith(
+                () => SettingsMock(
+                  AppSettings(
+                    themeMode: brightness == Brightness.dark
+                        ? ThemeMode.dark
+                        : ThemeMode.light,
+                  ),
+                ),
+              ),
+            ],
+            child: MaterialApp(
+              theme: theme,
+              supportedLocales: AppLocalizations.supportedLocales,
+              localizationsDelegates: appLocalizationsDelegates,
+              home: const Scaffold(
+                body: Column(
+                  children: [
+                    BreadcrumbsBar(),
+                    ExpandableErrorBox(error: 'Detailed error trace 403 Forbidden'),
+                    FileTypeIcon(fileName: 'unknown.xyz', isDir: false),
+                    Expanded(child: FileExplorerScreen()),
+                  ],
                 ),
               ),
             ),
-          ],
-          child: MaterialApp(
-            theme: AppTheme.lightTheme,
-            home: const Scaffold(body: BreadcrumbsBar()),
           ),
-        ),
-      );
+        );
+        await tester.pumpAndSettle();
 
-      await tester.pumpAndSettle();
-
-      final homeIcon = tester.widget<Icon>(find.byIcon(Icons.home_outlined));
-      expect(homeIcon.color, equals(AppTheme.lightTheme.colorScheme.onSurfaceVariant));
-    });
-
-    testWidgets('TransferSheet in Light Mode renders with M3 surfaceContainer', (tester) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(
-            theme: AppTheme.lightTheme,
-            home: const Scaffold(body: TransferSheet()),
+        final homeIcon = tester.widget<Icon>(
+          find.descendant(
+            of: find.byType(BreadcrumbsBar).first,
+            matching: find.byIcon(Icons.home_outlined),
           ),
-        ),
-      );
+        );
+        expect(homeIcon.color, theme.colorScheme.onSurfaceVariant);
 
-      await tester.pumpAndSettle();
+        final expandText = tester.widget<Text>(
+          find.descendant(
+            of: find.byType(ExpandableErrorBox),
+            matching: find.text('Expand'),
+          ),
+        );
+        expect(expandText.style?.color, theme.colorScheme.onSurfaceVariant);
 
-      expect(find.text('Transfer Queue (0)'), findsOneWidget);
-      expect(find.text('No recent transfers'), findsOneWidget);
-      final subtitle = tester.widget<Text>(find.text('Downloads, uploads, and cloud copies will appear here.'));
-      expect(subtitle.style?.color, equals(AppTheme.lightTheme.colorScheme.onSurfaceVariant));
-    });
+        final genericIcon = tester.widget<Icon>(
+          find.descendant(
+            of: find.byType(FileTypeIcon),
+            matching: find.byIcon(Icons.insert_drive_file_outlined),
+          ),
+        );
+        expect(genericIcon.color, theme.colorScheme.onSurfaceVariant);
+
+        final emptyText = tester.widget<Text>(
+          find.descendant(
+            of: find.byType(FileExplorerScreen),
+            matching: find.text('This folder is empty'),
+          ),
+        );
+        expect(emptyText.style?.color, theme.colorScheme.onSurfaceVariant);
+      });
+
+      testWidgets('SettingsScreen and TransferSheet use theme tokens in $label Mode',
+          (tester) async {
+        await tester.binding.setSurfaceSize(const Size(800, 1200));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              settingsProvider.overrideWith(
+                () => SettingsMock(
+                  AppSettings(
+                    themeMode: brightness == Brightness.dark
+                        ? ThemeMode.dark
+                        : ThemeMode.light,
+                  ),
+                ),
+              ),
+            ],
+            child: MaterialApp(
+              theme: theme,
+              supportedLocales: AppLocalizations.supportedLocales,
+              localizationsDelegates: appLocalizationsDelegates,
+              home: const Scaffold(
+                body: Column(
+                  children: [
+                    Expanded(child: SettingsScreen()),
+                    SizedBox(height: 300, child: TransferSheet()),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Appearance & Theme'), findsOneWidget);
+        expect(find.text('Transfer Queue (0)'), findsOneWidget);
+        final queueSubtitle = tester.widget<Text>(
+          find.text('Downloads, uploads, and cloud copies will appear here.'),
+        );
+        expect(queueSubtitle.style?.color, theme.colorScheme.onSurfaceVariant);
+      });
+    }
   });
 }

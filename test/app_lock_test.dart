@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,20 +9,24 @@ import 'package:unifycloud/src/models/settings_models.dart';
 import 'package:unifycloud/src/providers/app_lock_provider.dart';
 import 'package:unifycloud/src/providers/settings_provider.dart';
 import 'package:unifycloud/src/services/app_lock_service.dart';
+import 'package:unifycloud/src/services/desktop_autostart_service.dart';
+import 'package:unifycloud/src/services/rclone_service.dart';
+import 'package:unifycloud/src/services/secure_config_service.dart';
 import 'package:unifycloud/src/ui/screens/settings_screen.dart';
 import 'package:unifycloud/src/ui/widgets/app_lock_gate.dart';
 import 'package:unifycloud/src/ui/widgets/app_lock_screen.dart';
 import 'package:unifycloud/src/ui/widgets/pin_setup_dialog.dart';
 
-/// In-memory fake implementation of [FlutterSecureStorage].
 class FakeSecureStorage extends FlutterSecureStorage {
-
   FakeSecureStorage([Map<String, String>? initialData]) {
     if (initialData != null) {
-      _data.addAll(initialData);
+      data.addAll(initialData);
     }
   }
-  final Map<String, String> _data = {};
+
+  final Map<String, String> data = {};
+  bool throwOnRead = false;
+  bool throwOnDelete = false;
 
   @override
   Future<void> write({
@@ -35,9 +40,9 @@ class FakeSecureStorage extends FlutterSecureStorage {
     WindowsOptions? wOptions,
   }) async {
     if (value == null) {
-      _data.remove(key);
+      data.remove(key);
     } else {
-      _data[key] = value;
+      data[key] = value;
     }
   }
 
@@ -51,7 +56,8 @@ class FakeSecureStorage extends FlutterSecureStorage {
     AppleOptions? mOptions,
     WindowsOptions? wOptions,
   }) async {
-    return _data[key];
+    if (throwOnRead) throw Exception('secure read error');
+    return data[key];
   }
 
   @override
@@ -64,7 +70,8 @@ class FakeSecureStorage extends FlutterSecureStorage {
     AppleOptions? mOptions,
     WindowsOptions? wOptions,
   }) async {
-    _data.remove(key);
+    if (throwOnDelete) throw Exception('secure delete error');
+    data.remove(key);
   }
 
   @override
@@ -76,32 +83,48 @@ class FakeSecureStorage extends FlutterSecureStorage {
     AppleOptions? mOptions,
     WindowsOptions? wOptions,
   }) async {
-    _data.clear();
+    data.clear();
   }
 }
 
-/// Fake implementation of [LocalAuthentication].
 class FakeLocalAuthentication extends LocalAuthentication {
-
   FakeLocalAuthentication({
     this.isSupported = true,
     this.canCheck = true,
     this.biometrics = const [BiometricType.fingerprint],
     this.authResult = true,
+    this.throwOnCheck = false,
+    this.throwOnBiometrics = false,
+    this.authException,
   });
-  final bool isSupported;
-  final bool canCheck;
-  final List<BiometricType> biometrics;
-  final bool authResult;
+
+  bool isSupported;
+  bool canCheck;
+  List<BiometricType> biometrics;
+  bool authResult;
+  bool throwOnCheck;
+  bool throwOnBiometrics;
+  Object? authException;
+  int authenticateCalls = 0;
+  String? lastReason;
 
   @override
-  Future<bool> isDeviceSupported() async => isSupported;
+  Future<bool> isDeviceSupported() async {
+    if (throwOnCheck) throw Exception('device check failed');
+    return isSupported;
+  }
 
   @override
-  Future<bool> get canCheckBiometrics async => canCheck;
+  Future<bool> get canCheckBiometrics async {
+    if (throwOnCheck) throw Exception('canCheck failed');
+    return canCheck;
+  }
 
   @override
-  Future<List<BiometricType>> getAvailableBiometrics() async => biometrics;
+  Future<List<BiometricType>> getAvailableBiometrics() async {
+    if (throwOnBiometrics) throw Exception('biometrics failed');
+    return biometrics;
+  }
 
   @override
   Future<bool> authenticate({
@@ -110,52 +133,37 @@ class FakeLocalAuthentication extends LocalAuthentication {
     bool biometricOnly = false,
     bool sensitiveTransaction = true,
     bool persistAcrossBackgrounding = false,
-  }) async => authResult;
+  }) async {
+    authenticateCalls++;
+    lastReason = localizedReason;
+    if (authException != null) throw authException!;
+    return authResult;
+  }
 }
+
+class _ThrowingVerifyAppLockService extends AppLockService {
+  _ThrowingVerifyAppLockService() : super(storage: FakeSecureStorage());
+
+  @override
+  Future<bool> hasPin() async => true;
+
+  @override
+  Future<bool> verifyPin(String pin) async {
+    throw StateError('keystore corrupted');
+  }
+}
+
+class _FakeAutostart extends DesktopAutostartService {
+  @override
+  bool get isSupported => false;
+}
+
+class _FakeRcloneService extends Fake implements RcloneService {}
+
+class _FakeSecureConfigService extends Fake implements SecureConfigService {}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-
-  group('AppSettings App Lock Model Tests', () {
-    test('Default values for App Lock are correct', () {
-      const settings = AppSettings();
-      expect(settings.appLockEnabled, isFalse);
-      expect(settings.useBiometrics, isTrue);
-      expect(settings.autoLockTimeoutMinutes, equals(0));
-    });
-
-    test('copyWith updates App Lock fields correctly', () {
-      const settings = AppSettings();
-      final updated = settings.copyWith(
-        appLockEnabled: true,
-        useBiometrics: false,
-        autoLockTimeoutMinutes: 15,
-      );
-
-      expect(updated.appLockEnabled, isTrue);
-      expect(updated.useBiometrics, isFalse);
-      expect(updated.autoLockTimeoutMinutes, equals(15));
-    });
-
-    test('toJson and fromJson serialize and deserialize App Lock fields', () {
-      const settings = AppSettings(
-        appLockEnabled: true,
-        useBiometrics: false,
-        autoLockTimeoutMinutes: 5,
-      );
-
-      final json = settings.toJson();
-      expect(json['app_lock_enabled'], isTrue);
-      expect(json['use_biometrics'], isFalse);
-      expect(json['auto_lock_timeout_minutes'], equals(5));
-
-      final restored = AppSettings.fromJson(json);
-      expect(restored.appLockEnabled, isTrue);
-      expect(restored.useBiometrics, isFalse);
-      expect(restored.autoLockTimeoutMinutes, equals(5));
-      expect(restored, equals(settings));
-    });
-  });
 
   group('AppLockService Tests', () {
     late FakeSecureStorage fakeStorage;
@@ -165,477 +173,746 @@ void main() {
     setUp(() {
       fakeStorage = FakeSecureStorage();
       fakeAuth = FakeLocalAuthentication();
-      service = AppLockService(
-        storage: fakeStorage,
-        localAuth: fakeAuth,
-      );
+      service = AppLockService(storage: fakeStorage, localAuth: fakeAuth);
     });
 
-    test('hasPin returns false when no PIN is saved', () async {
+    test('hasPin handles empty, whitespace, stored, and throwing storage',
+        () async {
+      expect(await service.hasPin(), isFalse);
+      fakeStorage.data[AppLockService.pinStorageKey] = '   ';
+      expect(await service.hasPin(), isFalse);
+      fakeStorage.data[AppLockService.pinStorageKey] = 'stored-hash';
+      expect(await service.hasPin(), isTrue);
+      fakeStorage.throwOnRead = true;
       expect(await service.hasPin(), isFalse);
     });
 
-    test('savePin saves 6-digit PIN and hasPin returns true', () async {
+    test('savePin hashes with salted PBKDF2-SHA256, trims input, and uses distinct salts',
+        () async {
+      await service.savePin(' 123456 ');
+      final hash1 = fakeStorage.data[AppLockService.pinStorageKey]!;
+      final parts1 = hash1.split(r'$');
+      expect(parts1, hasLength(4));
+      expect(parts1[0], 'pbkdf2_sha256');
+      expect(parts1[1], '100000');
+      expect(parts1[2], isNotEmpty);
+      expect(parts1[3], isNotEmpty);
+
       await service.savePin('123456');
-      expect(await service.hasPin(), isTrue);
+      final hash2 = fakeStorage.data[AppLockService.pinStorageKey]!;
+      expect(hash2, isNot(equals(hash1)));
       expect(await service.verifyPin('123456'), isTrue);
-      expect(await service.verifyPin('999999'), isFalse);
+      expect(await service.verifyPin(' 123456 '), isTrue);
+      expect(await service.verifyPin('654321'), isFalse);
     });
 
-    test('savePin rejects invalid PIN lengths (!= 6)', () async {
-      expect(() => service.savePin('12'), throwsArgumentError);
-      expect(() => service.savePin('1234'), throwsArgumentError);
-      expect(() => service.savePin('1234567'), throwsArgumentError);
-      expect(() => service.savePin('abcdef'), throwsArgumentError);
+    test('savePin rejects non-6-digit PINs', () async {
+      for (final invalid in ['', '12345', '1234567', '12ab56', 'abcdef']) {
+        await expectLater(
+          service.savePin(invalid),
+          throwsA(isA<ArgumentError>()),
+        );
+      }
+      expect(await service.hasPin(), isFalse);
     });
 
-    test('savePin stores salted PBKDF2 hash instead of plaintext and migrates legacy PINs', () async {
+    test('verifyPin handles malformed hashes, non-6-digit input, and read errors',
+        () async {
+      expect(await service.verifyPin('12345'), isFalse);
+      expect(await service.verifyPin('123456'), isFalse);
+
+      for (final malformed in [
+        'pbkdf2_sha256\$0\$c2FsdA==\$aGFzaA==',
+        'pbkdf2_sha256\$notanint\$c2FsdA==\$aGFzaA==',
+        'pbkdf2_sha256\$1000\$!!!invalid-base64!!!\$aGFzaA==',
+        'unknown\$1000\$salt',
+      ]) {
+        fakeStorage.data[AppLockService.pinStorageKey] = malformed;
+        expect(await service.verifyPin('123456'), isFalse);
+      }
+
+      fakeStorage.throwOnRead = true;
+      expect(await service.verifyPin('123456'), isFalse);
+    });
+
+    test('verifyPin accepts legacy plaintext PIN and migrates to hashed format',
+        () async {
+      fakeStorage.data[AppLockService.pinStorageKey] = '987654';
+      expect(await service.verifyPin('000000'), isFalse);
+      expect(fakeStorage.data[AppLockService.pinStorageKey], '987654');
+
+      expect(await service.verifyPin('987654'), isTrue);
+      final migrated = fakeStorage.data[AppLockService.pinStorageKey]!;
+      expect(migrated, startsWith(r'pbkdf2_sha256$100000$'));
+      expect(await service.verifyPin('987654'), isTrue);
+    });
+
+    test('clearPin deletes stored PIN and swallows storage errors', () async {
       await service.savePin('123456');
-      final stored = await fakeStorage.read(key: AppLockService.pinStorageKey);
-      expect(stored, isNotNull);
-      expect(stored, startsWith(r'pbkdf2_sha256$'));
-      expect(stored, isNot(contains('123456')));
-
-      // Legacy plaintext PIN still verifies and auto-migrates to hash
-      await fakeStorage.write(key: AppLockService.pinStorageKey, value: '654321');
-      expect(await service.verifyPin('654321'), isTrue);
-      final migrated = await fakeStorage.read(key: AppLockService.pinStorageKey);
-      expect(migrated, startsWith(r'pbkdf2_sha256$'));
-    });
-
-    test('clearPin deletes the saved PIN', () async {
-      await service.savePin('654321');
-      expect(await service.hasPin(), isTrue);
-
       await service.clearPin();
       expect(await service.hasPin(), isFalse);
+
+      fakeStorage.throwOnDelete = true;
+      await service.clearPin();
     });
 
-    test('canCheckBiometrics delegates to LocalAuthentication', () async {
+    test('Biometric capability and authentication handle unsupported & error branches',
+        () async {
       expect(await service.canCheckBiometrics(), isTrue);
-      expect(await service.getAvailableBiometrics(), equals([BiometricType.fingerprint]));
-      expect(await service.authenticateWithBiometrics(), isTrue);
+      expect(
+        await service.getAvailableBiometrics(),
+        const [BiometricType.fingerprint],
+      );
+
+      fakeAuth.isSupported = false;
+      expect(await service.canCheckBiometrics(), isFalse);
+      expect(await service.authenticateWithBiometrics(), isFalse);
+      expect(fakeAuth.authenticateCalls, 0);
+
+      fakeAuth.isSupported = true;
+      fakeAuth.canCheck = false;
+      expect(await service.canCheckBiometrics(), isFalse);
+
+      fakeAuth.canCheck = true;
+      fakeAuth.authResult = true;
+      expect(
+        await service.authenticateWithBiometrics(reason: 'Unlock now'),
+        isTrue,
+      );
+      expect(fakeAuth.authenticateCalls, 1);
+      expect(fakeAuth.lastReason, 'Unlock now');
+
+      fakeAuth.authException = PlatformException(code: 'AuthFailed');
+      expect(await service.authenticateWithBiometrics(), isFalse);
+
+      fakeAuth.authException = StateError('unexpected');
+      expect(await service.authenticateWithBiometrics(), isFalse);
+
+      fakeAuth.throwOnCheck = true;
+      fakeAuth.throwOnBiometrics = true;
+      expect(await service.canCheckBiometrics(), isFalse);
+      expect(await service.getAvailableBiometrics(), isEmpty);
     });
   });
 
-  group('AppLockNotifier Tests', () {
-    test('Initializes unlocked when appLockEnabled is false', () async {
-      final fakeStorage = FakeSecureStorage();
-      final fakeAuth = FakeLocalAuthentication();
+  group('AppLockState & AppLockNotifier Logic Tests', () {
+    test('localizedErrorMessage resolves every AppLockErrorType and null fallback',
+        () async {
+      final l10n = await AppLocalizations.delegate.load(const Locale('en'));
 
-      final container = ProviderContainer(
-        overrides: [
-          settingsProvider.overrideWith(
-            () => SettingsNotifier(const AppSettings()),
-          ),
-          appLockServiceProvider.overrideWithValue(
-            AppLockService(storage: fakeStorage, localAuth: fakeAuth),
-          ),
-        ],
+      expect(
+        const AppLockState(
+          errorType: AppLockErrorType.incorrectPin,
+        ).localizedErrorMessage(l10n),
+        l10n.pinIncorrect,
       );
-      addTearDown(container.dispose);
-
-      final state = container.read(appLockProvider);
-      expect(state.isLocked, isFalse);
+      expect(
+        const AppLockState(
+          errorType: AppLockErrorType.tooManyAttempts,
+          lockoutRemainingSeconds: 45,
+        ).localizedErrorMessage(l10n),
+        l10n.pinTooManyAttempts(45),
+      );
+      expect(
+        const AppLockState(
+          errorType: AppLockErrorType.verificationFailed,
+          errorDetail: 'io_err',
+        ).localizedErrorMessage(l10n),
+        l10n.pinVerificationError('io_err'),
+      );
+      expect(
+        const AppLockState(
+          errorMessage: 'Custom fallback',
+        ).localizedErrorMessage(l10n),
+        'Custom fallback',
+      );
     });
 
-    test('Initializes locked when appLockEnabled is true', () async {
-      final fakeStorage = FakeSecureStorage();
-      final fakeAuth = FakeLocalAuthentication();
+    test('Lifecycle auto-lock respects immediate, non-zero timeout, and disabled states',
+        () async {
+      final storage = FakeSecureStorage();
+      final auth = FakeLocalAuthentication();
+      final lockService = AppLockService(storage: storage, localAuth: auth);
+      await lockService.savePin('123456');
 
       final container = ProviderContainer(
         overrides: [
-          settingsProvider.overrideWith(
-            () => SettingsNotifier(const AppSettings(appLockEnabled: true)),
-          ),
-          appLockServiceProvider.overrideWithValue(
-            AppLockService(storage: fakeStorage, localAuth: fakeAuth),
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      final state = container.read(appLockProvider);
-      expect(state.isLocked, isTrue);
-    });
-
-    test('lock and unlock mutate state', () async {
-      final fakeStorage = FakeSecureStorage();
-      final fakeAuth = FakeLocalAuthentication();
-
-      final container = ProviderContainer(
-        overrides: [
-          settingsProvider.overrideWith(
-            () => SettingsNotifier(const AppSettings()),
-          ),
-          appLockServiceProvider.overrideWithValue(
-            AppLockService(storage: fakeStorage, localAuth: fakeAuth),
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      final notifier = container.read(appLockProvider.notifier);
-      expect(container.read(appLockProvider).isLocked, isFalse);
-
-      notifier.lock();
-      expect(container.read(appLockProvider).isLocked, isTrue);
-
-      notifier.unlock();
-      expect(container.read(appLockProvider).isLocked, isFalse);
-    });
-
-    test('verifyPin unlocks on valid PIN and reports error on invalid PIN', () async {
-      final fakeStorage = FakeSecureStorage();
-      final fakeAuth = FakeLocalAuthentication();
-      final service = AppLockService(storage: fakeStorage, localAuth: fakeAuth);
-      await service.savePin('654321');
-
-      final container = ProviderContainer(
-        overrides: [
-          settingsProvider.overrideWith(
-            () => SettingsNotifier(const AppSettings(appLockEnabled: true)),
-          ),
-          appLockServiceProvider.overrideWithValue(service),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      final notifier = container.read(appLockProvider.notifier);
-      expect(container.read(appLockProvider).isLocked, isTrue);
-
-      // Wrong PIN
-      final wrongResult = await notifier.verifyPin('000000');
-      expect(wrongResult, isFalse);
-      expect(container.read(appLockProvider).isLocked, isTrue);
-      expect(container.read(appLockProvider).errorMessage, contains('Incorrect PIN'));
-
-      // Correct PIN
-      final rightResult = await notifier.verifyPin('654321');
-      expect(rightResult, isTrue);
-      expect(container.read(appLockProvider).isLocked, isFalse);
-      expect(container.read(appLockProvider).errorMessage, isNull);
-    });
-
-    test('verifyPin enforces rate-limiting lockout after 5 consecutive failures', () async {
-      final fakeStorage = FakeSecureStorage();
-      final fakeAuth = FakeLocalAuthentication();
-      final service = AppLockService(storage: fakeStorage, localAuth: fakeAuth);
-      await service.savePin('654321');
-
-      final container = ProviderContainer(
-        overrides: [
-          settingsProvider.overrideWith(
-            () => SettingsNotifier(const AppSettings(appLockEnabled: true)),
-          ),
-          appLockServiceProvider.overrideWithValue(service),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      final notifier = container.read(appLockProvider.notifier);
-      for (var i = 0; i < 5; i++) {
-        expect(await notifier.verifyPin('000000'), isFalse);
-      }
-      expect(container.read(appLockProvider).isLockedOut, isTrue);
-      expect(container.read(appLockProvider).errorMessage, contains('Too many failed attempts'));
-      // Even correct PIN is rejected while locked out
-      expect(await notifier.verifyPin('654321'), isFalse);
-    });
-
-    test('auto-lock triggers on resume when elapsed time exceeds timeout', () async {
-      final fakeStorage = FakeSecureStorage();
-      final fakeAuth = FakeLocalAuthentication();
-
-      final container = ProviderContainer(
-        overrides: [
+          settingsStorageProvider.overrideWithValue(storage),
+          desktopAutostartServiceProvider.overrideWithValue(_FakeAutostart()),
+          appLockServiceProvider.overrideWithValue(lockService),
           settingsProvider.overrideWith(
             () => SettingsNotifier(
-              const AppSettings(
-                appLockEnabled: true,
-              ),
+              const AppSettings(appLockEnabled: true, autoLockTimeoutMinutes: 5),
             ),
-          ),
-          appLockServiceProvider.overrideWithValue(
-            AppLockService(storage: fakeStorage, localAuth: fakeAuth),
           ),
         ],
       );
       addTearDown(container.dispose);
 
       final notifier = container.read(appLockProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(appLockProvider).isLocked, isTrue);
       notifier.unlock();
       expect(container.read(appLockProvider).isLocked, isFalse);
 
-      // App goes to background
-      notifier.didChangeAppLifecycleState(AppLifecycleState.paused);
-      expect(container.read(appLockProvider).lastPausedAt, isNotNull);
+      // Resumed without prior pause does nothing
+      notifier.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      expect(container.read(appLockProvider).isLocked, isFalse);
 
-      // App returns to foreground
+      // Pause/inactive followed immediately by resume within 5min stays unlocked & clears lastPausedAt
+      notifier.didChangeAppLifecycleState(AppLifecycleState.inactive);
+      expect(container.read(appLockProvider).lastPausedAt, isNotNull);
+      notifier.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      expect(container.read(appLockProvider).isLocked, isFalse);
+      expect(container.read(appLockProvider).lastPausedAt, isNull);
+
+      // Backdate lastPausedAt past 5min timeout -> resume locks app
+      notifier.state = notifier.state.copyWith(
+        lastPausedAt: () => DateTime.now().subtract(const Duration(minutes: 6)),
+      );
       notifier.didChangeAppLifecycleState(AppLifecycleState.resumed);
       expect(container.read(appLockProvider).isLocked, isTrue);
+      expect(container.read(appLockProvider).lastPausedAt, isNull);
+
+      // Immediate timeout (0 min) locks on paused -> resumed
+      await container.read(settingsProvider.notifier).setAutoLockTimeoutMinutes(0);
+      await Future<void>.delayed(Duration.zero);
+      container.read(appLockProvider.notifier).unlock();
+      container.read(appLockProvider.notifier).didChangeAppLifecycleState(AppLifecycleState.paused);
+      container.read(appLockProvider.notifier).didChangeAppLifecycleState(AppLifecycleState.resumed);
+      expect(container.read(appLockProvider).isLocked, isTrue);
+
+      // Disabled appLockEnabled ignores lifecycle events
+      await container.read(settingsProvider.notifier).setAppLockEnabled(false);
+      await Future<void>.delayed(Duration.zero);
+      container.read(appLockProvider.notifier).didChangeAppLifecycleState(AppLifecycleState.paused);
+      container.read(appLockProvider.notifier).didChangeAppLifecycleState(AppLifecycleState.resumed);
+      expect(container.read(appLockProvider).isLocked, isFalse);
+    });
+
+    test('Exponential backoff escalates cooldown 30s -> 60s and resets on valid PIN',
+        () async {
+      final storage = FakeSecureStorage();
+      final lockService = AppLockService(
+        storage: storage,
+        localAuth: FakeLocalAuthentication(),
+      );
+      await lockService.savePin('123456');
+
+      final container = ProviderContainer(
+        overrides: [
+          settingsStorageProvider.overrideWithValue(storage),
+          desktopAutostartServiceProvider.overrideWithValue(_FakeAutostart()),
+          appLockServiceProvider.overrideWithValue(lockService),
+          settingsProvider.overrideWith(
+            () => SettingsNotifier(const AppSettings(appLockEnabled: true)),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final notifier = container.read(appLockProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
+
+      for (var i = 1; i <= 4; i++) {
+        expect(await notifier.verifyPin('000000'), isFalse);
+        expect(container.read(appLockProvider).failedAttempts, i);
+        expect(
+          container.read(appLockProvider).errorType,
+          AppLockErrorType.incorrectPin,
+        );
+        expect(container.read(appLockProvider).isLockedOut, isFalse);
+      }
+
+      // 5th failure triggers 30s lockout
+      expect(await notifier.verifyPin('000000'), isFalse);
+      expect(container.read(appLockProvider).failedAttempts, 5);
+      expect(container.read(appLockProvider).isLockedOut, isTrue);
+      expect(
+        container.read(appLockProvider).errorType,
+        AppLockErrorType.tooManyAttempts,
+      );
+      expect(container.read(appLockProvider).lockoutRemainingSeconds, 30);
+
+      // Trying even the RIGHT pin while locked out returns false
+      expect(await notifier.verifyPin('123456'), isFalse);
+      expect(container.read(appLockProvider).isLocked, isTrue);
+
+      // Simulate lockout expired -> 6th failure doubles cooldown to 60s
+      notifier.state = notifier.state.copyWith(
+        lockoutUntil: () => DateTime.now().subtract(const Duration(seconds: 1)),
+      );
+      expect(await notifier.verifyPin('000000'), isFalse);
+      expect(container.read(appLockProvider).failedAttempts, 6);
+      expect(container.read(appLockProvider).lockoutRemainingSeconds, 60);
+
+      // Clear lockout and verify valid PIN resets attempts & unlocks
+      notifier.state = notifier.state.copyWith(lockoutUntil: () => null);
+      expect(await notifier.verifyPin('123456'), isTrue);
+      expect(container.read(appLockProvider).isLocked, isFalse);
+      expect(container.read(appLockProvider).failedAttempts, 0);
+      expect(container.read(appLockProvider).errorType, isNull);
+    });
+
+    test('verifyPin reports verificationFailed when service throws & biometrics respects settings',
+        () async {
+      final storage = FakeSecureStorage();
+      final auth = FakeLocalAuthentication(authResult: false);
+      final container = ProviderContainer(
+        overrides: [
+          settingsStorageProvider.overrideWithValue(storage),
+          desktopAutostartServiceProvider.overrideWithValue(_FakeAutostart()),
+          appLockServiceProvider.overrideWithValue(_ThrowingVerifyAppLockService()),
+          settingsProvider.overrideWith(
+            () => SettingsNotifier(
+              const AppSettings(appLockEnabled: true),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final notifier = container.read(appLockProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(await notifier.verifyPin('123456'), isFalse);
+      expect(
+        container.read(appLockProvider).errorType,
+        AppLockErrorType.verificationFailed,
+      );
+      expect(container.read(appLockProvider).errorDetail, contains('keystore corrupted'));
+
+      // Biometrics container check
+      final lockService = AppLockService(storage: storage, localAuth: auth);
+      final bioContainer = ProviderContainer(
+        overrides: [
+          settingsStorageProvider.overrideWithValue(storage),
+          desktopAutostartServiceProvider.overrideWithValue(_FakeAutostart()),
+          appLockServiceProvider.overrideWithValue(lockService),
+          settingsProvider.overrideWith(
+            () => SettingsNotifier(
+              const AppSettings(appLockEnabled: true, useBiometrics: false),
+            ),
+          ),
+        ],
+      );
+      addTearDown(bioContainer.dispose);
+      final bioNotifier = bioContainer.read(appLockProvider.notifier);
+      await bioNotifier.refreshCapabilities();
+
+      // useBiometrics=false blocks prompt
+      expect(await bioNotifier.authenticateWithBiometrics(), isFalse);
+      expect(auth.authenticateCalls, 0);
+
+      // Enable biometrics & wait for rebuild capabilities refresh, then fail once and succeed
+      await bioContainer.read(settingsProvider.notifier).setUseBiometrics(true);
+      await bioContainer.read(appLockProvider.notifier).refreshCapabilities();
+      expect(
+        await bioContainer.read(appLockProvider.notifier).authenticateWithBiometrics(),
+        isFalse,
+      );
+      expect(bioContainer.read(appLockProvider).isAuthenticating, isFalse);
+      expect(auth.authenticateCalls, 1);
+
+      auth.authResult = true;
+      expect(
+        await bioContainer.read(appLockProvider.notifier).authenticateWithBiometrics(),
+        isTrue,
+      );
+      expect(bioContainer.read(appLockProvider).isLocked, isFalse);
+    });
+
+    testWidgets('AppLockGate blocks access when locked and records pointer activity when unlocked',
+        (tester) async {
+      final storage = FakeSecureStorage();
+      final lockService = AppLockService(
+        storage: storage,
+        localAuth: FakeLocalAuthentication(isSupported: false, canCheck: false),
+      );
+      await lockService.savePin('123456');
+
+      final container = ProviderContainer(
+        overrides: [
+          settingsStorageProvider.overrideWithValue(storage),
+          desktopAutostartServiceProvider.overrideWithValue(_FakeAutostart()),
+          appLockServiceProvider.overrideWithValue(lockService),
+          settingsProvider.overrideWith(
+            () => SettingsNotifier(
+              const AppSettings(appLockEnabled: true, autoLockTimeoutMinutes: 1),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: appLocalizationsDelegates,
+            home: AppLockGate(child: Scaffold(body: Text('Dashboard'))),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(AppLockScreen), findsOneWidget);
+      expect(find.text('Dashboard'), findsNothing);
+
+      container.read(appLockProvider.notifier).unlock();
+      await tester.pump();
+      expect(find.text('Dashboard'), findsOneWidget);
+      expect(find.byType(AppLockScreen), findsNothing);
+
+      // Advance past 1m via FakeAsync clock in pump
+      await tester.pump(const Duration(seconds: 40));
+      await tester.tap(find.text('Dashboard'));
+      await tester.pump(const Duration(seconds: 40));
+      expect(container.read(appLockProvider).isLocked, isFalse);
+
+      // Advance 61s more without activity -> verify gate locks back to AppLockScreen
+      await tester.pump(const Duration(seconds: 61));
+      expect(container.read(appLockProvider).isLocked, isTrue);
+      expect(find.byType(AppLockScreen), findsOneWidget);
     });
   });
 
-  group('AppLockGate & AppLockScreen Widget Tests', () {
-    testWidgets('AppLockGate renders child when unlocked', (tester) async {
-      final fakeStorage = FakeSecureStorage();
-      final fakeAuth = FakeLocalAuthentication();
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            settingsProvider.overrideWith(
-              () => SettingsNotifier(const AppSettings()),
-            ),
-            appLockServiceProvider.overrideWithValue(
-              AppLockService(storage: fakeStorage, localAuth: fakeAuth),
-            ),
-          ],
-          child: const MaterialApp(
-            home: AppLockGate(
-              child: Scaffold(
-                body: Text('Protected App Content'),
-              ),
-            ),
-          ),
-        ),
-      );
-
-      await tester.pumpAndSettle();
-      expect(find.text('Protected App Content'), findsOneWidget);
-      expect(find.byType(AppLockScreen), findsNothing);
-    });
-
-    testWidgets('AppLockGate renders AppLockScreen when locked', (tester) async {
-      final fakeStorage = FakeSecureStorage();
-      final fakeAuth = FakeLocalAuthentication();
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            settingsProvider.overrideWith(
-              () => SettingsNotifier(const AppSettings(appLockEnabled: true)),
-            ),
-            appLockServiceProvider.overrideWithValue(
-              AppLockService(storage: fakeStorage, localAuth: fakeAuth),
-            ),
-          ],
-          child: const MaterialApp(
-            home: AppLockGate(
-              child: Scaffold(
-                body: Text('Protected App Content'),
-              ),
-            ),
-          ),
-        ),
-      );
-
-      await tester.pumpAndSettle();
-      expect(find.text('Protected App Content'), findsNothing);
-      expect(find.byType(AppLockScreen), findsOneWidget);
-      expect(find.text('UnifyCloud'), findsOneWidget);
-      expect(find.text('Application Locked'), findsOneWidget);
-    });
-
-    testWidgets('AppLockScreen entering digits and backspace updates PIN dots',
+  group('AppLockScreen, PinSetupDialog & SettingsScreen AppLock UI Tests', () {
+    testWidgets(
+        'AppLockScreen updates PIN indicator dots, backspace, keyboard, wrong PIN error, and biometric button',
         (tester) async {
-      final fakeStorage = FakeSecureStorage();
-      final fakeAuth = FakeLocalAuthentication(authResult: false);
+      await tester.binding.setSurfaceSize(const Size(600, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final storage = FakeSecureStorage();
+      final auth = FakeLocalAuthentication(
+        authResult: false,
+      );
+      final lockService = AppLockService(storage: storage, localAuth: auth);
+      await lockService.savePin('654321');
+
+      final container = ProviderContainer(
+        overrides: [
+          settingsStorageProvider.overrideWithValue(storage),
+          desktopAutostartServiceProvider.overrideWithValue(_FakeAutostart()),
+          appLockServiceProvider.overrideWithValue(lockService),
+          settingsProvider.overrideWith(
+            () => SettingsNotifier(
+              const AppSettings(appLockEnabled: true),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
 
       await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            settingsProvider.overrideWith(
-              () => SettingsNotifier(const AppSettings(appLockEnabled: true)),
-            ),
-            appLockServiceProvider.overrideWithValue(
-              AppLockService(storage: fakeStorage, localAuth: fakeAuth),
-            ),
-          ],
+        UncontrolledProviderScope(
+          container: container,
           child: const MaterialApp(
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: appLocalizationsDelegates,
             home: AppLockScreen(),
           ),
         ),
       );
-
       await tester.pumpAndSettle();
 
-      // Tap digits '1', '2', '3'
+      int filledDotCount() {
+        final primary = Theme.of(tester.element(find.byType(AppLockScreen)))
+            .colorScheme
+            .primary;
+        return tester
+            .widgetList<Container>(find.byType(Container))
+            .where((c) {
+              final d = c.decoration;
+              return d is BoxDecoration &&
+                  d.shape == BoxShape.circle &&
+                  d.color == primary;
+            })
+            .length;
+      }
+
+      expect(filledDotCount(), 0);
+
+      // Tap keypad digits 1, 2, 3 -> 3 filled dots
       await tester.tap(find.text('1'));
       await tester.pump();
       await tester.tap(find.text('2'));
       await tester.pump();
       await tester.tap(find.text('3'));
       await tester.pump();
+      expect(filledDotCount(), 3);
 
-      // Tap backspace
+      // Backspace removes 1 digit -> 2 filled dots
       await tester.tap(find.byIcon(Icons.backspace_outlined));
       await tester.pump();
-    });
+      expect(filledDotCount(), 2);
 
-    testWidgets('AppLockScreen unlocks when entering correct PIN', (tester) async {
-      final fakeStorage = FakeSecureStorage();
-      final fakeAuth = FakeLocalAuthentication(authResult: false);
-      final service = AppLockService(storage: fakeStorage, localAuth: fakeAuth);
-      await service.savePin('123456');
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            settingsProvider.overrideWith(
-              () => SettingsNotifier(const AppSettings(appLockEnabled: true)),
-            ),
-            appLockServiceProvider.overrideWithValue(service),
-          ],
-          child: const MaterialApp(
-            home: AppLockGate(
-              child: Scaffold(
-                body: Text('Unlocked Dashboard'),
-              ),
-            ),
-          ),
-        ),
-      );
-
-      await tester.pumpAndSettle();
-      expect(find.byType(AppLockScreen), findsOneWidget);
-
-      // Enter '1', '2', '3', '4', '5', '6'
-      await tester.tap(find.text('1'));
-      await tester.pump();
-      await tester.tap(find.text('2'));
-      await tester.pump();
-      await tester.tap(find.text('3'));
-      await tester.pump();
+      // Enter wrong remaining digits (4, 5, 6, 0) -> auto-submits 6 digits -> pinIncorrect & dots cleared
       await tester.tap(find.text('4'));
       await tester.pump();
       await tester.tap(find.text('5'));
       await tester.pump();
       await tester.tap(find.text('6'));
+      await tester.pump();
+      await tester.tap(find.text('0'));
       await tester.pumpAndSettle();
 
-      // Should now be unlocked
-      expect(find.text('Unlocked Dashboard'), findsOneWidget);
-      expect(find.byType(AppLockScreen), findsNothing);
+      expect(container.read(appLockProvider).isLocked, isTrue);
+      expect(find.text('Incorrect PIN. Try again.'), findsOneWidget);
+      expect(filledDotCount(), 0);
+
+      // Biometric unlock button succeeds when authResult flips to true
+      auth.authResult = true;
+      await tester.tap(find.text('Unlock with Biometrics'));
+      await tester.pumpAndSettle();
+      expect(container.read(appLockProvider).isLocked, isFalse);
     });
-  });
 
-  group('PinSetupDialog Widget Tests', () {
-    testWidgets('PinSetupDialog setup mode requires confirmation and matching PIN',
+    testWidgets('PinSetupDialog supports setup, change, and verify modes strictly',
         (tester) async {
-      String? savedPin;
+      await tester.binding.setSurfaceSize(const Size(600, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
 
+      // 1. Setup mode: button disabled while <6 digits, mismatch shows error, match saves
+      String? savedPin;
+      bool? setupResult;
       await tester.pumpWidget(
         MaterialApp(
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => ElevatedButton(
-                onPressed: () {
-                  showDialog<void>(
-                    context: context,
-                    builder: (_) => PinSetupDialog(
-                      mode: PinDialogMode.setup,
-                      onSaveNewPin: (pin) async {
-                        savedPin = pin;
-                      },
-                    ),
-                  );
-                },
-                child: const Text('Open Dialog'),
-              ),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: appLocalizationsDelegates,
+          home: Builder(
+            builder: (ctx) => FilledButton(
+              onPressed: () async {
+                setupResult = await showDialog<bool>(
+                  context: ctx,
+                  builder: (_) => PinSetupDialog(
+                    mode: PinDialogMode.setup,
+                    onSaveNewPin: (p) async => savedPin = p,
+                  ),
+                );
+              },
+              child: const Text('OpenSetup'),
             ),
           ),
         ),
       );
-
-      await tester.tap(find.text('Open Dialog'));
+      await tester.tap(find.text('OpenSetup'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Setup Security PIN'), findsOneWidget);
+      expect(
+        tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Continue')).onPressed,
+        isNull,
+      );
 
-      // Enter '123456' on step 1
-      for (final d in ['1', '2', '3', '4', '5', '6']) {
+      for (final d in ['1', '1', '2', '2', '3', '3']) {
         await tester.tap(find.text(d));
         await tester.pump();
       }
-
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
 
-      // Step 2: Confirm
-      expect(find.text('Confirm PIN Code'), findsOneWidget);
-
-      // Enter mismatched PIN '111111'
-      for (final d in ['1', '1', '1', '1', '1', '1']) {
+      // Enter mismatched confirm PIN
+      for (final d in ['9', '9', '9', '9', '9', '9']) {
         await tester.tap(find.text(d));
         await tester.pump();
       }
-
       await tester.tap(find.text('Confirm'));
       await tester.pumpAndSettle();
-
       expect(find.text('PINs do not match. Try again.'), findsOneWidget);
 
-      // Now enter matching PIN '123456'
-      for (final d in ['1', '2', '3', '4', '5', '6']) {
+      // Re-enter matching confirm PIN via keyboard & keypad
+      for (final d in ['1', '1', '2', '2', '3', '3']) {
         await tester.tap(find.text(d));
         await tester.pump();
       }
-
       await tester.tap(find.text('Confirm'));
       await tester.pumpAndSettle();
+      expect(savedPin, '112233');
+      expect(setupResult, isTrue);
 
-      expect(savedPin, equals('123456'));
-      expect(find.byType(PinSetupDialog), findsNothing);
+      // 2. Change mode: old PIN verified (rejects wrong, accepts right), then sets new PIN
+      String? changedPin;
+      bool? changeResult;
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: appLocalizationsDelegates,
+          home: Builder(
+            builder: (ctx) => FilledButton(
+              onPressed: () async {
+                changeResult = await showDialog<bool>(
+                  context: ctx,
+                  builder: (_) => PinSetupDialog(
+                    mode: PinDialogMode.change,
+                    onVerifyOldPin: (pin) async => pin == '112233',
+                    onSaveNewPin: (pin) async => changedPin = pin,
+                  ),
+                );
+              },
+              child: const Text('OpenChange'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('OpenChange'));
+      await tester.pumpAndSettle();
+
+      // Wrong old PIN
+      for (final d in ['0', '0', '0', '0', '0', '0']) {
+        await tester.tap(find.text(d));
+        await tester.pump();
+      }
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(find.text('Incorrect PIN. Try again.'), findsOneWidget);
+
+      // Right old PIN
+      for (final d in ['1', '1', '2', '2', '3', '3']) {
+        await tester.tap(find.text(d));
+        await tester.pump();
+      }
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+
+      // New PIN
+      for (final d in ['7', '7', '8', '8', '9', '9']) {
+        await tester.tap(find.text(d));
+        await tester.pump();
+      }
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+
+      // Confirm new PIN + backspace check
+      await tester.tap(find.text('0'));
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.backspace_outlined));
+      await tester.pump();
+      for (final d in ['7', '7', '8', '8', '9', '9']) {
+        await tester.tap(find.text(d));
+        await tester.pump();
+      }
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+      expect(changedPin, '778899');
+      expect(changeResult, isTrue);
+
+      // 3. Verify mode: pops true on valid PIN without save callback
+      bool? verifyResult;
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: appLocalizationsDelegates,
+          home: Builder(
+            builder: (ctx) => FilledButton(
+              onPressed: () async {
+                verifyResult = await showDialog<bool>(
+                  context: ctx,
+                  builder: (_) => PinSetupDialog(
+                    mode: PinDialogMode.verify,
+                    onVerifyOldPin: (pin) async => pin == '778899',
+                  ),
+                );
+              },
+              child: const Text('OpenVerify'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('OpenVerify'));
+      await tester.pumpAndSettle();
+      for (final d in ['7', '7', '8', '8', '9', '9']) {
+        await tester.tap(find.text(d));
+        await tester.pump();
+      }
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+      expect(verifyResult, isTrue);
     });
-  });
 
-  group('SettingsScreen App Lock UI Tests', () {
-    testWidgets('SettingsScreen displays App Lock toggle and controls',
+    testWidgets(
+        'SettingsScreen App Lock toggle enables PIN, updates biometrics & timeout, changes PIN, and disables cleanly',
         (tester) async {
       await tester.binding.setSurfaceSize(const Size(800, 1800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
-      final fakeStorage = FakeSecureStorage();
-      final fakeAuth = FakeLocalAuthentication();
+      final storage = FakeSecureStorage();
+      final auth = FakeLocalAuthentication();
+      final lockService = AppLockService(storage: storage, localAuth: auth);
+      final container = ProviderContainer(
+        overrides: [
+          settingsStorageProvider.overrideWithValue(storage),
+          desktopAutostartServiceProvider.overrideWithValue(_FakeAutostart()),
+          rcloneServiceProvider.overrideWithValue(_FakeRcloneService()),
+          secureConfigServiceProvider
+              .overrideWithValue(_FakeSecureConfigService()),
+          appLockServiceProvider.overrideWithValue(lockService),
+          settingsProvider.overrideWith(() => SettingsNotifier(const AppSettings())),
+        ],
+      );
+      addTearDown(container.dispose);
 
       await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            settingsProvider.overrideWith(
-              () => SettingsNotifier(
-                const AppSettings(
-                  appLockEnabled: true,
-                  autoLockTimeoutMinutes: 5,
-                  language: 'it',
-                ),
-              ),
-            ),
-            appLockServiceProvider.overrideWithValue(
-              AppLockService(storage: fakeStorage, localAuth: fakeAuth),
-            ),
-          ],
+        UncontrolledProviderScope(
+          container: container,
           child: const MaterialApp(
-            locale: Locale('it'),
             supportedLocales: AppLocalizations.supportedLocales,
             localizationsDelegates: appLocalizationsDelegates,
             home: SettingsScreen(),
           ),
         ),
       );
-
       await tester.pumpAndSettle();
 
-      // Scroll to security card
-      await tester.drag(find.byType(ListView), const Offset(0, -500));
+      // Enable App Lock -> opens setup dialog
+      final appLockTile = find.text('App Lock (PIN / Biometrics)');
+      await tester.ensureVisible(appLockTile);
+      await tester.tap(appLockTile);
       await tester.pumpAndSettle();
 
-      expect(find.text('Blocco Applicazione (PIN / Biometria)'), findsOneWidget);
-      expect(find.text('Cambia Codice PIN'), findsOneWidget);
-      expect(find.text('Autenticazione Biometrica'), findsOneWidget);
-      expect(find.text('Blocco Automatico'), findsOneWidget);
-      expect(find.text('Dopo 5 minuti'), findsOneWidget);
+      for (final d in ['1', '2', '3', '4', '5', '6']) {
+        await tester.tap(find.text(d));
+        await tester.pump();
+      }
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      for (final d in ['1', '2', '3', '4', '5', '6']) {
+        await tester.tap(find.text(d));
+        await tester.pump();
+      }
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+
+      expect(container.read(settingsProvider).appLockEnabled, isTrue);
+      expect(await lockService.verifyPin('123456'), isTrue);
+      expect(find.text('Change PIN'), findsOneWidget);
+
+      // Toggle biometric switch off
+      await tester.tap(find.text('Biometric Authentication'));
+      await tester.pumpAndSettle();
+      expect(container.read(settingsProvider).useBiometrics, isFalse);
+
+      // Change Auto Lock timeout to 15 minutes
+      await tester.tap(find.text('Immediately'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('After 15 minutes').last);
+      await tester.pumpAndSettle();
+      expect(container.read(settingsProvider).autoLockTimeoutMinutes, 15);
+
+      // Disable App Lock -> verifies PIN -> clears PIN
+      await tester.tap(appLockTile);
+      await tester.pumpAndSettle();
+      for (final d in ['1', '2', '3', '4', '5', '6']) {
+        await tester.tap(find.text(d));
+        await tester.pump();
+      }
+      await tester.tap(find.text('Confirm'));
+      await tester.pumpAndSettle();
+
+      expect(container.read(settingsProvider).appLockEnabled, isFalse);
+      expect(await lockService.hasPin(), isFalse);
     });
   });
 }

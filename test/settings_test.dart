@@ -1,16 +1,31 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:unifycloud/l10n/l10n_extension.dart';
+import 'package:unifycloud/src/models/cloud_models.dart';
 import 'package:unifycloud/src/models/settings_models.dart';
 import 'package:unifycloud/src/providers/settings_provider.dart';
+import 'package:unifycloud/src/services/app_lock_service.dart';
+import 'package:unifycloud/src/services/desktop_autostart_service.dart';
+import 'package:unifycloud/src/services/rclone_service.dart';
+import 'package:unifycloud/src/services/secure_config_service.dart';
 import 'package:unifycloud/src/ui/screens/settings_screen.dart';
 import 'package:unifycloud/src/utils/url_utils.dart';
 
 class _InMemorySecureStorage extends FlutterSecureStorage {
-  _InMemorySecureStorage(this.data);
-  final Map<String, String> data;
+  _InMemorySecureStorage([Map<String, String>? initial]) {
+    if (initial != null) {
+      data.addAll(initial);
+    }
+  }
+
+  final Map<String, String> data = {};
+  bool throwOnRead = false;
+  bool throwOnWrite = false;
+  int writeCount = 0;
 
   @override
   Future<String?> read({
@@ -21,183 +36,469 @@ class _InMemorySecureStorage extends FlutterSecureStorage {
     WebOptions? webOptions,
     AppleOptions? mOptions,
     WindowsOptions? wOptions,
-  }) async =>
-      data[key];
+  }) async {
+    if (throwOnRead) throw Exception('storage read failed');
+    return data[key];
+  }
+
+  @override
+  Future<void> write({
+    required String key,
+    required String? value,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async {
+    writeCount++;
+    if (throwOnWrite) throw Exception('storage write failed');
+    if (value == null) {
+      data.remove(key);
+    } else {
+      data[key] = value;
+    }
+  }
+
+  @override
+  Future<void> delete({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async {
+    data.remove(key);
+  }
+
+  @override
+  Future<void> deleteAll({
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async {
+    data.clear();
+  }
+}
+
+class _FakeDesktopAutostartService extends DesktopAutostartService {
+  _FakeDesktopAutostartService({
+    this.supported = true,
+    this.enabled = false,
+    this.throwOnCheck = false,
+  });
+
+  final bool supported;
+  bool enabled;
+  final bool throwOnCheck;
+  final List<bool> setCalls = [];
+
+  @override
+  bool get isSupported => supported;
+
+  @override
+  Future<bool> isAutostartEnabled() async {
+    if (throwOnCheck) throw Exception('autostart check failed');
+    return enabled;
+  }
+
+  @override
+  Future<bool> setAutostartEnabled(bool enabled) async {
+    setCalls.add(enabled);
+    this.enabled = enabled;
+    return true;
+  }
+}
+
+class _FakeRcloneService extends Fake implements RcloneService {
+  int listRemotesCalls = 0;
+  final List<String> loadedConfigs = [];
+
+  @override
+  Future<List<CloudRemote>> listRemotes() async {
+    listRemotesCalls++;
+    return const [CloudRemote(name: 'gdrive', type: 'drive')];
+  }
+
+  @override
+  Future<List<String>> loadConfigInMemory(String iniContent) async {
+    loadedConfigs.add(iniContent);
+    return const ['gdrive'];
+  }
+}
+
+class _FakeSecureConfigService extends Fake implements SecureConfigService {
+  int clearConfigCalls = 0;
+
+  @override
+  Future<void> clearConfig() async {
+    clearConfigCalls++;
+  }
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('AppSettings Model Tests', () {
-    test('Default values are correct', () {
+    test('Default values match documented defaults', () {
       const settings = AppSettings();
-      expect(settings.themeMode, equals(ThemeMode.system));
+      expect(settings.themeMode, ThemeMode.system);
       expect(settings.showHiddenFiles, isFalse);
       expect(settings.confirmDelete, isTrue);
       expect(settings.customDownloadPath, isNull);
-      expect(settings.maxConcurrentTransfers, equals(4));
+      expect(settings.maxConcurrentTransfers, 4);
+      expect(settings.dualPaneEnabled, isTrue);
+      expect(settings.appLockEnabled, isFalse);
+      expect(settings.useBiometrics, isTrue);
+      expect(settings.autoLockTimeoutMinutes, 0);
       expect(settings.autostartOnBoot, isFalse);
       expect(settings.minimizeToTray, isTrue);
-      expect(settings.language, equals('en'));
-      expect(settings.longPressAction, equals(LongPressAction.select));
+      expect(settings.language, 'en');
+      expect(settings.longPressAction, LongPressAction.select);
     });
 
-    test('copyWith updates specified fields correctly', () {
-      const settings = AppSettings();
-      final updated = settings.copyWith(
+    test('toJson and fromJson preserve every field across modes and enum values', () {
+      for (final mode in ThemeMode.values) {
+        for (final action in LongPressAction.values) {
+          final original = AppSettings(
+            themeMode: mode,
+            showHiddenFiles: true,
+            confirmDelete: false,
+            customDownloadPath: '/downloads/unify',
+            maxConcurrentTransfers: 7,
+            dualPaneEnabled: false,
+            appLockEnabled: true,
+            useBiometrics: false,
+            autoLockTimeoutMinutes: 15,
+            autostartOnBoot: true,
+            minimizeToTray: false,
+            language: 'fr',
+            longPressAction: action,
+          );
+
+          final json = original.toJson();
+          expect(json['theme_mode'], mode.name);
+          expect(json['long_press_action'], action.name);
+          expect(json['max_concurrent_transfers'], 7);
+          expect(json['dual_pane_enabled'], isFalse);
+          expect(json['minimize_to_tray'], isFalse);
+
+          final restored = AppSettings.fromJson(json);
+          expect(restored, original);
+          expect(restored.hashCode, original.hashCode);
+        }
+      }
+    });
+
+    test('fromJson falls back safely on unknown enum strings and missing keys', () {
+      final restored = AppSettings.fromJson({
+        'theme_mode': 'sepia',
+        'long_press_action': 'explode',
+      });
+      expect(restored.themeMode, ThemeMode.system);
+      expect(restored.longPressAction, LongPressAction.select);
+      expect(restored.confirmDelete, isTrue);
+      expect(restored.maxConcurrentTransfers, 4);
+    });
+
+    test('copyWith allows clearing customDownloadPath to null', () {
+      const initial = AppSettings(
+        customDownloadPath: '/tmp/custom',
         themeMode: ThemeMode.dark,
-        showHiddenFiles: true,
-        confirmDelete: false,
-        customDownloadPath: () => '/home/user/Downloads',
-        maxConcurrentTransfers: 8,
-        autostartOnBoot: true,
-        minimizeToTray: false,
-        language: 'it',
-        longPressAction: LongPressAction.contextMenu,
       );
-
-      expect(updated.themeMode, equals(ThemeMode.dark));
-      expect(updated.showHiddenFiles, isTrue);
-      expect(updated.confirmDelete, isFalse);
-      expect(updated.customDownloadPath, equals('/home/user/Downloads'));
-      expect(updated.maxConcurrentTransfers, equals(8));
-      expect(updated.autostartOnBoot, isTrue);
-      expect(updated.minimizeToTray, isFalse);
-      expect(updated.language, equals('it'));
-      expect(updated.longPressAction, equals(LongPressAction.contextMenu));
+      final cleared = initial.copyWith(customDownloadPath: () => null);
+      expect(cleared.customDownloadPath, isNull);
+      expect(cleared.themeMode, ThemeMode.dark);
     });
 
-    test('toJson and fromJson serialize and deserialize accurately', () {
-      const settings = AppSettings(
-        themeMode: ThemeMode.light,
-        showHiddenFiles: true,
-        confirmDelete: false,
-        customDownloadPath: '/custom/path',
-        maxConcurrentTransfers: 2,
-        autostartOnBoot: true,
-        minimizeToTray: false,
-        longPressAction: LongPressAction.move,
-      );
+    test('equality and hashCode reflect single-field mutations', () {
+      const a = AppSettings();
+      final b = a.copyWith(maxConcurrentTransfers: 8);
+      final c = a.copyWith(dualPaneEnabled: false);
+      final d = a.copyWith(longPressAction: LongPressAction.cut);
 
-      final json = settings.toJson();
-      expect(json['theme_mode'], equals('light'));
-      expect(json['show_hidden_files'], isTrue);
-      expect(json['confirm_delete'], isFalse);
-      expect(json['custom_download_path'], equals('/custom/path'));
-      expect(json['max_concurrent_transfers'], equals(2));
-      expect(json['autostart_on_boot'], isTrue);
-      expect(json['minimize_to_tray'], isFalse);
-      expect(json['long_press_action'], equals('move'));
-
-      final restored = AppSettings.fromJson(json);
-      expect(restored, equals(settings));
-
-      final fallback = AppSettings.fromJson(const {'long_press_action': 'unknown'});
-      expect(fallback.longPressAction, equals(LongPressAction.select));
+      expect(a, isNot(equals(b)));
+      expect(a, isNot(equals(c)));
+      expect(a, isNot(equals(d)));
+      expect(a, equals(a.copyWith()));
+      expect(a.hashCode, equals(a.copyWith().hashCode));
     });
 
-    test('locale getter dynamically resolves arbitrary language tags (scalable to 10-20 languages)', () {
-      expect(const AppSettings().locale, equals(const Locale('en')));
-      expect(const AppSettings(language: 'it').locale, equals(const Locale('it')));
-      expect(const AppSettings(language: 'es').locale, equals(const Locale('es')));
-      expect(const AppSettings(language: 'de').locale, equals(const Locale('de')));
-      expect(const AppSettings(language: 'fr').locale, equals(const Locale('fr')));
-      expect(const AppSettings(language: 'ja').locale, equals(const Locale('ja')));
-      expect(const AppSettings(language: 'pt_BR').locale, equals(const Locale('pt', 'BR')));
-      expect(const AppSettings(language: 'zh-CN').locale, equals(const Locale('zh', 'CN')));
+    test('locale resolves system, simple, underscore and hyphen tags', () {
       expect(const AppSettings(language: 'system').locale, isNull);
-      expect(const AppSettings(language: '').locale, isNull);
+      expect(const AppSettings(language: '   ').locale, isNull);
+      expect(const AppSettings(language: 'it').locale, const Locale('it'));
+      expect(
+        const AppSettings(language: 'zh_CN').locale,
+        const Locale('zh', 'CN'),
+      );
+      expect(
+        const AppSettings(language: 'es-MX').locale,
+        const Locale('es', 'MX'),
+      );
     });
   });
 
-  group('SettingsNotifier Tests', () {
-    test('setLanguage updates language in state', () async {
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
+  group('SettingsNotifier Persistence & Loading Tests', () {
+    test('loadPersistedSettings decodes storage, sanitizes language, and syncs autostart',
+        () async {
+      final storage = _InMemorySecureStorage({
+        SettingsNotifier.settingsStorageKey: jsonEncode({
+          'theme_mode': 'dark',
+          'show_hidden_files': true,
+          'confirm_delete': false,
+          'custom_download_path': '/data/dl',
+          'max_concurrent_transfers': 6,
+          'dual_pane_enabled': false,
+          'app_lock_enabled': true,
+          'use_biometrics': false,
+          'auto_lock_timeout_minutes': 5,
+          'autostart_on_boot': false,
+          'minimize_to_tray': false,
+          'language': 'unsupported_xx',
+          'long_press_action': 'move',
+        }),
+      });
+      final autostart = _FakeDesktopAutostartService(
+        enabled: true,
+      );
 
-      final notifier = container.read(settingsProvider.notifier);
-      await notifier.setLanguage('it');
-      expect(container.read(settingsProvider).language, equals('it'));
+      final loaded = await SettingsNotifier.loadPersistedSettings(
+        storage,
+        autostartService: autostart,
+      );
 
-      await notifier.setLanguage('es');
-      expect(container.read(settingsProvider).language, equals('es'));
+      expect(loaded.themeMode, ThemeMode.dark);
+      expect(loaded.showHiddenFiles, isTrue);
+      expect(loaded.confirmDelete, isFalse);
+      expect(loaded.customDownloadPath, '/data/dl');
+      expect(loaded.maxConcurrentTransfers, 6);
+      expect(loaded.dualPaneEnabled, isFalse);
+      expect(loaded.appLockEnabled, isTrue);
+      expect(loaded.useBiometrics, isFalse);
+      expect(loaded.autoLockTimeoutMinutes, 5);
+      expect(loaded.autostartOnBoot, isTrue); // Synced from OS autostart
+      expect(loaded.minimizeToTray, isFalse);
+      expect(loaded.language, 'system'); // Unsupported coerced to system
+      expect(loaded.longPressAction, LongPressAction.move);
     });
-    test('Initializes with provided settings and mutates state', () async {
+
+    test('loadPersistedSettings recovers cleanly from corrupt JSON and throwing autostart',
+        () async {
+      final storage = _InMemorySecureStorage({
+        SettingsNotifier.settingsStorageKey: '{not valid json',
+      });
+      final autostart = _FakeDesktopAutostartService(
+        throwOnCheck: true,
+      );
+
+      final loaded = await SettingsNotifier.loadPersistedSettings(
+        storage,
+        autostartService: autostart,
+      );
+
+      expect(loaded, const AppSettings());
+    });
+
+    test('All mutators update state and persist JSON to settingsStorageProvider',
+        () async {
+      final storage = _InMemorySecureStorage();
+      final autostart = _FakeDesktopAutostartService();
       final container = ProviderContainer(
         overrides: [
-          settingsProvider.overrideWith(
-            () => SettingsNotifier(
-              const AppSettings(themeMode: ThemeMode.dark),
-            ),
-          ),
+          settingsStorageProvider.overrideWithValue(storage),
+          desktopAutostartServiceProvider.overrideWithValue(autostart),
         ],
       );
       addTearDown(container.dispose);
 
-      expect(container.read(settingsProvider).themeMode, equals(ThemeMode.dark));
-
       final notifier = container.read(settingsProvider.notifier);
 
-      await notifier.setThemeMode(ThemeMode.light);
-      expect(container.read(settingsProvider).themeMode, equals(ThemeMode.light));
-
+      await notifier.setThemeMode(ThemeMode.dark);
       await notifier.setShowHiddenFiles(true);
-      expect(container.read(settingsProvider).showHiddenFiles, isTrue);
-
       await notifier.setConfirmDelete(false);
-      expect(container.read(settingsProvider).confirmDelete, isFalse);
-
-      await notifier.setCustomDownloadPath('/storage/downloads');
-      expect(
-        container.read(settingsProvider).customDownloadPath,
-        equals('/storage/downloads'),
-      );
-
+      await notifier.setCustomDownloadPath('  /custom/path  ');
+      await notifier.setMaxConcurrentTransfers(9);
+      await notifier.setDualPaneEnabled(false);
+      await notifier.setAppLockEnabled(true);
+      await notifier.setUseBiometrics(false);
+      await notifier.setAutoLockTimeoutMinutes(30);
       await notifier.setAutostartOnBoot(true);
-      expect(container.read(settingsProvider).autostartOnBoot, isTrue);
-
       await notifier.setMinimizeToTray(false);
-      expect(container.read(settingsProvider).minimizeToTray, isFalse);
-
+      await notifier.setLanguage('es');
       await notifier.setLongPressAction(LongPressAction.cut);
-      expect(container.read(settingsProvider).longPressAction, equals(LongPressAction.cut));
 
-      await notifier.resetToDefaults();
-      expect(container.read(settingsProvider).themeMode, equals(ThemeMode.system));
-      expect(container.read(settingsProvider).showHiddenFiles, isFalse);
+      final state = container.read(settingsProvider);
+      expect(state.themeMode, ThemeMode.dark);
+      expect(state.showHiddenFiles, isTrue);
+      expect(state.confirmDelete, isFalse);
+      expect(state.customDownloadPath, '/custom/path');
+      expect(state.maxConcurrentTransfers, 9);
+      expect(state.dualPaneEnabled, isFalse);
+      expect(state.appLockEnabled, isTrue);
+      expect(state.useBiometrics, isFalse);
+      expect(state.autoLockTimeoutMinutes, 30);
+      expect(state.autostartOnBoot, isTrue);
+      expect(state.minimizeToTray, isFalse);
+      expect(state.language, 'es');
+      expect(state.longPressAction, LongPressAction.cut);
+      expect(autostart.setCalls, [true]);
+      expect(autostart.enabled, isTrue);
+
+      final stored = AppSettings.fromJson(
+        jsonDecode(storage.data[SettingsNotifier.settingsStorageKey]!)
+            as Map<String, dynamic>,
+      );
+      expect(stored, state);
+
+      // Whitespace-only customDownloadPath clears back to null
+      await notifier.setCustomDownloadPath('   ');
       expect(container.read(settingsProvider).customDownloadPath, isNull);
-      expect(container.read(settingsProvider).autostartOnBoot, isFalse);
-      expect(container.read(settingsProvider).minimizeToTray, isTrue);
-      expect(container.read(settingsProvider).longPressAction, equals(LongPressAction.select));
+
+      // resetToDefaults restores everything and persists
+      await notifier.resetToDefaults();
+      expect(container.read(settingsProvider), const AppSettings());
+      final storedAfterReset = AppSettings.fromJson(
+        jsonDecode(storage.data[SettingsNotifier.settingsStorageKey]!)
+            as Map<String, dynamic>,
+      );
+      expect(storedAfterReset, const AppSettings());
     });
 
-    test('loadPersistedSettings normalizes removed minor language codes to system',
+    test('Pending storage load does not clobber local updates made before microtask runs',
         () async {
       final storage = _InMemorySecureStorage({
-        SettingsNotifier.settingsStorageKey: '{"language":"de"}',
+        SettingsNotifier.settingsStorageKey: jsonEncode({
+          'language': 'it',
+          'show_hidden_files': false,
+        }),
       });
-      final loaded = await SettingsNotifier.loadPersistedSettings(storage);
-      expect(loaded.language, equals('system'));
-      expect(AppSettings.supportedLanguageCodes,
-          equals({'en', 'it', 'fr', 'pl', 'es', 'ar'}));
+      final autostart = _FakeDesktopAutostartService(supported: false);
+      final container = ProviderContainer(
+        overrides: [
+          settingsStorageProvider.overrideWithValue(storage),
+          desktopAutostartServiceProvider.overrideWithValue(autostart),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      // Read provider and immediately mutate before microtask completes
+      final notifier = container.read(settingsProvider.notifier);
+      await notifier.setLanguage('fr');
+      await Future<void>.delayed(Duration.zero);
+
+      expect(container.read(settingsProvider).language, 'fr');
+    });
+  });
+
+  group('UrlUtils & Localization Strict Tests', () {
+    test('isValidWebUrl accepts only http/https with non-empty host', () {
+      expect(UrlUtils.isValidWebUrl(Uri.parse('https://gitlab.com/a/b')), isTrue);
+      expect(UrlUtils.isValidWebUrl(Uri.parse('http://localhost:8080')), isTrue);
+      expect(UrlUtils.isValidWebUrl(Uri.parse('ftp://example.com')), isFalse);
+      expect(UrlUtils.isValidWebUrl(Uri.parse('javascript:alert(1)')), isFalse);
+      expect(UrlUtils.isValidWebUrl(Uri.parse('file:///etc/passwd')), isFalse);
+      expect(UrlUtils.isValidWebUrl(Uri.parse('https://')), isFalse);
+    });
+
+    test('openWebUrl immediately rejects disallowed URL schemes with false',
+        () async {
+      expect(
+        await UrlUtils.openWebUrl(Uri.parse('ftp://example.com/file')),
+        isFalse,
+      );
+      expect(
+        await UrlUtils.openWebUrl(Uri.parse('javascript:void(0)')),
+        isFalse,
+      );
+    });
+
+    test('getLanguageDisplayName returns localized names and uppercase fallback',
+        () async {
+      final en = await AppLocalizations.delegate.load(const Locale('en'));
+      expect(SettingsScreen.getLanguageDisplayName('en', en), en.langEnglish);
+      expect(SettingsScreen.getLanguageDisplayName('it', en), en.langItalian);
+      expect(SettingsScreen.getLanguageDisplayName('fr', en), en.langFrench);
+      expect(SettingsScreen.getLanguageDisplayName('pl', en), en.langPolish);
+      expect(SettingsScreen.getLanguageDisplayName('es', en), en.langSpanish);
+      expect(SettingsScreen.getLanguageDisplayName('ar', en), en.langArabic);
+      expect(SettingsScreen.getLanguageDisplayName('system', en), en.langSystem);
+      expect(SettingsScreen.getLanguageDisplayName('de', en), 'DE');
+    });
+
+    test('Parameterized localization strings embed their arguments across locales',
+        () async {
+      for (final locale in AppLocalizations.supportedLocales) {
+        final l10n = await AppLocalizations.delegate.load(locale);
+        expect(l10n.itemsSelectedCount(3), contains('3'));
+        expect(l10n.connectedAccountsCount(4), contains('4'));
+        expect(l10n.activeRulesCount(2, 5), allOf(contains('2'), contains('5')));
+        expect(
+          l10n.errorOpenBrowser('https://example.org'),
+          contains('https://example.org'),
+        );
+      }
     });
   });
 
   group('SettingsScreen Widget Tests', () {
     Widget createSettingsApp({
-      AppSettings initialSettings = const AppSettings(language: 'it'),
+      AppSettings initialSettings = const AppSettings(),
+      _InMemorySecureStorage? storage,
+      _FakeDesktopAutostartService? autostart,
+      _FakeRcloneService? rclone,
+      _FakeSecureConfigService? secureConfig,
+      ProviderContainer? externalContainer,
     }) {
+      final usedStorage = storage ?? _InMemorySecureStorage();
+      final usedAutostart = autostart ?? _FakeDesktopAutostartService();
+      final usedRclone = rclone ?? _FakeRcloneService();
+      final usedConfig = secureConfig ?? _FakeSecureConfigService();
+
+      if (externalContainer != null) {
+        return UncontrolledProviderScope(
+          container: externalContainer,
+          child: Consumer(
+            builder: (context, ref, _) {
+              final settings = ref.watch(settingsProvider);
+              return MaterialApp(
+                locale: settings.locale,
+                supportedLocales: AppLocalizations.supportedLocales,
+                localizationsDelegates: appLocalizationsDelegates,
+                themeMode: settings.themeMode,
+                home: const SettingsScreen(),
+              );
+            },
+          ),
+        );
+      }
+
       return ProviderScope(
+        key: UniqueKey(),
         overrides: [
-          settingsProvider.overrideWith(
-            () => SettingsNotifier(initialSettings),
+          settingsStorageProvider.overrideWithValue(usedStorage),
+          desktopAutostartServiceProvider.overrideWithValue(usedAutostart),
+          rcloneServiceProvider.overrideWithValue(usedRclone),
+          secureConfigServiceProvider.overrideWithValue(usedConfig),
+          settingsProvider.overrideWith(() => SettingsNotifier(initialSettings)),
+          appLockServiceProvider.overrideWithValue(
+            AppLockService(storage: usedStorage),
           ),
         ],
         child: Consumer(
           builder: (context, ref, _) {
-            final currentSettings = ref.watch(settingsProvider);
+            final settings = ref.watch(settingsProvider);
             return MaterialApp(
-              locale: currentSettings.locale,
+              locale: settings.locale,
               supportedLocales: AppLocalizations.supportedLocales,
               localizationsDelegates: appLocalizationsDelegates,
+              themeMode: settings.themeMode,
               home: const SettingsScreen(),
             );
           },
@@ -205,289 +506,304 @@ void main() {
       );
     }
 
-    testWidgets('Renders all standard settings sections', (tester) async {
-      await tester.binding.setSurfaceSize(const Size(800, 2400));
+    testWidgets('Theme SegmentedButton switches to Dark Mode', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(800, 1200));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
       await tester.pumpWidget(createSettingsApp());
       await tester.pumpAndSettle();
 
-      // Verify Header
-      expect(find.text('Impostazioni'), findsOneWidget);
-
-      // Verify Section 1: Aspetto & Tema
-      expect(find.text('Aspetto & Tema'), findsOneWidget);
-      expect(find.text('Sistema'), findsOneWidget);
-      expect(find.text('Chiaro'), findsOneWidget);
-      expect(find.text('Scuro'), findsOneWidget);
-
-      // Verify Section 2: File & Esplorazione
-      expect(find.text('File & Esplorazione'), findsOneWidget);
-      expect(find.text('Mostra elementi nascosti'), findsOneWidget);
-      expect(find.text('Conferma prima di eliminare'), findsOneWidget);
-      expect(find.text('Azione pressione prolungata'), findsOneWidget);
-      expect(find.byKey(const ValueKey('settings_long_press_dropdown')), findsOneWidget);
-      expect(find.text('Cartella Download Predefinita'), findsOneWidget);
-
-      // Verify Desktop & Sistema section on Linux
-      expect(find.text('Desktop & Sistema'), findsOneWidget);
-      expect(find.text("Avvia all'avvio del sistema"), findsOneWidget);
-      expect(find.text('Riduci nel vassoio di sistema'), findsOneWidget);
-
-      // Verify Section 3: Community & Sviluppo
-      expect(find.text('Community & Sviluppo'), findsOneWidget);
-      expect(find.text('Sostieni lo Sviluppatore'), findsOneWidget);
-      expect(find.text('Vedi Codice su GitLab'), findsOneWidget);
-
-      // Verify Section 4 & 5: Sicurezza e Info
-      expect(find.text('Sicurezza & Cifratura'), findsOneWidget);
-      expect(find.text('Informazioni su UnifyCloud'), findsOneWidget);
-      expect(find.text('Sviluppatore: Leonardo Bani (@leonardobani)'), findsOneWidget);
-      expect(
-        find.text('Licenza: GNU General Public License v3.0 (GPL-3.0)'),
-        findsOneWidget,
-      );
-      expect(find.text('Copyright: © 2026 Leonardo Bani'), findsOneWidget);
-    });
-
-    testWidgets('Switching theme mode in SegmentedButton updates selection',
-        (tester) async {
-      await tester.binding.setSurfaceSize(const Size(800, 1200));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-
-      await tester.pumpWidget(
-        createSettingsApp(
-          
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      // Tap on 'Scuro' button
-      await tester.tap(find.text('Scuro'));
+      await tester.tap(find.text('Dark'));
       await tester.pumpAndSettle();
 
       final segmented = tester.widget<SegmentedButton<ThemeMode>>(
         find.byType(SegmentedButton<ThemeMode>),
       );
-      expect(segmented.selected, contains(ThemeMode.dark));
+      expect(segmented.selected, {ThemeMode.dark});
     });
 
-    testWidgets(
-        'Tapping "Sostieni lo Sviluppatore" opens donation dialog with platforms',
+    testWidgets('Language selector switches UI between English, Italian and French',
         (tester) async {
-      await tester.binding.setSurfaceSize(const Size(800, 2000));
+      await tester.binding.setSurfaceSize(const Size(800, 1600));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
       await tester.pumpWidget(createSettingsApp());
       await tester.pumpAndSettle();
 
-      // Tap on Sostieni lo Sviluppatore button
-      await tester.tap(find.text('Sostieni lo Sviluppatore'));
+      expect(find.text('Settings'), findsOneWidget);
+      expect(find.text('Appearance & Theme'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('settings_language_dropdown')));
+      await tester.pumpAndSettle();
+      final l10nEn = AppLocalizations.of(tester.element(find.byType(SettingsScreen)))!;
+      await tester.tap(find.text(l10nEn.langItalian).last);
       await tester.pumpAndSettle();
 
-      // Verify modal dialog appeared
-      expect(find.text('Sostieni UnifyCloud'), findsOneWidget);
-      expect(find.text('Offri un caffè su Ko-fi'), findsOneWidget);
-      expect(find.text('Dona su Liberapay'), findsOneWidget);
-      expect(find.text('Donazione via PayPal'), findsOneWidget);
+      expect(find.text('Impostazioni'), findsOneWidget);
+      expect(find.text('Aspetto & Tema'), findsOneWidget);
 
-      // Close dialog
-      await tester.tap(find.text('Chiudi'));
+      await tester.tap(find.byKey(const ValueKey('settings_language_dropdown')));
+      await tester.pumpAndSettle();
+      final l10nIt = AppLocalizations.of(tester.element(find.byType(SettingsScreen)))!;
+      await tester.tap(find.text(l10nIt.langFrench).last);
       await tester.pumpAndSettle();
 
-      expect(find.text('Sostieni UnifyCloud'), findsNothing);
+      expect(find.text('Paramètres'), findsOneWidget);
     });
 
-    testWidgets(
-        'Tapping "Cambia" opens download folder dialog and saving updates customDownloadPath',
-        (tester) async {
-      await tester.binding.setSurfaceSize(const Size(800, 1200));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-
-      final container = ProviderContainer(
-        overrides: [
-          settingsProvider.overrideWith(
-            () => SettingsNotifier(const AppSettings(language: 'it')),
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: const MaterialApp(
-            locale: Locale('it'),
-            supportedLocales: AppLocalizations.supportedLocales,
-            localizationsDelegates: appLocalizationsDelegates,
-            home: SettingsScreen(),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      // Tap on 'Cambia' button
-      await tester.tap(find.text('Cambia'));
-      await tester.pumpAndSettle();
-
-      // Verify dialog is open
-      expect(find.text('Cartella Download Predefinita'), findsWidgets);
-      expect(find.byType(TextField), findsOneWidget);
-
-      // Enter new path
-      await tester.enterText(find.byType(TextField), '/home/user/CustomDownloads');
-      await tester.pumpAndSettle();
-
-      // Tap Salva
-      await tester.tap(find.text('Salva'));
-      await tester.pumpAndSettle();
-
-      // Verify dialog closed and customDownloadPath updated
-      expect(find.byType(TextField), findsNothing);
-      expect(
-        container.read(settingsProvider).customDownloadPath,
-        equals('/home/user/CustomDownloads'),
-      );
-    });
-
-    testWidgets(
-        'Download folder dialog provides "Ripristina predefinito" to reset path',
-        (tester) async {
-      await tester.binding.setSurfaceSize(const Size(800, 1200));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-
-      final container = ProviderContainer(
-        overrides: [
-          settingsProvider.overrideWith(
-            () => SettingsNotifier(
-              const AppSettings(
-                language: 'it',
-                customDownloadPath: '/custom/existing',
-              ),
-            ),
-          ),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: const MaterialApp(
-            locale: Locale('it'),
-            supportedLocales: AppLocalizations.supportedLocales,
-            localizationsDelegates: appLocalizationsDelegates,
-            home: SettingsScreen(),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      // Tap on Cambia
-      await tester.tap(find.text('Cambia'));
-      await tester.pumpAndSettle();
-
-      // Tap Ripristina predefinito
-      expect(find.text('Ripristina predefinito'), findsOneWidget);
-      await tester.tap(find.text('Ripristina predefinito'));
-      await tester.pumpAndSettle();
-
-      // Verify dialog closed and customDownloadPath reset to null
-      expect(find.text('Cartella Download Predefinita'), findsOneWidget);
-      expect(container.read(settingsProvider).customDownloadPath, isNull);
-    });
-
-    testWidgets('Renders in English by default and switches to Italian',
+    testWidgets('Files switches and LongPressAction dropdown update settingsProvider',
         (tester) async {
       await tester.binding.setSurfaceSize(const Size(800, 1600));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
-      // Default settings (language: 'en')
+      final storage = _InMemorySecureStorage();
+      final container = ProviderContainer(
+        overrides: [
+          settingsStorageProvider.overrideWithValue(storage),
+          desktopAutostartServiceProvider
+              .overrideWithValue(_FakeDesktopAutostartService()),
+          rcloneServiceProvider.overrideWithValue(_FakeRcloneService()),
+          secureConfigServiceProvider
+              .overrideWithValue(_FakeSecureConfigService()),
+          settingsProvider.overrideWith(() => SettingsNotifier(const AppSettings())),
+          appLockServiceProvider.overrideWithValue(
+            AppLockService(storage: storage),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(createSettingsApp(externalContainer: container));
+      await tester.pumpAndSettle();
+
+      final l10n = AppLocalizations.of(tester.element(find.byType(SettingsScreen)))!;
+
+      await tester.tap(find.text(l10n.showHiddenFiles));
+      await tester.pumpAndSettle();
+      expect(container.read(settingsProvider).showHiddenFiles, isTrue);
+
+      await tester.tap(find.text(l10n.confirmBeforeDelete));
+      await tester.pumpAndSettle();
+      expect(container.read(settingsProvider).confirmDelete, isFalse);
+
+      await tester.tap(find.text(l10n.dualPaneMode));
+      await tester.pumpAndSettle();
+      expect(container.read(settingsProvider).dualPaneEnabled, isFalse);
+
+      await tester.tap(find.byKey(const ValueKey('settings_long_press_dropdown')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.longPressActionCut).last);
+      await tester.pumpAndSettle();
+      expect(
+        container.read(settingsProvider).longPressAction,
+        LongPressAction.cut,
+      );
+    });
+
+    testWidgets('Desktop switches update autostart service and minimizeToTray',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(800, 1800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final storage = _InMemorySecureStorage();
+      final autostart = _FakeDesktopAutostartService();
+      final container = ProviderContainer(
+        overrides: [
+          settingsStorageProvider.overrideWithValue(storage),
+          desktopAutostartServiceProvider.overrideWithValue(autostart),
+          rcloneServiceProvider.overrideWithValue(_FakeRcloneService()),
+          secureConfigServiceProvider
+              .overrideWithValue(_FakeSecureConfigService()),
+          settingsProvider.overrideWith(() => SettingsNotifier(const AppSettings())),
+          appLockServiceProvider.overrideWithValue(
+            AppLockService(storage: storage),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(createSettingsApp(externalContainer: container));
+      await tester.pumpAndSettle();
+
+      final l10n = AppLocalizations.of(tester.element(find.byType(SettingsScreen)))!;
+
+      final autostartFinder = find.text(l10n.autostartOnBoot);
+      await tester.ensureVisible(autostartFinder);
+      await tester.tap(autostartFinder);
+      await tester.pumpAndSettle();
+      expect(container.read(settingsProvider).autostartOnBoot, isTrue);
+      expect(autostart.setCalls, [true]);
+
+      final trayFinder = find.text(l10n.minimizeToTray);
+      await tester.ensureVisible(trayFinder);
+      await tester.tap(trayFinder);
+      await tester.pumpAndSettle();
+      expect(container.read(settingsProvider).minimizeToTray, isFalse);
+    });
+
+    testWidgets('Custom download path dialog saves trimmed value and restores default',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(800, 1200));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final storage = _InMemorySecureStorage();
+      final container = ProviderContainer(
+        overrides: [
+          settingsStorageProvider.overrideWithValue(storage),
+          desktopAutostartServiceProvider
+              .overrideWithValue(_FakeDesktopAutostartService()),
+          rcloneServiceProvider.overrideWithValue(_FakeRcloneService()),
+          secureConfigServiceProvider
+              .overrideWithValue(_FakeSecureConfigService()),
+          settingsProvider.overrideWith(() => SettingsNotifier(const AppSettings())),
+          appLockServiceProvider.overrideWithValue(
+            AppLockService(storage: storage),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(createSettingsApp(externalContainer: container));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Change'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '  /home/user/Dl  ');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(settingsProvider).customDownloadPath,
+        '/home/user/Dl',
+      );
+
+      // Open again and click Restore default
+      await tester.tap(find.text('Change'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Restore default'));
+      await tester.pumpAndSettle();
+      expect(container.read(settingsProvider).customDownloadPath, isNull);
+    });
+
+    testWidgets('Reset defaults dialog resets customized settings on confirm only',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(800, 1200));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final storage = _InMemorySecureStorage();
+      final container = ProviderContainer(
+        overrides: [
+          settingsStorageProvider.overrideWithValue(storage),
+          desktopAutostartServiceProvider
+              .overrideWithValue(_FakeDesktopAutostartService()),
+          rcloneServiceProvider.overrideWithValue(_FakeRcloneService()),
+          secureConfigServiceProvider
+              .overrideWithValue(_FakeSecureConfigService()),
+          settingsProvider.overrideWith(
+            () => SettingsNotifier(
+              const AppSettings(
+                themeMode: ThemeMode.dark,
+                showHiddenFiles: true,
+                language: 'it',
+              ),
+            ),
+          ),
+          appLockServiceProvider.overrideWithValue(
+            AppLockService(storage: storage),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(createSettingsApp(externalContainer: container));
+      await tester.pumpAndSettle();
+
+      // Cancel keeps settings unchanged
+      await tester.tap(find.byIcon(Icons.restore_outlined));
+      await tester.pumpAndSettle();
+      expect(find.text('Ripristina Impostazioni'), findsOneWidget);
+      await tester.tap(find.text('Annulla'));
+      await tester.pumpAndSettle();
+      expect(container.read(settingsProvider).themeMode, ThemeMode.dark);
+      expect(container.read(settingsProvider).showHiddenFiles, isTrue);
+
+      // Confirm resets all settings back to defaults
+      await tester.tap(find.byIcon(Icons.restore_outlined));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ripristina'));
+      await tester.pumpAndSettle();
+
+      expect(container.read(settingsProvider), const AppSettings());
+      expect(find.text('Settings'), findsOneWidget);
+    });
+
+    testWidgets('Support dialog opens donation options and closes cleanly',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(800, 1800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(createSettingsApp());
+      await tester.pumpAndSettle();
+
+      final l10n = AppLocalizations.of(tester.element(find.byType(SettingsScreen)))!;
+      final supportBtn = find.text(l10n.supportDeveloper);
+      await tester.ensureVisible(supportBtn);
+      await tester.tap(supportBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text(l10n.supportDialogTitle), findsOneWidget);
+      expect(find.text(l10n.supportKofiTitle), findsOneWidget);
+      expect(find.text(l10n.supportLiberapayTitle), findsOneWidget);
+      expect(find.text(l10n.supportPaypalTitle), findsOneWidget);
+
+      await tester.tap(find.text(l10n.close));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.supportDialogTitle), findsNothing);
+    });
+
+    testWidgets('Sync Cloud Accounts and Clear All Credentials execute backend & config actions',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(800, 2000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final storage = _InMemorySecureStorage();
+      final rclone = _FakeRcloneService();
+      final secureConfig = _FakeSecureConfigService();
+
       await tester.pumpWidget(
-        createSettingsApp(initialSettings: const AppSettings()),
+        createSettingsApp(
+          storage: storage,
+          rclone: rclone,
+          secureConfig: secureConfig,
+        ),
       );
       await tester.pumpAndSettle();
 
-      // Verify English Headers & Labels
-      expect(find.text('Settings'), findsOneWidget);
-      expect(find.text('Appearance & Theme'), findsOneWidget);
-      expect(find.text('Language'), findsOneWidget);
-      expect(find.text('English'), findsOneWidget);
-      expect(find.text('Files & Exploration'), findsOneWidget);
-      expect(find.text('Community & Support'), findsOneWidget);
-      expect(find.text('Security & Encryption'), findsOneWidget);
+      final l10n = AppLocalizations.of(tester.element(find.byType(SettingsScreen)))!;
+      final syncTile = find.text(l10n.syncCloudAccounts);
+      await tester.ensureVisible(syncTile);
+      await tester.tap(syncTile);
+      await tester.pumpAndSettle();
+      // First tap initializes cloudAccountsProvider (microtask loadRemotes) + manual loadRemotes
+      final callsAfterFirstSync = rclone.listRemotesCalls;
+      expect(callsAfterFirstSync, greaterThanOrEqualTo(1));
+      expect(find.text(l10n.syncCloudAccountsSuccess), findsOneWidget);
 
-      // Select Italiano to switch language (handles both SegmentedButton and Dropdown)
-      final dropdownFinder = find.byKey(const ValueKey('settings_language_dropdown'));
-      if (dropdownFinder.evaluate().isNotEmpty) {
-        await tester.tap(dropdownFinder);
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Italiano').last);
-        await tester.pumpAndSettle();
-      } else {
-        expect(find.text('Italiano'), findsOneWidget);
-        await tester.tap(find.text('Italiano'));
-        await tester.pumpAndSettle();
-      }
+      // Second tap triggers strictly +1 loadRemotes call
+      await tester.tap(syncTile);
+      await tester.pumpAndSettle();
+      expect(rclone.listRemotesCalls, callsAfterFirstSync + 1);
 
-      // Verify UI immediately re-renders in Italian
-      expect(find.text('Impostazioni'), findsOneWidget);
-      expect(find.text('Aspetto & Tema'), findsOneWidget);
-      expect(find.text('Lingua'), findsOneWidget);
-      expect(find.text('File & Esplorazione'), findsOneWidget);
-      expect(find.text('Community & Sviluppo'), findsOneWidget);
-      expect(find.text('Sicurezza & Cifratura'), findsOneWidget);
-    });
+      final clearTile = find.text(l10n.clearAllCredentials);
+      await tester.ensureVisible(clearTile);
+      await tester.tap(clearTile);
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.clearCredentialsDialogTitle), findsOneWidget);
 
-    testWidgets('SettingsScreen.getLanguageDisplayName returns proper names across 10-20 languages',
-        (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          locale: const Locale('en'),
-          supportedLocales: AppLocalizations.supportedLocales,
-          localizationsDelegates: appLocalizationsDelegates,
-          home: Builder(
-            builder: (context) {
-              final l10n = AppLocalizations.of(context)!;
-              expect(AppLocalizations.supportedLocales.map((l) => l.languageCode),
-                  containsAll(['en', 'it', 'fr', 'pl', 'es', 'ar']));
-              expect(AppLocalizations.supportedLocales.length, equals(6));
-              expect(SettingsScreen.getLanguageDisplayName('en', l10n), equals('English'));
-              expect(SettingsScreen.getLanguageDisplayName('it', l10n), equals('Italiano'));
-              expect(SettingsScreen.getLanguageDisplayName('fr', l10n), equals('Français'));
-              expect(SettingsScreen.getLanguageDisplayName('pl', l10n), equals('Polski'));
-              expect(SettingsScreen.getLanguageDisplayName('es', l10n), equals('Español'));
-              expect(SettingsScreen.getLanguageDisplayName('ar', l10n), equals('العربية'));
-              expect(SettingsScreen.getLanguageDisplayName('system', l10n), equals('System Default'));
-              expect(SettingsScreen.getLanguageDisplayName('de', l10n), equals('DE'));
-              expect(SettingsScreen.getLanguageDisplayName('xyz', l10n), equals('XYZ'));
-              return const SizedBox.shrink();
-            },
-          ),
-        ),
-      );
-    });
-
-    test('All 6 kept locales resolve cleanly and unsupported locales fall back to English', () {
-      for (final code in ['en', 'it', 'fr', 'pl', 'es', 'ar']) {
-        final l10n = resolveAppLocalizations(Locale(code));
-        expect(l10n.localeName, equals(code));
-        expect(l10n.itemsSelectedCount(3), isNotEmpty);
-        expect(l10n.activeTransfersCount(1), isNotEmpty);
-        expect(l10n.trayStatusActive(2, '1.5 MB/s'), isNotEmpty);
-      }
-      final fallback = resolveAppLocalizations(const Locale('de'));
-      expect(fallback.localeName, equals('en'));
-      expect(fallback.appLockedTitle, equals('Application Locked'));
-    });
-  });
-
-  group('UrlUtils Tests', () {
-    test('openWebUrl executes safely and returns boolean', () async {
-      final res = await UrlUtils.openWebUrl(
-        Uri.parse('https://gitlab.com/leonardobani/unifycloud'),
-      );
-      expect(res, isA<bool>());
+      await tester.tap(find.widgetWithText(FilledButton, l10n.delete));
+      await tester.pumpAndSettle();
+      expect(secureConfig.clearConfigCalls, 1);
+      expect(rclone.loadedConfigs, ['']);
+      expect(rclone.listRemotesCalls, callsAfterFirstSync + 2);
     });
   });
 }

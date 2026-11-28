@@ -276,12 +276,37 @@ func TestTransferManagerInternal_Lifecycle(t *testing.T) {
 		t.Fatalf("Expected valid job pointer, got %v", startResp.Data)
 	}
 
-	// Poll progress
-	time.Sleep(100 * time.Millisecond)
-
-	progResp := GetTransferProgressInternal(job.ID)
-	if !progResp.Success {
-		t.Fatalf("GetTransferProgressInternal failed: %s", progResp.Error)
+	// Wait for transfer completion and verify content + stats
+	var prog TransferJob
+	completed := false
+	for i := 0; i < 50; i++ {
+		progResp := GetTransferProgressInternal(job.ID)
+		if !progResp.Success {
+			t.Fatalf("GetTransferProgressInternal failed: %s", progResp.Error)
+		}
+		pJob, ok := progResp.Data.(*TransferJob)
+		if !ok {
+			t.Fatalf("Expected *TransferJob, got %T", progResp.Data)
+		}
+		prog = *pJob
+		if prog.Status == "completed" {
+			completed = true
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !completed {
+		t.Fatalf("Expected transfer to complete, got status=%q error=%q", prog.Status, prog.Error)
+	}
+	if prog.Percentage != 100 || prog.TotalBytes != int64(len(payload)) {
+		t.Errorf("Expected Percentage=100 and TotalBytes=%d, got %d / %d", len(payload), prog.Percentage, prog.TotalBytes)
+	}
+	dstBytes, err := os.ReadFile(dstPath)
+	if err != nil {
+		t.Fatalf("Failed to read destination file: %v", err)
+	}
+	if len(dstBytes) != len(payload) {
+		t.Errorf("Destination size mismatch: want %d, got %d", len(payload), len(dstBytes))
 	}
 
 	// Get all transfers
@@ -289,14 +314,31 @@ func TestTransferManagerInternal_Lifecycle(t *testing.T) {
 	if !allResp.Success {
 		t.Fatalf("GetAllTransfers failed: %s", allResp.Error)
 	}
+	allJobs, ok := allResp.Data.([]*TransferJob)
+	if !ok || len(allJobs) == 0 {
+		t.Fatalf("Expected non-empty []*TransferJob, got %T (%v)", allResp.Data, allResp.Data)
+	}
 
-	// Cancel transfer
-	_ = CancelTransferInternal(job.ID)
-
-	// Clear completed
+	// Clear completed and verify job was actually removed
 	clearResp := ClearCompletedTransfersInternal()
 	if !clearResp.Success {
 		t.Fatalf("ClearCompletedTransfersInternal failed: %s", clearResp.Error)
+	}
+	afterClear := GetTransferProgressInternal(job.ID)
+	if afterClear.Success {
+		t.Errorf("Expected GetTransferProgressInternal(%s) to fail after ClearCompletedTransfersInternal", job.ID)
+	}
+
+	// Verify CancelTransferInternal on a non-existent job fails cleanly
+	missingCancel := CancelTransferInternal("non_existent_job_id")
+	if missingCancel.Success {
+		t.Error("Expected CancelTransferInternal on missing job to fail")
+	}
+
+	// Verify StartTransferInternal with invalid/missing srcPath fails
+	badSrc := StartTransferInternal("", "/", "", dstPath, false)
+	if badSrc.Success {
+		t.Error("Expected StartTransferInternal with root '/' srcPath to fail")
 	}
 }
 
@@ -485,6 +527,12 @@ func TestListDirectoryInternal_DanglingSymlink(t *testing.T) {
 	InitRcloneInternal("")
 	tmpDir := t.TempDir()
 
+	// Create a valid sibling file alongside a dangling symlink
+	validFile := filepath.Join(tmpDir, "valid_sibling.txt")
+	if err := os.WriteFile(validFile, []byte("ok"), 0644); err != nil {
+		t.Fatalf("Failed to create valid sibling file: %v", err)
+	}
+
 	// Create a dangling symlink (pointing to a nonexistent target, like ~/.steampath)
 	brokenSymlink := filepath.Join(tmpDir, ".steampath")
 	if err := os.Symlink("/nonexistent/target/path", brokenSymlink); err != nil {
@@ -494,6 +542,22 @@ func TestListDirectoryInternal_DanglingSymlink(t *testing.T) {
 	resp := ListDirectoryInternal("", tmpDir)
 	if !resp.Success {
 		t.Fatalf("ListDirectoryInternal failed on directory with dangling symlink: %s", resp.Error)
+	}
+	items, ok := resp.Data.([]FileItem)
+	if !ok {
+		t.Fatalf("Expected []FileItem, got %T", resp.Data)
+	}
+	foundValid := false
+	for _, it := range items {
+		if it.Name == "valid_sibling.txt" {
+			foundValid = true
+			if it.IsDir || it.Size != 2 {
+				t.Errorf("Unexpected metadata for valid_sibling.txt: %+v", it)
+			}
+		}
+	}
+	if !foundValid {
+		t.Errorf("Expected valid_sibling.txt to still be listed alongside dangling symlink, got %+v", items)
 	}
 }
 
@@ -637,17 +701,50 @@ func TestSecurity_IniInjectionAndPasswordObscure(t *testing.T) {
 		t.Error("Expected SetRemoteConfigInternal to reject newline in option value")
 	}
 
-	// 3. Obscure password for webdav and sftp
+	// 3. Obscure password for webdav, sftp, and crypt (password + password2)
 	respWebdav := SetRemoteConfigInternal("my_webdav", "webdav", `{"url":"https://cloud.example.com","user":"alice","pass":"SuperPlainPass"}`)
 	if !respWebdav.Success {
 		t.Fatalf("SetRemoteConfigInternal webdav failed: %s", respWebdav.Error)
+	}
+	respSftp := SetRemoteConfigInternal("my_sftp", "sftp", `{"host":"sftp.example.com","user":"bob","pass":"SftpPlainPass"}`)
+	if !respSftp.Success {
+		t.Fatalf("SetRemoteConfigInternal sftp failed: %s", respSftp.Error)
+	}
+	respCrypt := SetRemoteConfigInternal("my_crypt", "crypt", `{"remote":"my_sftp:/vault","password":"CryptMainPass","password2":"CryptSaltPass"}`)
+	if !respCrypt.Success {
+		t.Fatalf("SetRemoteConfigInternal crypt failed: %s", respCrypt.Error)
 	}
 	exported := ExportConfigInMemoryInternal()
 	if !exported.Success {
 		t.Fatalf("ExportConfigInMemoryInternal failed: %s", exported.Error)
 	}
-	if strings.Contains(exported.Data.(string), "SuperPlainPass") {
-		t.Error("Expected webdav pass to be obscured in exported INI, found plaintext")
+	iniText := exported.Data.(string)
+	for _, plain := range []string{"SuperPlainPass", "SftpPlainPass", "CryptMainPass", "CryptSaltPass"} {
+		if strings.Contains(iniText, plain) {
+			t.Errorf("Expected %q to be obscured in exported INI, found plaintext", plain)
+		}
+	}
+
+	// Verify already-obscured value is NOT double-obscured
+	obscuredWebdavPass, ok := currentMemStorage.GetValue("my_webdav", "pass")
+	if !ok || obscuredWebdavPass == "" {
+		t.Fatalf("Expected obscured pass in memory storage")
+	}
+	respWebdav2 := SetRemoteConfigInternal("my_webdav2", "webdav", `{"url":"https://cloud.example.com","user":"alice","pass":"`+obscuredWebdavPass+`"}`)
+	if !respWebdav2.Success {
+		t.Fatalf("SetRemoteConfigInternal webdav2 failed: %s", respWebdav2.Error)
+	}
+	obscuredWebdav2Pass, _ := currentMemStorage.GetValue("my_webdav2", "pass")
+	if obscuredWebdav2Pass != obscuredWebdavPass {
+		t.Errorf("Expected already-obscured password to be preserved, got %q != %q", obscuredWebdav2Pass, obscuredWebdavPass)
+	}
+
+	// 4. Reject invalid JSON and invalid option keys
+	if badJson := SetRemoteConfigInternal("valid_s3", "s3", `{not-valid-json`); badJson.Success {
+		t.Error("Expected SetRemoteConfigInternal to reject invalid JSON")
+	}
+	if badKey := SetRemoteConfigInternal("valid_s3", "s3", `{"bad=key":"value"}`); badKey.Success {
+		t.Error("Expected SetRemoteConfigInternal to reject option key containing '='")
 	}
 }
 
@@ -964,6 +1061,219 @@ func TestGlobalSearchInternal_CancelAndClear(t *testing.T) {
 	if afterClear.Success {
 		t.Errorf("Expected GetSearchStatusInternal after ClearSearch to fail")
 	}
+}
+
+func TestGetRemoteAboutAndMakeFsTargetInternal(t *testing.T) {
+	InitRcloneInternal("")
+	tmpDir := t.TempDir()
+
+	opts, _ := json.Marshal(map[string]string{"root": tmpDir})
+	if resp := SetRemoteConfigInternal("local_about", "local", string(opts)); !resp.Success {
+		t.Fatalf("SetRemoteConfigInternal failed: %s", resp.Error)
+	}
+	defer DeleteRemoteInternal("local_about")
+
+	// Valid local quota
+	aboutResp := GetRemoteAboutInternal("local_about")
+	if !aboutResp.Success {
+		t.Fatalf("GetRemoteAboutInternal failed: %s", aboutResp.Error)
+	}
+	info, ok := aboutResp.Data.(AboutInfo)
+	if !ok {
+		t.Fatalf("Expected AboutInfo, got %T", aboutResp.Data)
+	}
+	if info.Total <= 0 || info.Free < 0 {
+		t.Errorf("Expected positive disk quota for local remote, got %+v", info)
+	}
+
+	// Non-existent remote
+	badAbout := GetRemoteAboutInternal("missing_remote_xyz")
+	if badAbout.Success {
+		t.Error("Expected GetRemoteAboutInternal on non-existent remote to fail")
+	}
+
+	// makeFsTarget with custom local root and absolute paths
+	if got := makeFsTarget("local_about", ""); got != "local_about:"+tmpDir {
+		t.Errorf("makeFsTarget custom root empty = %q; want %q", got, "local_about:"+tmpDir)
+	}
+	if got := makeFsTarget("local_about", "sub/dir"); got != "local_about:"+strings.TrimSuffix(tmpDir, "/")+"/sub/dir" {
+		t.Errorf("makeFsTarget custom root sub = %q", got)
+	}
+	if got := makeFsTarget("local_about", "/storage/emulated/0/DCIM"); got != "local_about:/storage/emulated/0/DCIM" {
+		t.Errorf("makeFsTarget /storage prefix = %q", got)
+	}
+}
+
+func TestDeleteDirPurgeAndMoveTransferInternal(t *testing.T) {
+	InitRcloneInternal("")
+	tmpDir := t.TempDir()
+
+	// 1. DeleteFileInternal purges non-empty directories via fs.ErrorIsDir branch
+	dirToDelete := filepath.Join(tmpDir, "purge_me")
+	_ = os.MkdirAll(filepath.Join(dirToDelete, "nested"), 0755)
+	_ = os.WriteFile(filepath.Join(dirToDelete, "nested", "inner.txt"), []byte("bye"), 0644)
+
+	delDirResp := DeleteFileInternal("", dirToDelete)
+	if !delDirResp.Success {
+		t.Fatalf("DeleteFileInternal directory purge failed: %s", delDirResp.Error)
+	}
+	if _, err := os.Stat(dirToDelete); !os.IsNotExist(err) {
+		t.Errorf("Expected purged directory %s to be deleted", dirToDelete)
+	}
+
+	// 2. DeleteFileInternal on missing file fails
+	if missingDel := DeleteFileInternal("", filepath.Join(tmpDir, "does_not_exist.txt")); missingDel.Success {
+		t.Error("Expected DeleteFileInternal on missing file to fail")
+	}
+
+	// 3. StartTransferInternal with isMove=true removes source and writes destination
+	srcMove := filepath.Join(tmpDir, "move_src.txt")
+	dstDir := filepath.Join(tmpDir, "move_dst_dir")
+	_ = os.MkdirAll(dstDir, 0755)
+	_ = os.WriteFile(srcMove, []byte("move-payload"), 0644)
+
+	moveResp := StartTransferInternal("", srcMove, "", dstDir, true)
+	if !moveResp.Success {
+		t.Fatalf("StartTransferInternal (isMove=true) failed: %s", moveResp.Error)
+	}
+	moveJob := moveResp.Data.(*TransferJob)
+	if !moveJob.IsMove {
+		t.Errorf("Expected IsMove=true on returned job snapshot")
+	}
+	movedDst := filepath.Join(dstDir, "move_src.txt")
+	var finalJob TransferJob
+	for i := 0; i < 50; i++ {
+		p := GetTransferProgressInternal(moveJob.ID)
+		finalJob = *(p.Data.(*TransferJob))
+		if finalJob.Status == "completed" || finalJob.Status == "failed" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if finalJob.Status != "completed" {
+		t.Fatalf("Expected move transfer to complete, got %s (%s)", finalJob.Status, finalJob.Error)
+	}
+	if _, err := os.Stat(srcMove); !os.IsNotExist(err) {
+		t.Errorf("Expected source %s to be removed after move", srcMove)
+	}
+	gotMoved, err := os.ReadFile(movedDst)
+	if err != nil || string(gotMoved) != "move-payload" {
+		t.Errorf("Expected moved file %s with 'move-payload', got %q (err=%v)", movedDst, string(gotMoved), err)
+	}
+	_ = ClearCompletedTransfersInternal()
+
+	// 4. StartTransferInternal with invalid remote fails asynchronously with Status=failed
+	failResp := StartTransferInternal("no_such_remote_src", "file.txt", "", filepath.Join(tmpDir, "out.txt"), false)
+	if !failResp.Success {
+		t.Fatalf("StartTransferInternal should return queued job even for bad remote, got %s", failResp.Error)
+	}
+	failID := failResp.Data.(*TransferJob).ID
+	for i := 0; i < 50; i++ {
+		p := GetTransferProgressInternal(failID)
+		j := p.Data.(*TransferJob)
+		if j.Status == "failed" {
+			if !strings.Contains(j.Error, "failed to open source") {
+				t.Errorf("Expected 'failed to open source' error, got %q", j.Error)
+			}
+			break
+		}
+		if i == 49 {
+			t.Fatalf("Expected job to transition to failed, got %s", j.Status)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	_ = ClearCompletedTransfersInternal()
+}
+
+func TestMemoryStorage_ValidationAndGlobalSearchEdgeCases(t *testing.T) {
+	InitRcloneInternal("")
+
+	// 1. MemoryStorage.Serialize rejects invalid INI characters
+	badMem := newMemoryStorage()
+	badMem.SetValue("bad]sec", "k", "v")
+	if _, err := badMem.Serialize(); err == nil {
+		t.Error("Expected Serialize to reject section containing ']'")
+	}
+
+	// 2. LoadFromIni skips invalid sections and auto-injects copy_links for local remotes
+	mem := newMemoryStorage()
+	err := mem.LoadFromIni(`
+[invalid section]
+key = val
+
+[my_local]
+type = local
+`)
+	if err != nil {
+		t.Fatalf("LoadFromIni failed: %v", err)
+	}
+	if mem.HasSection("invalid section") {
+		t.Error("Expected invalid section name with space to be ignored by LoadFromIni")
+	}
+	if val, ok := mem.GetValue("my_local", "copy_links"); !ok || val != "true" {
+		t.Errorf("Expected LoadFromIni to inject copy_links=true for local remote, got %q (ok=%v)", val, ok)
+	}
+
+	// 3. Global search validation and edge cases
+	if badJson := StartSearchInternal("{bad json"); badJson.Success {
+		t.Error("Expected StartSearchInternal to fail on invalid JSON")
+	}
+	if badAfter := StartSearchInternal(`{"modified_after":"not-a-date"}`); badAfter.Success {
+		t.Error("Expected StartSearchInternal to fail on invalid modified_after")
+	}
+	if badBefore := StartSearchInternal(`{"modified_before":"not-a-date"}`); badBefore.Success {
+		t.Error("Expected StartSearchInternal to fail on invalid modified_before")
+	}
+	if emptyGet := GetSearchStatusInternal(""); emptyGet.Success {
+		t.Error("Expected GetSearchStatusInternal('') to fail")
+	}
+	if emptyCancel := CancelSearchInternal(""); emptyCancel.Success {
+		t.Error("Expected CancelSearchInternal('') to fail")
+	}
+	if emptyClear := ClearSearchInternal(""); emptyClear.Success {
+		t.Error("Expected ClearSearchInternal('') to fail")
+	}
+
+	// 4. Global search: date range + all-targets-failing => status=failed
+	tmpDir := t.TempDir()
+	oldFile := filepath.Join(tmpDir, "old.txt")
+	newFile := filepath.Join(tmpDir, "new.txt")
+	_ = os.WriteFile(oldFile, []byte("old"), 0644)
+	_ = os.WriteFile(newFile, []byte("new"), 0644)
+	oldTime := time.Now().Add(-72 * time.Hour)
+	_ = os.Chtimes(oldFile, oldTime, oldTime)
+
+	opts, _ := json.Marshal(map[string]string{"root": tmpDir})
+	SetRemoteConfigInternal("date_local", "local", string(opts))
+	defer DeleteRemoteInternal("date_local")
+
+	afterTs := time.Now().Add(-24 * time.Hour).UTC().Format(time.RFC3339)
+	reqDate, _ := json.Marshal(map[string]interface{}{
+		"remotes":        []string{"date_local"},
+		"modified_after": afterTs,
+		"include_dirs":   false,
+	})
+	startDate := StartSearchInternal(string(reqDate))
+	if !startDate.Success {
+		t.Fatalf("StartSearchInternal date filter failed: %s", startDate.Error)
+	}
+	snapDate := waitForSearchCompletion(t, startDate.Data.(SearchStartResponse).JobID)
+	if len(snapDate.Results) != 1 || snapDate.Results[0].Name != "new.txt" {
+		t.Errorf("Expected only new.txt after date filter, got %+v", snapDate.Results)
+	}
+	_ = ClearSearchInternal(snapDate.JobID)
+
+	// All targets failing => status == "failed"
+	reqAllFail, _ := json.Marshal(map[string]interface{}{
+		"remotes": []string{"definitely_missing_remote_1", "definitely_missing_remote_2"},
+		"query":   "anything",
+	})
+	startFail := StartSearchInternal(string(reqAllFail))
+	snapFail := waitForSearchCompletion(t, startFail.Data.(SearchStartResponse).JobID)
+	if snapFail.Status != "failed" || snapFail.Error == "" || len(snapFail.Warnings) != 2 {
+		t.Errorf("Expected status='failed' with 2 warnings when all remotes fail, got %+v", snapFail)
+	}
+	_ = ClearSearchInternal(snapFail.JobID)
 }
 
 

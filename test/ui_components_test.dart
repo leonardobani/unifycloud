@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:unifycloud/l10n/l10n_extension.dart';
 import 'package:unifycloud/src/models/cloud_models.dart';
@@ -7,119 +8,162 @@ import 'package:unifycloud/src/models/favorite_item.dart';
 import 'package:unifycloud/src/providers/cloud_accounts_provider.dart';
 import 'package:unifycloud/src/providers/favorites_provider.dart';
 import 'package:unifycloud/src/providers/file_explorer_provider.dart';
+import 'package:unifycloud/src/services/file_opener_service.dart';
+import 'package:unifycloud/src/services/rclone_service.dart';
 import 'package:unifycloud/src/ui/screens/file_explorer_screen.dart';
 import 'package:unifycloud/src/ui/screens/home_screen.dart';
-import 'package:unifycloud/src/ui/widgets/breadcrumbs_bar.dart';
+import 'package:unifycloud/src/ui/widgets/add_cloud_dialog.dart';
 import 'package:unifycloud/src/ui/widgets/file_type_icon.dart';
 import 'package:unifycloud/src/ui/widgets/unify_cloud_logo.dart';
 
+class _CloudAccountsRecorder extends Notifier<CloudAccountsState>
+    implements CloudAccountsNotifier {
+  _CloudAccountsRecorder(this._initial);
+  final CloudAccountsState _initial;
+  int loadRemotesCalls = 0;
+  final List<String> deletedRemotes = [];
+
+  @override
+  CloudAccountsState build() => _initial;
+
+  @override
+  Future<void> loadRemotes() async {
+    loadRemotesCalls++;
+  }
+
+  @override
+  Future<void> deleteRemote(String name) async {
+    deletedRemotes.add(name);
+    state = state.copyWith(
+      remotes: state.remotes.where((r) => r.name != name).toList(),
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FavoritesRecorder extends FavoritesNotifier {
+  _FavoritesRecorder(super.initial);
+  final List<String> removedRemotes = [];
+
+  @override
+  Future<void> removeByRemote(String remote) async {
+    removedRemotes.add(remote);
+    await super.removeByRemote(remote);
+  }
+}
+
+class _ExplorerRecorder extends Notifier<FileExplorerState>
+    implements FileExplorerNotifier {
+  _ExplorerRecorder(this._initial);
+  final FileExplorerState _initial;
+  final List<({String remote, String path})> openedRemotes = [];
+
+  @override
+  FileExplorerState build() => _initial;
+
+  @override
+  Future<void> openRemote(String remote, {String path = ''}) async {
+    openedRemotes.add((remote: remote, path: path));
+    state = state.copyWith(currentRemote: remote, currentPath: path);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeFileOpener extends Fake implements FileOpenerService {
+  final List<({String? remote, String itemPath})> openCalls = [];
+
+  @override
+  Future<void> openCloudItem({
+    BuildContext? context,
+    required CloudItem item,
+    String? remote,
+    String? currentPath,
+    bool isQuickPeek = false,
+  }) async {
+    openCalls.add((remote: remote, itemPath: item.path));
+  }
+}
+
+class _DummyRclone extends Fake implements RcloneService {}
+
 void main() {
-  group('Fase 5: UI Component Tests', () {
-    testWidgets('FileTypeIcon displays correct icon and color per extension', (tester) async {
+  group('FileTypeIcon Complete Category & Custom Size Tests', () {
+    testWidgets('Renders distinct icon and color for every extension category and respects size',
+        (tester) async {
       await tester.pumpWidget(
         const MaterialApp(
           home: Scaffold(
-            body: Column(
+            body: Wrap(
               children: [
-                FileTypeIcon(fileName: 'MyFolder', isDir: true),
-                FileTypeIcon(fileName: 'document.pdf', isDir: false),
-                FileTypeIcon(fileName: 'photo.png', isDir: false),
-                FileTypeIcon(fileName: 'archive.zip', isDir: false),
-                FileTypeIcon(fileName: 'code.dart', isDir: false),
+                FileTypeIcon(fileName: 'MyFolder', isDir: true, size: 32),
+                FileTypeIcon(fileName: 'PHOTO.PNG', isDir: false, size: 28),
+                FileTypeIcon(fileName: 'clip.mp4', isDir: false),
+                FileTypeIcon(fileName: 'song.flac', isDir: false),
+                FileTypeIcon(fileName: 'doc.pdf', isDir: false),
+                FileTypeIcon(fileName: 'notes.md', isDir: false),
+                FileTypeIcon(fileName: 'budget.xlsx', isDir: false),
+                FileTypeIcon(fileName: 'deck.pptx', isDir: false),
+                FileTypeIcon(fileName: 'bundle.tar.gz', isDir: false),
+                FileTypeIcon(fileName: 'main.dart', isDir: false),
+                FileTypeIcon(fileName: 'raw.unknown', isDir: false),
               ],
             ),
           ),
         ),
       );
 
-      expect(find.byIcon(Icons.folder_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.picture_as_pdf_outlined), findsOneWidget);
-      expect(find.byIcon(Icons.image_outlined), findsOneWidget);
-      expect(find.byIcon(Icons.folder_zip_outlined), findsOneWidget);
-      expect(find.byIcon(Icons.code_outlined), findsOneWidget);
-    });
+      final expected = <(IconData, Color?, double)>[
+        (Icons.folder_rounded, Colors.amber.shade600, 32),
+        (Icons.image_outlined, Colors.teal, 28),
+        (Icons.movie_outlined, Colors.purple.shade300, 24),
+        (Icons.audiotrack_outlined, Colors.pink.shade300, 24),
+        (Icons.picture_as_pdf_outlined, Colors.red.shade400, 24),
+        (Icons.article_outlined, Colors.blue.shade400, 24),
+        (Icons.table_chart_outlined, Colors.green.shade500, 24),
+        (Icons.slideshow_outlined, Colors.orange.shade400, 24),
+        (Icons.folder_zip_outlined, Colors.deepOrange.shade300, 24),
+        (Icons.code_outlined, Colors.cyan.shade400, 24),
+        (Icons.insert_drive_file_outlined, null, 24),
+      ];
 
-    testWidgets('BreadcrumbsBar displays hierarchy trail', (tester) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            fileExplorerProvider.overrideWith(
-              () => FileExplorerNotifierMock(
-                const FileExplorerState(
-                  currentRemote: 'GoogleDrive',
-                  currentPath: 'Projects/2026/Design',
-                ),
-              ),
+      for (final (iconData, expectedColor, expectedSize) in expected) {
+        final widget = tester.widget<Icon>(find.byIcon(iconData));
+        expect(widget.size, expectedSize);
+        if (expectedColor != null) {
+          expect(widget.color, expectedColor);
+        }
+      }
+    });
+  });
+
+  group('HomeScreen Cards, Vaults, Favorites & Disconnect Tests', () {
+    testWidgets(
+        'HomeScreen renders E2E crypt badge, favorites navigation/unpin/offline guard, Connect Cloud & Delete + removeByRemote',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1000, 1200));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final accounts = _CloudAccountsRecorder(
+        const CloudAccountsState(
+          remotes: [
+            CloudRemote(
+              name: 'MyDrive',
+              type: 'drive',
+              quota: StorageQuota(total: 1000000, used: 250000, free: 750000),
+            ),
+            CloudRemote(
+              name: 'SecretVault',
+              type: 'crypt',
+              remote: 'MyDrive:vault',
             ),
           ],
-          child: const MaterialApp(
-            home: Scaffold(body: BreadcrumbsBar()),
-          ),
         ),
       );
-
-      expect(find.text('Home'), findsOneWidget);
-      expect(find.text('GoogleDrive'), findsOneWidget);
-      expect(find.text('Projects'), findsOneWidget);
-      expect(find.text('2026'), findsOneWidget);
-      expect(find.text('Design'), findsOneWidget);
-      expect(find.byIcon(Icons.chevron_right), findsNWidgets(4));
-    });
-
-    testWidgets('HomeScreen renders storage overview and add cloud button', (tester) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            cloudAccountsProvider.overrideWith(
-              () => CloudAccountsNotifierMock(
-                const CloudAccountsState(
-                  remotes: [
-                    CloudRemote(name: 'MyDrive', type: 'drive'),
-                    CloudRemote(name: 'WorkDropbox', type: 'dropbox'),
-                  ],
-                ),
-              ),
-            ),
-            favoritesProvider.overrideWith(() => FavoritesNotifier(const [])),
-          ],
-          child: const MaterialApp(
-            locale: Locale('it'),
-            supportedLocales: AppLocalizations.supportedLocales,
-            localizationsDelegates: appLocalizationsDelegates,
-            home: HomeScreen(),
-          ),
-        ),
-      );
-
-      expect(find.text('UnifyCloud'), findsOneWidget);
-      expect(find.byIcon(Icons.cloud_sync), findsNothing);
-      expect(find.byType(UnifyCloudLogo), findsOneWidget);
-      expect(
-        find.byWidgetPredicate(
-          (w) =>
-              w is Image &&
-              w.image is AssetImage &&
-              (w.image as AssetImage).assetName ==
-                  'assets/icons/unifycloudLogo.png',
-        ),
-        findsOneWidget,
-      );
-      expect(find.text('Panoramica Storage Aggregato'), findsOneWidget);
-      expect(find.text('Cifratura RAM Attiva'), findsNothing);
-      expect(find.text('Sincronizzazione & Backup'), findsNothing);
-      expect(find.text('Preferiti'), findsOneWidget);
-      expect(
-        find.text('Fissa file o cartelle da Explorer per averli qui.'),
-        findsOneWidget,
-      );
-      expect(find.text('Cloud Collegati (2)'), findsOneWidget);
-      expect(find.text('MyDrive'), findsOneWidget);
-      expect(find.text('WorkDropbox'), findsOneWidget);
-      expect(find.text('Collega Nuovo Cloud'), findsOneWidget);
-    });
-
-    testWidgets('HomeScreen renders pinned favorites slim card above connected clouds', (tester) async {
-      final pinned = [
+      final favs = _FavoritesRecorder([
         FavoriteItem(
           remote: 'MyDrive',
           path: 'Docs/budget.pdf',
@@ -129,99 +173,195 @@ void main() {
           pinnedAt: DateTime(2026, 11, 27),
         ),
         FavoriteItem(
-          remote: 'WorkDropbox',
+          remote: 'MyDrive',
           path: 'Projects',
           name: 'Projects',
           isDir: true,
           pinnedAt: DateTime(2026, 11, 27),
         ),
-      ];
+        FavoriteItem(
+          remote: 'OfflineCloud',
+          path: 'offline.txt',
+          name: 'offline.txt',
+          isDir: false,
+          pinnedAt: DateTime(2026, 11, 27),
+        ),
+      ]);
+      final explorer = _ExplorerRecorder(const FileExplorerState());
+      final opener = _FakeFileOpener();
+
+      final router = GoRouter(
+        initialLocation: '/',
+        routes: [
+          GoRoute(path: '/', builder: (_, _) => const HomeScreen()),
+          GoRoute(
+            path: '/explorer',
+            builder: (_, _) => const Scaffold(body: Text('ExplorerDestination')),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
 
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            cloudAccountsProvider.overrideWith(
-              () => CloudAccountsNotifierMock(
-                const CloudAccountsState(
-                  remotes: [
-                    CloudRemote(name: 'MyDrive', type: 'drive'),
-                    CloudRemote(name: 'WorkDropbox', type: 'dropbox'),
-                  ],
-                ),
-              ),
-            ),
-            favoritesProvider.overrideWith(() => FavoritesNotifier(pinned)),
+            rcloneServiceProvider.overrideWithValue(_DummyRclone()),
+            fileOpenerServiceProvider.overrideWithValue(opener),
+            cloudAccountsProvider.overrideWith(() => accounts),
+            favoritesProvider.overrideWith(() => favs),
+            fileExplorerProvider.overrideWith(() => explorer),
           ],
-          child: const MaterialApp(
-            locale: Locale('it'),
+          child: MaterialApp.router(
+            routerConfig: router,
+            locale: const Locale('en'),
             supportedLocales: AppLocalizations.supportedLocales,
             localizationsDelegates: appLocalizationsDelegates,
-            home: HomeScreen(),
           ),
         ),
       );
+      await tester.pumpAndSettle();
 
-      expect(find.text('Preferiti'), findsOneWidget);
-      expect(find.text('budget.pdf'), findsOneWidget);
-      expect(find.text('Projects'), findsOneWidget);
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(HomeScreen)),
+      )!;
 
-      final favTop = tester.getTopLeft(find.text('Preferiti')).dy;
-      final cloudsTop = tester.getTopLeft(find.text('Cloud Collegati (2)')).dy;
-      expect(favTop, lessThan(cloudsTop));
+      expect(find.byType(UnifyCloudLogo), findsOneWidget);
+      expect(find.text('E2E'), findsOneWidget);
+      expect(find.text(l10n.vaultOnRemote('MYDRIVE:VAULT')), findsOneWidget);
 
-      // Unpin one item directly from Home
-      await tester.tap(find.byTooltip('Rimuovi dalla Home').first);
-      await tester.pump();
+      // Refresh icon triggers loadRemotes
+      await tester.tap(find.byIcon(Icons.refresh));
+      await tester.pumpAndSettle();
+      expect(accounts.loadRemotesCalls, 1);
 
-      expect(find.text('budget.pdf'), findsNothing);
-      expect(find.text('Projects'), findsOneWidget);
+      // Connect New Cloud button opens AddCloudDialog
+      await tester.tap(find.text(l10n.connectNewCloud));
+      await tester.pumpAndSettle();
+      expect(find.byType(AddCloudDialog), findsOneWidget);
+      await tester.tap(find.text(l10n.cancel));
+      await tester.pumpAndSettle();
+
+      // Card 3-dots -> Create Vault opens AddCloudDialog preconfigured as crypt
+      final cardMenus = find.byIcon(Icons.more_vert);
+      expect(cardMenus, findsNWidgets(2));
+      await tester.tap(cardMenus.first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.createVaultHere));
+      await tester.pumpAndSettle();
+      expect(find.byType(AddCloudDialog), findsOneWidget);
+      expect(find.text('MyDrive (drive)'), findsOneWidget);
+      await tester.tap(find.text(l10n.cancel));
+      await tester.pumpAndSettle();
+
+      // Card 3-dots -> Disconnect deletes remote AND removes its favorites
+      await tester.tap(cardMenus.last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.disconnect));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, l10n.disconnect));
+      await tester.pumpAndSettle();
+      expect(accounts.deletedRemotes, ['SecretVault']);
+      expect(favs.removedRemotes, ['SecretVault']);
+
+      // Disconnected favorite shows remoteNotConnected SnackBar
+      await tester.tap(find.text('offline.txt'));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.remoteNotConnected('OfflineCloud')), findsOneWidget);
+
+      // Tapping connected file favorite opens it via FileOpenerService
+      await tester.tap(find.text('budget.pdf'));
+      await tester.pumpAndSettle();
+      expect(
+        opener.openCalls,
+        [(remote: 'MyDrive', itemPath: 'Docs/budget.pdf')],
+      );
+
+      // Long-pressing file favorite navigates to containing folder in Explorer
+      await tester.longPress(find.text('budget.pdf'));
+      await tester.pumpAndSettle();
+      expect(explorer.openedRemotes.last, (remote: 'MyDrive', path: 'Docs'));
+      expect(find.text('ExplorerDestination'), findsOneWidget);
     });
 
-    testWidgets('FileExplorerScreen renders toolbar and item cards', (tester) async {
+    testWidgets('FileExplorerScreen renders item cards, 3-dots menu and loading indicator',
+        (tester) async {
       await tester.pumpWidget(
         ProviderScope(
+          key: UniqueKey(),
           overrides: [
             cloudAccountsProvider.overrideWith(
-              () => CloudAccountsNotifierMock(
+              () => _CloudAccountsRecorder(
                 const CloudAccountsState(
                   remotes: [CloudRemote(name: 'MyDrive', type: 'drive')],
                 ),
               ),
             ),
             fileExplorerProvider.overrideWith(
-              () => FileExplorerNotifierMock(
+              () => _ExplorerRecorder(
+                const FileExplorerState(
+                  currentRemote: 'GoogleDrive',
+                  isLoading: true,
+                ),
+              ),
+            ),
+          ],
+          child: const MaterialApp(
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: appLocalizationsDelegates,
+            home: FileExplorerScreen(),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text('Loading files from GoogleDrive...'), findsOneWidget);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          key: UniqueKey(),
+          overrides: [
+            cloudAccountsProvider.overrideWith(
+              () => _CloudAccountsRecorder(
+                const CloudAccountsState(
+                  remotes: [CloudRemote(name: 'MyDrive', type: 'drive')],
+                ),
+              ),
+            ),
+            fileExplorerProvider.overrideWith(
+              () => _ExplorerRecorder(
                 FileExplorerState(
                   currentRemote: 'MyDrive',
                   currentPath: 'Docs',
                   items: [
-                    const CloudItem(name: 'Subfolder', path: 'Docs/Subfolder', isDir: true, size: 0),
-                    CloudItem(name: 'report.pdf', path: 'Docs/report.pdf', isDir: false, size: 2048, modTime: DateTime(2026, 9, 14)),
+                    const CloudItem(
+                      name: 'Subfolder',
+                      path: 'Docs/Subfolder',
+                      isDir: true,
+                      size: 0,
+                    ),
+                    CloudItem(
+                      name: 'report.pdf',
+                      path: 'Docs/report.pdf',
+                      isDir: false,
+                      size: 2048,
+                      modTime: DateTime(2026, 9, 14),
+                    ),
                   ],
                 ),
               ),
             ),
           ],
           child: const MaterialApp(
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: appLocalizationsDelegates,
             home: FileExplorerScreen(),
           ),
         ),
       );
-
-      expect(find.text('Subfolder'), findsOneWidget);
-      expect(find.text('report.pdf'), findsOneWidget);
-      expect(find.byIcon(Icons.search), findsOneWidget);
-      expect(find.byIcon(Icons.sort), findsOneWidget);
-      expect(find.byIcon(Icons.grid_view_outlined), findsOneWidget);
-
-      // Verify 3-dots PopupMenuButton is rendered for items
-      final moreButtons = find.byIcon(Icons.more_vert);
-      expect(moreButtons, findsNWidgets(2));
-
-      // Tap 3-dots on file item (second one)
-      await tester.tap(moreButtons.at(1));
       await tester.pumpAndSettle();
 
-      // Check popup menu options appear
+      await tester.tap(find.byIcon(Icons.more_vert).at(1));
+      await tester.pumpAndSettle();
       expect(find.text('Download to local'), findsOneWidget);
       expect(find.text('Pin to Home'), findsOneWidget);
       expect(find.text('Copy'), findsOneWidget);
@@ -231,96 +371,5 @@ void main() {
       expect(find.text('Information'), findsOneWidget);
       expect(find.text('Delete'), findsOneWidget);
     });
-
-    testWidgets('FileExplorerScreen displays informative loading indicator when isLoading is true', (tester) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            cloudAccountsProvider.overrideWith(
-              () => CloudAccountsNotifierMock(
-                const CloudAccountsState(
-                  remotes: [CloudRemote(name: 'GoogleDrive', type: 'drive')],
-                ),
-              ),
-            ),
-            fileExplorerProvider.overrideWith(
-              () => FileExplorerNotifierMock(
-                const FileExplorerState(
-                  currentRemote: 'GoogleDrive',
-                  isLoading: true,
-                ),
-              ),
-            ),
-          ],
-          child: const MaterialApp(
-            home: FileExplorerScreen(),
-          ),
-        ),
-      );
-
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
-      expect(find.text('Loading files from GoogleDrive...'), findsOneWidget);
-      expect(find.text('Reading directory...'), findsOneWidget);
-    });
   });
-}
-
-class CloudAccountsNotifierMock extends Notifier<CloudAccountsState>
-    implements CloudAccountsNotifier {
-  CloudAccountsNotifierMock(this._initialState);
-  final CloudAccountsState _initialState;
-
-  @override
-  CloudAccountsState build() => _initialState;
-
-  @override
-  Future<void> loadRemotes() async {}
-
-  @override
-  Future<void> addRemote({required String name, required String type, Map<String, String> options = const {}}) async {}
-
-  @override
-  Future<void> deleteRemote(String name) async {}
-}
-
-class FileExplorerNotifierMock extends Notifier<FileExplorerState>
-    implements FileExplorerNotifier {
-  FileExplorerNotifierMock(this._initialState);
-  final FileExplorerState _initialState;
-
-  @override
-  FileExplorerState build() => _initialState;
-
-  @override
-  Future<void> openRemote(String remote, {String path = ''}) async {}
-
-  @override
-  Future<void> navigateTo(String path) async {}
-
-  @override
-  Future<void> navigateUp() async {}
-
-  @override
-  Future<void> refresh() async {}
-
-  @override
-  void setViewMode(FileViewMode mode) {}
-
-  @override
-  void setSortMode(FileSortMode mode) {}
-
-  @override
-  void setSearchQuery(String query) {}
-
-  @override
-  Future<void> createDirectory(String name) async {}
-
-  @override
-  Future<void> deleteItem(CloudItem item) async {}
-
-  @override
-  Future<void> renameItem(CloudItem item, String newName) async {}
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

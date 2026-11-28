@@ -73,9 +73,13 @@ Future<bool> onIosBackground(ServiceInstance service) async {
 /// and gracefully no-ops on desktop environments.
 class AppBackgroundService {
 
-  AppBackgroundService([FlutterBackgroundService? service])
-      : _service = service ?? FlutterBackgroundService();
+  AppBackgroundService([
+    FlutterBackgroundService? service,
+    @visibleForTesting this.isSupportedOverride,
+  ]) : _service = service ?? FlutterBackgroundService();
   final FlutterBackgroundService _service;
+  @visibleForTesting
+  final bool Function()? isSupportedOverride;
   bool _isInitialized = false;
 
   /// Whether the service has been initialized.
@@ -83,6 +87,7 @@ class AppBackgroundService {
 
   /// Whether background service plugins are supported on current platform.
   bool get isSupported {
+    if (isSupportedOverride != null) return isSupportedOverride!();
     if (kIsWeb) return false;
     return Platform.isAndroid || Platform.isIOS;
   }

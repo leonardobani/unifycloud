@@ -1,124 +1,146 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:unifycloud/l10n/l10n_extension.dart';
 import 'package:unifycloud/src/ui/widgets/expandable_error_box.dart';
 
 void main() {
   group('ExpandableErrorBox Widget Tests', () {
-    const sampleError =
-        'Exception: ListDirectory failed: failed to access remote "GoogleDrive:": '
-        'drive: failed when making oauth client: failed to create oauth client: '
-        'invalid character \'a\' looking for beginning of object key string\n'
-        'at rclone/backend/drive.go:123\n'
-        'at rclone/fs/config.go:456';
+    final longSampleError = List.generate(
+      25,
+      (i) => 'Line $i: Exception at backend/drive.go:${100 + i} -> oauth token failed',
+    ).join('\n');
 
-    Widget createTestApp({bool initiallyExpanded = false}) {
+    Widget createTestApp({
+      String? error,
+      bool initiallyExpanded = false,
+      Color? accentColor,
+      ThemeData? theme,
+    }) {
       return MaterialApp(
+        theme: theme,
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: appLocalizationsDelegates,
         home: Scaffold(
           body: Center(
             child: ExpandableErrorBox(
-              error: sampleError,
+              error: error ?? longSampleError,
               initiallyExpanded: initiallyExpanded,
+              accentColor: accentColor,
             ),
           ),
         ),
       );
     }
 
-    testWidgets('Renders collapsed by default with truncated text and expand hint',
+    testWidgets(
+        'Collapsed state shows truncated preview Text, accent styling, and toggles to SelectableText',
         (tester) async {
-      await tester.pumpWidget(createTestApp());
+      await tester.pumpWidget(createTestApp(accentColor: Colors.orange));
       await tester.pumpAndSettle();
 
       expect(find.text('Error Details'), findsOneWidget);
       expect(find.text('Expand'), findsOneWidget);
       expect(find.byIcon(Icons.expand_more), findsOneWidget);
-      expect(find.text('Copy error'), findsNothing);
       expect(find.byType(SelectableText), findsNothing);
-    });
+      expect(find.text('Copy error'), findsNothing);
 
-    testWidgets('Tapping expands the box to show full selectable text and copy button',
-        (tester) async {
-      await tester.pumpWidget(createTestApp());
-      await tester.pumpAndSettle();
+      final preview = tester.widget<Text>(find.text(longSampleError));
+      expect(preview.maxLines, 2);
+      expect(preview.overflow, TextOverflow.ellipsis);
+      expect(
+        tester.widget<Icon>(find.byIcon(Icons.bug_report_outlined)).color,
+        Colors.orange.withValues(alpha: 0.9),
+      );
 
-      // Tap on the error box to expand
+      // Expand -> SelectableText & Collapse visible
       await tester.tap(find.text('Error Details'));
       await tester.pumpAndSettle();
 
       expect(find.text('Collapse'), findsOneWidget);
       expect(find.byIcon(Icons.expand_less), findsOneWidget);
       expect(find.text('Copy error'), findsOneWidget);
-      expect(find.byType(SelectableText), findsOneWidget);
+      final selectable = tester.widget<SelectableText>(find.byType(SelectableText));
+      expect(selectable.data, longSampleError);
 
-      // Verify full error text is inside the SelectableText widget
-      final selectableWidget =
-          tester.widget<SelectableText>(find.byType(SelectableText));
-      expect(selectableWidget.data, equals(sampleError));
-
-      // Tap to collapse again
+      // Collapse again -> back to preview
       await tester.tap(find.text('Collapse'));
       await tester.pumpAndSettle();
-
+      expect(find.byType(SelectableText), findsNothing);
       expect(find.text('Expand'), findsOneWidget);
-      expect(find.byIcon(Icons.expand_more), findsOneWidget);
-      expect(find.text('Copy error'), findsNothing);
     });
 
-    testWidgets('Copy error copies full error to system Clipboard',
+    testWidgets(
+        'Copy error writes clipboard, shows SnackBar feedback, resets after 2s, and cleans timer on dispose',
         (tester) async {
-      // Mock clipboard
-      final List<MethodCall> clipboardCalls = [];
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        (MethodCall methodCall) async {
-          clipboardCalls.add(methodCall);
-          if (methodCall.method == 'Clipboard.setData') {
-            return null;
-          }
-          return null;
-        },
-      );
+      final clipboardCalls = <MethodCall>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        clipboardCalls.add(call);
+        return null;
+      });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null);
+      });
 
       await tester.pumpWidget(createTestApp(initiallyExpanded: true));
       await tester.pumpAndSettle();
 
-      expect(find.text('Copy error'), findsOneWidget);
-
-      // Tap copy button
       await tester.tap(find.text('Copy error'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
 
-      // Verify clipboard call was made with full error
-      final copyCall = clipboardCalls.firstWhere(
+      final setDataCall = clipboardCalls.lastWhere(
         (c) => c.method == 'Clipboard.setData',
       );
-      expect(
-        (copyCall.arguments as Map)['text'],
-        equals(sampleError),
-      );
-
-      // Verify button feedback changed to "Copied!"
+      expect((setDataCall.arguments as Map)['text'], longSampleError);
       expect(find.text('Copied!'), findsOneWidget);
+      expect(find.text('Error details copied to clipboard'), findsOneWidget);
 
-      // Advance timer by 3 seconds to reset button and close timers cleanly
-      await tester.pump(const Duration(seconds: 3));
+      // Wait >2s so _copied reverts to false
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump();
       expect(find.text('Copy error'), findsOneWidget);
+
+      // Tap again and dispose mid-timer to confirm timer cancellation is safe
+      await tester.tap(find.text('Copy error'));
+      await tester.pump();
+      await tester.pumpWidget(const MaterialApp(home: Scaffold(body: SizedBox())));
+      await tester.pump(const Duration(seconds: 3));
+      expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Scrollbar renders with attached ScrollController and scrolls smoothly',
+    testWidgets(
+        'Expanded multi-line error actually scrolls Scrollable offset and adapts container fill to dark theme',
         (tester) async {
-      await tester.pumpWidget(createTestApp(initiallyExpanded: true));
+      await tester.pumpWidget(
+        createTestApp(
+          initiallyExpanded: true,
+          theme: ThemeData.dark(),
+        ),
+      );
       await tester.pumpAndSettle();
 
-      final scrollbarFinder = find.byType(Scrollbar);
-      expect(scrollbarFinder, findsOneWidget);
-      final scrollbar = tester.widget<Scrollbar>(scrollbarFinder);
-      expect(scrollbar.controller, isNotNull);
+      final scrollView = tester.widget<SingleChildScrollView>(
+        find.byType(SingleChildScrollView),
+      );
+      final controller = scrollView.controller!;
+      expect(controller.offset, 0.0);
 
-      // Perform a drag/scroll gesture to ensure no assertion errors occur
-      await tester.drag(find.byType(SingleChildScrollView), const Offset(0, -50));
+      // Verify dark-theme translucent black background on expanded error box
+      final expandedContainer = tester
+          .widgetList<Container>(find.byType(Container))
+          .firstWhere((c) {
+        final dec = c.decoration;
+        return dec is BoxDecoration &&
+            dec.color == Colors.black.withValues(alpha: 0.3);
+      });
+      expect(expandedContainer, isNotNull);
+
+      await tester.drag(find.byType(SingleChildScrollView), const Offset(0, -120));
       await tester.pumpAndSettle();
+      expect(controller.offset, greaterThan(0.0));
     });
   });
 }

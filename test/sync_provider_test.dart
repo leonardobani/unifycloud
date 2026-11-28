@@ -1,52 +1,182 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:unifycloud/src/models/sync_rule_model.dart';
+import 'package:unifycloud/src/models/transfer_models.dart';
+import 'package:unifycloud/src/providers/settings_provider.dart';
 import 'package:unifycloud/src/providers/sync_provider.dart';
 import 'package:unifycloud/src/services/rclone_service.dart';
 
+class _InMemorySecureStorage extends Fake implements FlutterSecureStorage {
+  final Map<String, String> store = {};
+  bool throwOnRead = false;
+
+  @override
+  Future<String?> read({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async {
+    if (throwOnRead) throw Exception('Storage read error');
+    return store[key];
+  }
+
+  @override
+  Future<void> write({
+    required String key,
+    required String? value,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async {
+    if (value == null) {
+      store.remove(key);
+    } else {
+      store[key] = value;
+    }
+  }
+}
+
+class _FakeSyncRcloneService extends Fake implements RcloneService {
+  final List<Map<String, dynamic>> startSyncCalls = [];
+  final List<String> cancelledJobIds = [];
+  final Map<String, List<TransferJob?>> progressSequences = {};
+  bool throwOnStartSync = false;
+  bool throwOnProgress = false;
+  int _counter = 0;
+
+  @override
+  Future<TransferJob> startSync({
+    required String srcRemote,
+    required String srcPath,
+    required String dstRemote,
+    required String dstPath,
+    String mode = 'sync',
+  }) async {
+    if (throwOnStartSync) {
+      throw Exception('Remote unreachable');
+    }
+    _counter++;
+    final id = 'sync_job_$_counter';
+    startSyncCalls.add({
+      'id': id,
+      'srcRemote': srcRemote,
+      'srcPath': srcPath,
+      'dstRemote': dstRemote,
+      'dstPath': dstPath,
+      'mode': mode,
+    });
+    return TransferJob(
+      id: id,
+      srcRemote: srcRemote,
+      srcPath: srcPath,
+      dstRemote: dstRemote,
+      dstPath: dstPath,
+      status: TransferStatus.running,
+    );
+  }
+
+  @override
+  Future<TransferJob?> getTransferProgress(String jobId) async {
+    if (throwOnProgress) throw Exception('Progress RPC error');
+    final seq = progressSequences[jobId];
+    if (seq != null && seq.isNotEmpty) {
+      return seq.removeAt(0);
+    }
+    return TransferJob(
+      id: jobId,
+      srcRemote: '',
+      srcPath: '',
+      dstRemote: 'gdrive',
+      dstPath: 'Backup',
+      status: TransferStatus.completed,
+      percentage: 100,
+    );
+  }
+
+  @override
+  Future<bool> cancelTransfer(String jobId) async {
+    cancelledJobIds.add(jobId);
+    return true;
+  }
+}
+
 void main() {
-  group('SyncNotifier Tests', () {
-    late Directory tempDir;
-    late RcloneService rclone;
+  group('SyncNotifier Persistence & CRUD Tests', () {
+    test('loads persisted rules from storage on startup and falls back safely on corrupt JSON', () async {
+      final storage = _InMemorySecureStorage();
+      const savedRule = SyncRule(
+        id: 'persisted_1',
+        name: 'Saved Rule',
+        localPath: '/tmp/docs',
+        remote: 'gdrive',
+        remotePath: 'Docs',
+        mode: SyncMode.sync,
+      );
+      storage.store[SyncNotifier.syncRulesStorageKey] = jsonEncode([savedRule.toJson()]);
 
-    setUpAll(() async {
-      tempDir = Directory.systemTemp.createTempSync('unifycloud_sync_test_');
-      rclone = RcloneService();
-      await rclone.init();
+      final container = ProviderContainer(
+        overrides: [
+          settingsStorageProvider.overrideWithValue(storage),
+          rcloneServiceProvider.overrideWithValue(_FakeSyncRcloneService()),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.read(syncProvider);
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(syncProvider), equals([savedRule]));
+
+      // Corrupt JSON keeps initial rules safely
+      storage.store[SyncNotifier.syncRulesStorageKey] = '{bad_json';
+      final fallbackContainer = ProviderContainer(
+        overrides: [
+          settingsStorageProvider.overrideWithValue(storage),
+          rcloneServiceProvider.overrideWithValue(_FakeSyncRcloneService()),
+          syncProvider.overrideWith(() => SyncNotifier(const [savedRule])),
+        ],
+      );
+      addTearDown(fallbackContainer.dispose);
+      fallbackContainer.read(syncProvider);
+      await Future<void>.delayed(Duration.zero);
+      expect(fallbackContainer.read(syncProvider), equals([savedRule]));
     });
 
-    tearDownAll(() {
-      if (tempDir.existsSync()) {
-        tempDir.deleteSync(recursive: true);
-      }
-    });
-
-    test('Initializes with provided rules and performs CRUD operations', () async {
+    test('performs CRUD, persists across container restarts, and cancels active job on deleteRule', () async {
+      final storage = _InMemorySecureStorage();
+      final fakeRclone = _FakeSyncRcloneService();
       const initialRule = SyncRule(
         id: 'rule_1',
-        name: 'Test Backup',
+        name: 'Active Rule',
         localPath: '/non/existent/path',
         remote: 'gdrive',
         remotePath: 'Backup/Test',
+        activeJobId: 'active_job_42',
       );
 
       final container = ProviderContainer(
         overrides: [
-          syncProvider.overrideWith(
-            () => SyncNotifier([initialRule]),
-          ),
+          settingsStorageProvider.overrideWithValue(storage),
+          rcloneServiceProvider.overrideWithValue(fakeRclone),
+          syncProvider.overrideWith(() => SyncNotifier([initialRule])),
         ],
       );
       addTearDown(container.dispose);
 
       final notifier = container.read(syncProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
 
-      expect(container.read(syncProvider).length, equals(1));
-      expect(container.read(syncProvider).first.id, equals('rule_1'));
-
-      // Add rule
+      // Add
       const rule2 = SyncRule(
         id: 'rule_2',
         name: 'Second Rule',
@@ -55,91 +185,268 @@ void main() {
         remotePath: 'Docs',
       );
       await notifier.addRule(rule2);
-      expect(container.read(syncProvider).length, equals(2));
+      expect(container.read(syncProvider), hasLength(2));
 
-      // Toggle rule enabled
+      // Toggle false -> true
       await notifier.toggleRuleEnabled('rule_2');
-      expect(container.read(syncProvider).firstWhere((r) => r.id == 'rule_2').isEnabled, isFalse);
+      expect(container.read(syncProvider).last.isEnabled, isFalse);
+      await notifier.toggleRuleEnabled('rule_2');
+      expect(container.read(syncProvider).last.isEnabled, isTrue);
 
-      // Update rule
-      final updatedRule = rule2.copyWith(name: 'Updated Second Rule', isEnabled: true);
-      await notifier.updateRule(updatedRule);
-      expect(
-        container.read(syncProvider).firstWhere((r) => r.id == 'rule_2').name,
-        equals('Updated Second Rule'),
-      );
+      // Update
+      await notifier.updateRule(rule2.copyWith(name: 'Updated Rule'));
+      expect(container.read(syncProvider).last.name, equals('Updated Rule'));
 
-      // Delete rule
+      // Delete rule with activeJobId cancels transfer first
       await notifier.deleteRule('rule_1');
-      expect(container.read(syncProvider).length, equals(1));
-      expect(container.read(syncProvider).first.id, equals('rule_2'));
+      expect(fakeRclone.cancelledJobIds, equals(['active_job_42']));
+      expect(container.read(syncProvider).map((r) => r.id), equals(['rule_2']));
+
+      // Deleting non-existent ID is a safe no-op
+      await notifier.deleteRule('does_not_exist');
+      expect(container.read(syncProvider).map((r) => r.id), equals(['rule_2']));
+
+      // Verify persistence in a fresh container
+      final container2 = ProviderContainer(
+        overrides: [
+          settingsStorageProvider.overrideWithValue(storage),
+          rcloneServiceProvider.overrideWithValue(fakeRclone),
+        ],
+      );
+      addTearDown(container2.dispose);
+      container2.read(syncProvider);
+      await Future<void>.delayed(Duration.zero);
+      expect(container2.read(syncProvider).single.name, equals('Updated Rule'));
+    });
+  });
+
+  group('SyncNotifier Execution, Monitoring & Cancellation Tests', () {
+    late Directory tempDir;
+
+    setUp(() {
+      tempDir = Directory.systemTemp.createTempSync('unifycloud_sync_unit_');
     });
 
-    test('executeSync fails gracefully when local directory does not exist', () async {
-      const rule = SyncRule(
-        id: 'rule_missing',
-        name: 'Missing Folder Rule',
-        localPath: '/path/that/definitely/does/not/exist/9999',
-        remote: 'gdrive',
-        remotePath: 'Backup',
-      );
+    tearDown(() {
+      if (tempDir.existsSync()) {
+        tempDir.deleteSync(recursive: true);
+      }
+    });
+
+    test('executeSync handles unknown rule, already-running rule, missing dir, and startSync failure', () async {
+      final storage = _InMemorySecureStorage();
+      final fakeRclone = _FakeSyncRcloneService()..throwOnStartSync = true;
+
+      final rules = [
+        const SyncRule(
+          id: 'running_rule',
+          name: 'Already Running',
+          localPath: '/tmp',
+          remote: 'gdrive',
+          remotePath: 'Docs',
+          lastStatus: SyncStatus.inProgress,
+        ),
+        const SyncRule(
+          id: 'missing_dir',
+          name: 'Missing Dir',
+          localPath: '/definitely/missing/dir/999',
+          remote: 'gdrive',
+          remotePath: 'Docs',
+        ),
+        SyncRule(
+          id: 'err_rule',
+          name: 'Error Rule',
+          localPath: tempDir.path,
+          remote: 'gdrive',
+          remotePath: 'Docs',
+        ),
+      ];
 
       final container = ProviderContainer(
         overrides: [
-          syncProvider.overrideWith(
-            () => SyncNotifier([rule]),
-          ),
+          settingsStorageProvider.overrideWithValue(storage),
+          rcloneServiceProvider.overrideWithValue(fakeRclone),
+          syncProvider.overrideWith(() => SyncNotifier(rules)),
         ],
       );
       addTearDown(container.dispose);
 
       final notifier = container.read(syncProvider.notifier);
-      final success = await notifier.executeSync('rule_missing');
+      await Future<void>.delayed(Duration.zero);
 
-      expect(success, isFalse);
-      final resultRule = container.read(syncProvider).first;
-      expect(resultRule.lastStatus, equals(SyncStatus.failed));
-      expect(resultRule.lastError, contains('Local folder not found'));
+      expect(await notifier.executeSync('unknown_id'), isFalse);
+      expect(await notifier.executeSync('running_rule'), isFalse);
+      expect(fakeRclone.startSyncCalls, isEmpty);
+
+      expect(await notifier.executeSync('missing_dir'), isFalse);
+      final missingState = container.read(syncProvider).firstWhere((r) => r.id == 'missing_dir');
+      expect(missingState.lastStatus, equals(SyncStatus.failed));
+      expect(missingState.lastError, contains('Local folder not found'));
+
+      expect(await notifier.executeSync('err_rule'), isFalse);
+      final errState = container.read(syncProvider).firstWhere((r) => r.id == 'err_rule');
+      expect(errState.lastStatus, equals(SyncStatus.failed));
+      expect(errState.lastError, equals('Remote unreachable'));
+      expect(errState.activeJobId, isNull);
     });
 
-    test('executeSync successfully syncs local directory to local destination', () async {
+    test('executeSync monitors completed, failed, cancelled, and null-progress jobs accurately', () async {
+      final storage = _InMemorySecureStorage();
+      final fakeRclone = _FakeSyncRcloneService();
+
+      fakeRclone.progressSequences['sync_job_1'] = [
+        const TransferJob(
+          id: 'sync_job_1',
+          srcRemote: '',
+          srcPath: '',
+          dstRemote: 'gdrive',
+          dstPath: 'Backup',
+          status: TransferStatus.completed,
+        ),
+      ];
+      fakeRclone.progressSequences['sync_job_2'] = [
+        const TransferJob(
+          id: 'sync_job_2',
+          srcRemote: '',
+          srcPath: '',
+          dstRemote: 'gdrive',
+          dstPath: 'Backup',
+          status: TransferStatus.failed,
+          error: 'Quota exceeded',
+        ),
+      ];
+      fakeRclone.progressSequences['sync_job_3'] = [
+        const TransferJob(
+          id: 'sync_job_3',
+          srcRemote: '',
+          srcPath: '',
+          dstRemote: 'gdrive',
+          dstPath: 'Backup',
+          status: TransferStatus.cancelled,
+        ),
+      ];
+
+      final rule = SyncRule(
+        id: 'monitored_rule',
+        name: 'Monitored',
+        localPath: tempDir.path,
+        remote: 'gdrive',
+        remotePath: 'Backup',
+        mode: SyncMode.sync,
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          settingsStorageProvider.overrideWithValue(storage),
+          rcloneServiceProvider.overrideWithValue(fakeRclone),
+          syncProvider.overrideWith(() => SyncNotifier([rule])),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final notifier = container.read(syncProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
+
+      // 1. Completed
+      expect(await notifier.executeSync('monitored_rule'), isTrue);
+      var current = container.read(syncProvider).single;
+      expect(current.lastStatus, equals(SyncStatus.completed));
+      expect(current.lastSyncTime, isNotNull);
+      expect(current.activeJobId, isNull);
+      expect(fakeRclone.startSyncCalls.last['mode'], equals('sync'));
+
+      // 2. Failed job
+      expect(await notifier.executeSync('monitored_rule'), isFalse);
+      current = container.read(syncProvider).single;
+      expect(current.lastStatus, equals(SyncStatus.failed));
+      expect(current.lastError, equals('Quota exceeded'));
+      expect(current.activeJobId, isNull);
+
+      // 3. Cancelled job resets to idle
+      expect(await notifier.executeSync('monitored_rule'), isFalse);
+      current = container.read(syncProvider).single;
+      expect(current.lastStatus, equals(SyncStatus.idle));
+      expect(current.activeJobId, isNull);
+    });
+
+    test('cancelSync cancels active job and syncAllRules triggers only enabled rules', () async {
+      final storage = _InMemorySecureStorage();
+      final fakeRclone = _FakeSyncRcloneService();
+
+      final rules = [
+        SyncRule(
+          id: 'r_cancel',
+          name: 'To Cancel',
+          localPath: tempDir.path,
+          remote: 'gdrive',
+          remotePath: 'A',
+          isEnabled: false,
+          lastStatus: SyncStatus.inProgress,
+          activeJobId: 'running_job_9',
+        ),
+        SyncRule(
+          id: 'r_enabled',
+          name: 'Enabled Rule',
+          localPath: tempDir.path,
+          remote: 'onedrive',
+          remotePath: 'B',
+        ),
+      ];
+
+      final container = ProviderContainer(
+        overrides: [
+          settingsStorageProvider.overrideWithValue(storage),
+          rcloneServiceProvider.overrideWithValue(fakeRclone),
+          syncProvider.overrideWith(() => SyncNotifier(rules)),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final notifier = container.read(syncProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
+
+      // cancelSync
+      await notifier.cancelSync('r_cancel');
+      expect(fakeRclone.cancelledJobIds, equals(['running_job_9']));
+      final cancelledRule = container.read(syncProvider).firstWhere((r) => r.id == 'r_cancel');
+      expect(cancelledRule.lastStatus, equals(SyncStatus.idle));
+      expect(cancelledRule.activeJobId, isNull);
+
+      // syncAllRules skips disabled r_cancel and executes r_enabled
+      await notifier.syncAllRules();
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      expect(fakeRclone.startSyncCalls, hasLength(1));
+      expect(fakeRclone.startSyncCalls.single['dstRemote'], equals('onedrive'));
+    });
+
+    test('executeSync works end-to-end against real FFI RcloneService', () async {
       final srcDir = Directory('${tempDir.path}/src')..createSync();
       final dstDir = Directory('${tempDir.path}/dst')..createSync();
-
-      // Create a test file
       File('${srcDir.path}/file1.txt').writeAsStringSync('Hello Sync!');
+
+      final rclone = RcloneService();
+      await rclone.init();
 
       final rule = SyncRule(
         id: 'rule_real_sync',
         name: 'Local Test Sync',
         localPath: srcDir.path,
-        remote: '', // local
+        remote: '',
         remotePath: dstDir.path,
       );
 
       final container = ProviderContainer(
         overrides: [
-          syncProvider.overrideWith(
-            () => SyncNotifier([rule]),
-          ),
+          settingsStorageProvider.overrideWithValue(_InMemorySecureStorage()),
+          syncProvider.overrideWith(() => SyncNotifier([rule])),
           rcloneServiceProvider.overrideWithValue(rclone),
         ],
       );
       addTearDown(container.dispose);
 
-      final notifier = container.read(syncProvider.notifier);
-      final success = await notifier.executeSync('rule_real_sync');
-
+      final success = await container.read(syncProvider.notifier).executeSync('rule_real_sync');
       expect(success, isTrue);
-      final resultRule = container.read(syncProvider).first;
-      expect(resultRule.lastStatus, equals(SyncStatus.completed));
-      expect(resultRule.lastSyncTime, isNotNull);
-      expect(resultRule.lastError, isNull);
-
-      // Verify file was copied to destination
-      final copiedFile = File('${dstDir.path}/file1.txt');
-      expect(copiedFile.existsSync(), isTrue);
-      expect(copiedFile.readAsStringSync(), equals('Hello Sync!'));
+      expect(File('${dstDir.path}/file1.txt').readAsStringSync(), equals('Hello Sync!'));
     });
   });
 }

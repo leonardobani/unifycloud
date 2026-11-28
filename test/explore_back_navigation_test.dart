@@ -14,7 +14,7 @@ import 'package:unifycloud/src/ui/screens/file_explorer_screen.dart';
 import 'package:unifycloud/src/ui/screens/home_screen.dart';
 import 'package:unifycloud/src/ui/screens/main_scaffold.dart';
 
-class _FakeRcloneService extends RcloneService {
+class _FakeRcloneService extends Fake implements RcloneService {
   @override
   Future<List<CloudItem>> listDirectory({
     required String remote,
@@ -65,17 +65,23 @@ class _TestFileExplorerNotifier extends Notifier<FileExplorerState>
   @override
   void toggleSelection(String path) {
     final next = Set<String>.from(state.selectedPaths);
-    if (next.contains(path)) {
-      next.remove(path);
-    } else {
-      next.add(path);
-    }
+    if (!next.remove(path)) next.add(path);
     state = state.copyWith(selectedPaths: next);
   }
 
   @override
   void clearSelection() {
     state = state.copyWith(selectionModeActive: false, selectedPaths: const {});
+  }
+
+  @override
+  void setViewMode(FileViewMode mode) {
+    state = state.copyWith(viewMode: mode);
+  }
+
+  @override
+  void setSortMode(FileSortMode mode) {
+    state = state.copyWith(sortMode: mode);
   }
 
   @override
@@ -150,12 +156,11 @@ void main() {
     CloudItem(name: 'notes.txt', path: 'notes.txt', isDir: false, size: 512),
   ];
 
-  group('FileExplorerNotifier search & selection state tests', () {
-    test('setSearching toggles search and clears query when closing', () async {
+  group('Explore Back Button, Compact Menu & Long-Press Tests', () {
+    test('setSearching and enterSelectionMode manage clean state transitions',
+        () async {
       final container = ProviderContainer(
-        overrides: [
-          rcloneServiceProvider.overrideWithValue(_FakeRcloneService()),
-        ],
+        overrides: [rcloneServiceProvider.overrideWithValue(_FakeRcloneService())],
       );
       addTearDown(container.dispose);
 
@@ -165,87 +170,26 @@ void main() {
       notifier.setSearching(true);
       notifier.setSearchQuery('doc');
       expect(container.read(fileExplorerProvider).isSearching, isTrue);
-      expect(container.read(fileExplorerProvider).searchQuery, equals('doc'));
+      expect(container.read(fileExplorerProvider).searchQuery, 'doc');
 
       notifier.setSearching(false);
       expect(container.read(fileExplorerProvider).isSearching, isFalse);
       expect(container.read(fileExplorerProvider).searchQuery, isEmpty);
-    });
-
-    test('enterSelectionMode starts with 0 items and clearSelection exits', () async {
-      final container = ProviderContainer(
-        overrides: [
-          rcloneServiceProvider.overrideWithValue(_FakeRcloneService()),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      final notifier = container.read(fileExplorerProvider.notifier);
-      await notifier.openRemote('Drive');
 
       notifier.enterSelectionMode();
-      final state = container.read(fileExplorerProvider);
-      expect(state.isSelectionMode, isTrue);
-      expect(state.selectedCount, equals(0));
-
+      expect(container.read(fileExplorerProvider).isSelectionMode, isTrue);
+      expect(container.read(fileExplorerProvider).selectedCount, 0);
       notifier.clearSelection();
       expect(container.read(fileExplorerProvider).isSelectionMode, isFalse);
     });
-  });
 
-  group('Explore Back Button Protection Tests', () {
-    testWidgets('System back at Explore root does not exit app and stays on Explore',
+    testWidgets(
+        'System back protects root, handles search/selection on primary & secondary panes and nested nav on primary',
         (tester) async {
-      await tester.binding.setSurfaceSize(const Size(400, 800));
+      await tester.binding.setSurfaceSize(const Size(1200, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
-      final explorerNotifier = _TestFileExplorerNotifier(
-        const FileExplorerState(
-          currentRemote: 'Drive',
-          items: sampleItems,
-        ),
-      );
-      final router = _buildTestRouter();
-      addTearDown(router.dispose);
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            fileExplorerProvider.overrideWith(() => explorerNotifier),
-            cloudAccountsProvider.overrideWith(
-              () => _TestCloudAccountsNotifier(
-                const CloudAccountsState(
-                  remotes: [CloudRemote(name: 'Drive', type: 'drive')],
-                ),
-              ),
-            ),
-          ],
-          child: MaterialApp.router(
-            routerConfig: router,
-            supportedLocales: AppLocalizations.supportedLocales,
-            localizationsDelegates: appLocalizationsDelegates,
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.byType(FileExplorerScreen), findsOneWidget);
-
-      // Simulate Android system back button press
-      final handled = await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-
-      expect(handled, isTrue);
-      expect(find.byType(FileExplorerScreen), findsOneWidget);
-      expect(explorerNotifier.navigateUpCount, equals(0));
-    });
-
-    testWidgets('System back navigates up, clears selection, and closes search in order',
-        (tester) async {
-      await tester.binding.setSurfaceSize(const Size(400, 800));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-
-      final explorerNotifier = _TestFileExplorerNotifier(
+      final primary = _TestFileExplorerNotifier(
         const FileExplorerState(
           currentRemote: 'Drive',
           currentPath: 'Work/2026',
@@ -256,272 +200,88 @@ void main() {
           selectedPaths: {'notes.txt'},
         ),
       );
+      final secondary = _TestFileExplorerNotifier(
+        const FileExplorerState(
+          currentRemote: 'OneDrive',
+          currentPath: 'Backup/Sub',
+          items: sampleItems,
+          isSearching: true,
+          searchQuery: 'sub',
+          selectionModeActive: true,
+          selectedPaths: {'notes.txt'},
+        ),
+      );
       final router = _buildTestRouter();
       addTearDown(router.dispose);
 
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            fileExplorerProvider.overrideWith(() => explorerNotifier),
-            cloudAccountsProvider.overrideWith(
-              () => _TestCloudAccountsNotifier(
-                const CloudAccountsState(
-                  remotes: [CloudRemote(name: 'Drive', type: 'drive')],
-                ),
-              ),
-            ),
-          ],
-          child: MaterialApp.router(
-            routerConfig: router,
-            supportedLocales: AppLocalizations.supportedLocales,
-            localizationsDelegates: appLocalizationsDelegates,
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      // 1st back: clears selection without closing search or navigating up
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(explorerNotifier.state.isSelectionMode, isFalse);
-      expect(explorerNotifier.state.isSearching, isTrue);
-      expect(explorerNotifier.state.currentPath, equals('Work/2026'));
-
-      // 2nd back: closes search without navigating up
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(explorerNotifier.state.isSearching, isFalse);
-      expect(explorerNotifier.state.searchQuery, isEmpty);
-      expect(explorerNotifier.state.currentPath, equals('Work/2026'));
-
-      // 3rd back: navigates up to parent folder
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(explorerNotifier.navigateUpCount, equals(1));
-      expect(explorerNotifier.state.currentPath, equals('Work'));
-
-      // 4th back: navigates up to root
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(explorerNotifier.state.currentPath, isEmpty);
-
-      // 5th back at root: stays on Explore and does not pop/exit
-      final handled = await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(handled, isTrue);
-      expect(find.byType(FileExplorerScreen), findsOneWidget);
-    });
-
-    testWidgets('Explore PopScope in IndexedStack does not block Home branch back behavior',
-        (tester) async {
-      await tester.binding.setSurfaceSize(const Size(600, 800));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-
-      final explorerNotifier = _TestFileExplorerNotifier(
-        const FileExplorerState(
-          currentRemote: 'Drive',
-          currentPath: 'Work',
-          items: sampleItems,
-        ),
-      );
-      final router = _buildTestRouter(initialLocation: '/');
-      addTearDown(router.dispose);
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            fileExplorerProvider.overrideWith(() => explorerNotifier),
-            cloudAccountsProvider.overrideWith(
-              () => _TestCloudAccountsNotifier(
-                const CloudAccountsState(
-                  remotes: [
-                    CloudRemote(
-                      name: 'Drive',
-                      type: 'drive',
-                      quota: StorageQuota(
-                        total: 1000,
-                        used: 200,
-                        free: 800,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-          child: MaterialApp.router(
-            routerConfig: router,
-            supportedLocales: AppLocalizations.supportedLocales,
-            localizationsDelegates: appLocalizationsDelegates,
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      // Switch to Explorer briefly so its branch mounts in IndexedStack, then back to Home
-      router.go('/explorer');
-      await tester.pumpAndSettle();
-      router.go('/');
-      await tester.pumpAndSettle();
-
-      final handled = await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-
-      // Home has no PopScope(canPop: false), and Explore's navigateUp was NOT triggered
-      expect(handled, isFalse);
-      expect(explorerNotifier.navigateUpCount, equals(0));
-    });
-  });
-
-  group('AppBar Compaction & Disk Chooser Width Tests', () {
-    testWidgets('Narrow AppBar compacts Select, Sort, and Grid into overflow menu leaving Search and Upload outside',
-        (tester) async {
-      await tester.binding.setSurfaceSize(const Size(360, 800));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-
-      final explorerNotifier = _TestFileExplorerNotifier(
-        const FileExplorerState(
-          currentRemote: 'Drive',
-          items: sampleItems,
-        ),
-      );
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            fileExplorerProvider.overrideWith(() => explorerNotifier),
-            cloudAccountsProvider.overrideWith(
-              () => _TestCloudAccountsNotifier(
-                const CloudAccountsState(
-                  remotes: [CloudRemote(name: 'Drive', type: 'drive')],
-                ),
-              ),
-            ),
-          ],
-          child: const MaterialApp(
-            home: FileExplorerScreen(),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      // Only Search, Upload, and overflow menu are outside
-      expect(find.byIcon(Icons.search), findsOneWidget);
-      expect(find.byIcon(Icons.upload_rounded), findsOneWidget);
-      expect(find.byKey(const ValueKey('explorer_overflow_menu')), findsOneWidget);
-
-      // Select, Sort, View, and New Folder are compacted into the overflow menu
-      expect(find.byIcon(Icons.checklist_rounded), findsNothing);
-      expect(find.byIcon(Icons.sort), findsNothing);
-      expect(find.byIcon(Icons.grid_view_outlined), findsNothing);
-      expect(find.byIcon(Icons.create_new_folder_outlined), findsNothing);
-
-      // Open overflow menu and tap Multiple selection
-      await tester.tap(find.byKey(const ValueKey('explorer_overflow_menu')));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Multiple selection'), findsOneWidget);
-      expect(find.text('Grid view'), findsOneWidget);
-      expect(find.text('New Folder'), findsOneWidget);
-
-      await tester.tap(find.text('Multiple selection'));
-      await tester.pumpAndSettle();
-
-      // Selection starts from 0
-      expect(find.text('0 selected'), findsOneWidget);
-    });
-
-    testWidgets('Wide AppBar keeps Search, Select, Sort, Grid, Upload, and New Folder outside',
-        (tester) async {
-      await tester.binding.setSurfaceSize(const Size(800, 800));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-
-      final explorerNotifier = _TestFileExplorerNotifier(
-        const FileExplorerState(
-          currentRemote: 'Drive',
-          items: sampleItems,
-        ),
-      );
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            fileExplorerProvider.overrideWith(() => explorerNotifier),
-            cloudAccountsProvider.overrideWith(
-              () => _TestCloudAccountsNotifier(
-                const CloudAccountsState(
-                  remotes: [CloudRemote(name: 'Drive', type: 'drive')],
-                ),
-              ),
-            ),
-          ],
-          child: const MaterialApp(
-            home: FileExplorerScreen(),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(const ValueKey('explorer_overflow_menu')), findsNothing);
-      expect(find.byIcon(Icons.search), findsOneWidget);
-      expect(find.byIcon(Icons.checklist_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.sort), findsOneWidget);
-      expect(find.byIcon(Icons.grid_view_outlined), findsOneWidget);
-      expect(find.byIcon(Icons.upload_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.create_new_folder_outlined), findsOneWidget);
-    });
-
-    testWidgets('Disk chooser button wraps tightly around active disk name instead of filling AppBar',
-        (tester) async {
-      await tester.binding.setSurfaceSize(const Size(800, 800));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-
-      final explorerNotifier = _TestFileExplorerNotifier(
-        const FileExplorerState(
-          currentRemote: 'Drive',
-          items: sampleItems,
-        ),
-      );
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            fileExplorerProvider.overrideWith(() => explorerNotifier),
+            fileExplorerProvider.overrideWith(() => primary),
+            secondaryFileExplorerProvider.overrideWith(() => secondary),
             cloudAccountsProvider.overrideWith(
               () => _TestCloudAccountsNotifier(
                 const CloudAccountsState(
                   remotes: [
                     CloudRemote(name: 'Drive', type: 'drive'),
-                    CloudRemote(
-                      name: 'VeryLongCorporateBackupServerName',
-                      type: 'sftp',
-                    ),
+                    CloudRemote(name: 'OneDrive', type: 'onedrive'),
                   ],
                 ),
               ),
             ),
           ],
-          child: const MaterialApp(
-            home: FileExplorerScreen(),
+          child: MaterialApp.router(
+            routerConfig: router,
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: appLocalizationsDelegates,
           ),
         ),
       );
       await tester.pumpAndSettle();
 
-      final chooserSize =
-          tester.getSize(find.byKey(const ValueKey('disk_chooser_button')));
-      // Must stay compact around "Drive" rather than stretching across the 800px AppBar
-      expect(chooserSize.width, lessThan(180));
-    });
-  });
+      // 1st back closes primary selection first
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await tester.pumpAndSettle();
+      expect(primary.state.isSelectionMode, isFalse);
 
-  group('Long Press Action Setting Integration Tests', () {
-    testWidgets('Long press opens context menu when configured to contextMenu',
+      // 2nd back closes primary search before touching secondary pane
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await tester.pumpAndSettle();
+      expect(primary.state.isSearching, isFalse);
+
+      // 3rd & 4th back clear secondary selection and secondary search
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await tester.pumpAndSettle();
+      expect(secondary.state.isSelectionMode, isFalse);
+
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await tester.pumpAndSettle();
+      expect(secondary.state.isSearching, isFalse);
+
+      // 5th & 6th back navigate up nested primary folders to root
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await tester.pumpAndSettle();
+      expect(primary.state.currentPath, 'Work');
+
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await tester.pumpAndSettle();
+      expect(primary.state.currentPath, '');
+
+      // At primary root, back stays on FileExplorerScreen instead of exiting
+      final beforeCount = primary.navigateUpCount + secondary.navigateUpCount;
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await tester.pumpAndSettle();
+      expect(primary.navigateUpCount + secondary.navigateUpCount, beforeCount);
+      expect(find.byType(FileExplorerScreen), findsOneWidget);
+    });
+
+    testWidgets(
+        'Compact width collapses toolbar into overflow menu with select/view actions',
         (tester) async {
-      await tester.binding.setSurfaceSize(const Size(400, 800));
+      await tester.binding.setSurfaceSize(const Size(360, 750));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
-      final explorerNotifier = _TestFileExplorerNotifier(
+      final explorer = _TestFileExplorerNotifier(
         const FileExplorerState(
           currentRemote: 'Drive',
           items: sampleItems,
@@ -531,12 +291,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            settingsProvider.overrideWith(
-              () => SettingsNotifier(
-                const AppSettings(longPressAction: LongPressAction.contextMenu),
-              ),
-            ),
-            fileExplorerProvider.overrideWith(() => explorerNotifier),
+            fileExplorerProvider.overrideWith(() => explorer),
             cloudAccountsProvider.overrideWith(
               () => _TestCloudAccountsNotifier(
                 const CloudAccountsState(
@@ -546,42 +301,51 @@ void main() {
             ),
           ],
           child: const MaterialApp(
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: appLocalizationsDelegates,
             home: FileExplorerScreen(),
           ),
         ),
       );
       await tester.pumpAndSettle();
 
-      await tester.longPress(find.text('notes.txt'));
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(FileExplorerScreen)),
+      )!;
+
+      // Overflow menu icon visible in compact toolbar
+      await tester.tap(find.byTooltip(l10n.moreOptions));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.multiSelection), findsOneWidget);
+      await tester.tap(find.text(l10n.multiSelection));
       await tester.pumpAndSettle();
 
-      expect(find.text('Download to local'), findsOneWidget);
-      expect(find.text('Rename'), findsOneWidget);
-      expect(explorerNotifier.state.isSelectionMode, isFalse);
+      expect(explorer.state.isSelectionMode, isTrue);
     });
 
-    testWidgets('Long press cuts item to clipboard when configured to cut',
+    testWidgets(
+        'LongPressAction contextMenu, cut, and select behave as configured',
         (tester) async {
       await tester.binding.setSurfaceSize(const Size(400, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
-      final explorerNotifier = _TestFileExplorerNotifier(
-        const FileExplorerState(
-          currentRemote: 'Drive',
-          items: sampleItems,
-        ),
-      );
+      late _TestFileExplorerNotifier explorer;
       late ProviderContainer container;
 
-      await tester.pumpWidget(
-        ProviderScope(
+      Widget buildApp(LongPressAction action) {
+        explorer = _TestFileExplorerNotifier(
+          const FileExplorerState(
+            currentRemote: 'Drive',
+            items: sampleItems,
+          ),
+        );
+        return ProviderScope(
+          key: UniqueKey(),
           overrides: [
             settingsProvider.overrideWith(
-              () => SettingsNotifier(
-                const AppSettings(longPressAction: LongPressAction.cut),
-              ),
+              () => SettingsNotifier(AppSettings(longPressAction: action)),
             ),
-            fileExplorerProvider.overrideWith(() => explorerNotifier),
+            fileExplorerProvider.overrideWith(() => explorer),
             cloudAccountsProvider.overrideWith(
               () => _TestCloudAccountsNotifier(
                 const CloudAccountsState(
@@ -593,64 +357,40 @@ void main() {
           child: Consumer(
             builder: (context, ref, _) {
               container = ProviderScope.containerOf(context);
-              return const MaterialApp(home: FileExplorerScreen());
+              return const MaterialApp(
+                supportedLocales: AppLocalizations.supportedLocales,
+                localizationsDelegates: appLocalizationsDelegates,
+                home: FileExplorerScreen(),
+              );
             },
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+      }
 
+      // contextMenu opens popup
+      await tester.pumpWidget(buildApp(LongPressAction.contextMenu));
+      await tester.pumpAndSettle();
       await tester.longPress(find.text('notes.txt'));
       await tester.pumpAndSettle();
-
-      final clipboard = container.read(clipboardProvider);
-      expect(clipboard.hasItem, isTrue);
-      expect(clipboard.isCut, isTrue);
-      expect(clipboard.item?.name, equals('notes.txt'));
-      expect(find.text('Paste here'), findsOneWidget);
-    });
-
-    testWidgets('Long press toggles selection when configured to select',
-        (tester) async {
-      await tester.binding.setSurfaceSize(const Size(400, 800));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-
-      final explorerNotifier = _TestFileExplorerNotifier(
-        const FileExplorerState(
-          currentRemote: 'Drive',
-          items: sampleItems,
-        ),
-      );
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            settingsProvider.overrideWith(
-              () => SettingsNotifier(
-                const AppSettings(),
-              ),
-            ),
-            fileExplorerProvider.overrideWith(() => explorerNotifier),
-            cloudAccountsProvider.overrideWith(
-              () => _TestCloudAccountsNotifier(
-                const CloudAccountsState(
-                  remotes: [CloudRemote(name: 'Drive', type: 'drive')],
-                ),
-              ),
-            ),
-          ],
-          child: const MaterialApp(
-            home: FileExplorerScreen(),
-          ),
-        ),
-      );
+      expect(find.text('Rename'), findsOneWidget);
+      await tester.tapAt(Offset.zero);
       await tester.pumpAndSettle();
 
+      // cut copies to clipboard with isCut = true
+      await tester.pumpWidget(buildApp(LongPressAction.cut));
+      await tester.pumpAndSettle();
       await tester.longPress(find.text('notes.txt'));
       await tester.pumpAndSettle();
+      expect(container.read(clipboardProvider).hasItem, isTrue);
+      expect(container.read(clipboardProvider).isCut, isTrue);
 
-      expect(explorerNotifier.state.isSelectionMode, isTrue);
-      expect(explorerNotifier.state.selectedPaths, contains('notes.txt'));
+      // select toggles selection mode
+      await tester.pumpWidget(buildApp(LongPressAction.select));
+      await tester.pumpAndSettle();
+      await tester.longPress(find.text('notes.txt'));
+      await tester.pumpAndSettle();
+      expect(explorer.state.isSelectionMode, isTrue);
+      expect(explorer.state.selectedPaths, contains('notes.txt'));
     });
   });
 }

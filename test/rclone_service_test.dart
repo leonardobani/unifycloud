@@ -23,14 +23,26 @@ void main() {
       }
     });
 
-    test('InitRclone() connects to native Go core and returns memory mode config', () async {
-      final res = await service.init();
-      expect(res, isNotNull);
-      expect(res.containsKey('config_path'), isTrue);
-      expect(res['mode'], equals('memory'));
+    setUp(() async {
+      await service.init();
+      await service.loadConfigInMemory('');
     });
 
-    test('LoadConfigInMemory() and ExportConfigInMemory() manage INI in RAM', () async {
+    test('init() supports memory mode and custom configPath file mode', () async {
+      final memRes = await service.init();
+      expect(memRes['mode'], equals('memory'));
+      expect(memRes['config_path'], isA<String>());
+
+      final customConf = '${tempDir.path}/custom_rclone.conf';
+      final fileRes = await service.init(configPath: customConf);
+      expect(fileRes['mode'], equals('file'));
+      expect(fileRes['config_path'], equals(customConf));
+
+      // Restore memory mode for remaining tests
+      await service.init();
+    });
+
+    test('LoadConfigInMemory() and ExportConfigInMemory() preserve remote sections and options', () async {
       const sampleIni = '''
 [test_ffi_drive]
 type = drive
@@ -41,13 +53,13 @@ type = sftp
 host = ffi.example.com
 ''';
       final remotes = await service.loadConfigInMemory(sampleIni);
-      expect(remotes, contains('test_ffi_drive'));
-      expect(remotes, contains('test_ffi_sftp'));
+      expect(remotes, containsAll(['test_ffi_drive', 'test_ffi_sftp']));
 
       final exported = await service.exportConfigInMemory();
       expect(exported, contains('[test_ffi_drive]'));
-      expect(exported, contains('type = drive'));
+      expect(exported, contains('client_id = ffi_client_123'));
       expect(exported, contains('[test_ffi_sftp]'));
+      expect(exported, contains('host = ffi.example.com'));
     });
 
     test('SetRemoteConfig(), ListRemotes() and DeleteRemote() perform dynamic CRUD', () async {
@@ -58,27 +70,33 @@ host = ffi.example.com
       );
 
       final remotes = await service.listRemotes();
-      final found = remotes.any((r) => r.name == 'dynamic_dropbox_ffi' && r.type == 'dropbox');
-      expect(found, isTrue);
+      expect(
+        remotes.any((r) => r.name == 'dynamic_dropbox_ffi' && r.type == 'dropbox'),
+        isTrue,
+      );
 
       await service.deleteRemote('dynamic_dropbox_ffi');
       final remotesAfter = await service.listRemotes();
-      final stillExists = remotesAfter.any((r) => r.name == 'dynamic_dropbox_ffi');
-      expect(stillExists, isFalse);
+      expect(remotesAfter.any((r) => r.name == 'dynamic_dropbox_ffi'), isFalse);
     });
 
-    test('ListDirectory() lists local files and parses CloudItem metadata', () async {
-      final items = await service.listDirectory(remote: '', path: 'go_backend');
-      expect(items.isNotEmpty, isTrue);
+    test('ListDirectory() lists files and directories with accurate CloudItem metadata', () async {
+      final listRoot = Directory('${tempDir.path}/list_probe')..createSync();
+      Directory('${listRoot.path}/subdir').createSync();
+      File('${listRoot.path}/hello.txt').writeAsStringSync('hello world');
 
-      final names = items.map((i) => i.name).toList();
-      expect(names, contains('main.go'));
-      expect(names, contains('librclone_wrapper.so'));
-      expect(names, contains('go.mod'));
+      final items = await service.listDirectory(remote: '', path: listRoot.path);
+      expect(items, hasLength(2));
 
-      final mainGo = items.firstWhere((i) => i.name == 'main.go');
-      expect(mainGo.isDir, isFalse);
-      expect(mainGo.size, greaterThan(0));
+      final dir = items.firstWhere((i) => i.name == 'subdir');
+      expect(dir.isDir, isTrue);
+      expect(dir.path, contains('subdir'));
+
+      final file = items.firstWhere((i) => i.name == 'hello.txt');
+      expect(file.isDir, isFalse);
+      expect(file.size, equals(11));
+      expect(file.modTime, isNotNull);
+      expect(file.mimeType, isNotNull);
     });
 
     test('MakeDir(), CopyFile() and DeleteFile() execute CRUD on local filesystem', () async {
@@ -107,36 +125,113 @@ host = ffi.example.com
       expect(Directory(subDirPath).existsSync(), isFalse);
     });
 
-    test('StartTransfer(), GetTransferProgress(), and ClearCompletedTransfers() manage transfer lifecycle', () async {
+    test('startTransfer (copy & move), getTransferProgress, getAllTransfers, and clearCompletedTransfers work strictly', () async {
       final srcFile = File('${tempDir.path}/large_src.dat');
-      srcFile.writeAsBytesSync(List.filled(1024 * 50, 65)); // 50 KB
-
+      final bytes = List.filled(1024 * 50, 65); // 50 KB
+      srcFile.writeAsBytesSync(bytes);
       final dstFile = File('${tempDir.path}/large_dst.dat');
 
-      final job = await service.startTransfer(
+      final copyJob = await service.startTransfer(
         srcRemote: '',
         srcPath: srcFile.path,
         dstRemote: '',
         dstPath: dstFile.path,
       );
+      expect(copyJob.id, startsWith('job_'));
+      expect(copyJob.isMove, isFalse);
 
-      expect(job.id, startsWith('job_'));
-      expect(job.status, isA<TransferStatus>());
+      TransferJob? progress;
+      for (var i = 0; i < 40; i++) {
+        progress = await service.getTransferProgress(copyJob.id);
+        if (progress != null && progress.status == TransferStatus.completed) {
+          break;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
 
-      // Give worker a moment to complete
-      await Future<void>.delayed(const Duration(milliseconds: 150));
-
-      final progress = await service.getTransferProgress(job.id);
       expect(progress, isNotNull);
-      expect(progress!.id, equals(job.id));
+      expect(progress!.status, equals(TransferStatus.completed));
+      expect(progress.percentage, equals(100));
+      expect(progress.totalBytes, equals(bytes.length));
+      expect(dstFile.readAsBytesSync(), equals(bytes));
 
       final allJobs = await service.getAllTransfers();
-      expect(allJobs.any((j) => j.id == job.id), isTrue);
+      expect(allJobs.any((j) => j.id == copyJob.id), isTrue);
 
+      await service.clearCompletedTransfers();
+      expect(await service.getTransferProgress(copyJob.id), isNull);
+
+      // isMove = true removes source and places destination
+      final moveSrc = File('${tempDir.path}/move_src.txt')..writeAsStringSync('move-me');
+      final moveDst = File('${tempDir.path}/move_dst.txt');
+      final moveJob = await service.startTransfer(
+        srcRemote: '',
+        srcPath: moveSrc.path,
+        dstRemote: '',
+        dstPath: moveDst.path,
+        isMove: true,
+      );
+      expect(moveJob.isMove, isTrue);
+
+      TransferJob? moveProg;
+      for (var i = 0; i < 40; i++) {
+        moveProg = await service.getTransferProgress(moveJob.id);
+        if (moveProg != null && !moveProg.isActive) break;
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+      expect(moveProg?.status, equals(TransferStatus.completed));
+      expect(moveSrc.existsSync(), isFalse);
+      expect(moveDst.readAsStringSync(), equals('move-me'));
       await service.clearCompletedTransfers();
     });
 
-    test('CancelTransfer() cancels an initiated transfer', () async {
+    test('startSync supports copy and mirror sync modes via FFI', () async {
+      final syncSrc = Directory('${tempDir.path}/sync_src_ffi')..createSync();
+      final syncDst = Directory('${tempDir.path}/sync_dst_ffi')..createSync();
+      File('${syncSrc.path}/keep.txt').writeAsStringSync('keep');
+      File('${syncDst.path}/extra.txt').writeAsStringSync('extra');
+
+      // Copy mode retains extra.txt
+      final copySync = await service.startSync(
+        srcRemote: '',
+        srcPath: syncSrc.path,
+        dstRemote: '',
+        dstPath: syncDst.path,
+        mode: 'copy',
+      );
+      expect(copySync.id, startsWith('sync_'));
+
+      TransferJob? copyProg;
+      for (var i = 0; i < 40; i++) {
+        copyProg = await service.getTransferProgress(copySync.id);
+        if (copyProg != null && !copyProg.isActive) break;
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+      expect(copyProg?.status, equals(TransferStatus.completed));
+      expect(File('${syncDst.path}/keep.txt').readAsStringSync(), equals('keep'));
+      expect(File('${syncDst.path}/extra.txt').existsSync(), isTrue);
+
+      // Sync mode mirrors source and removes extra.txt
+      final mirrorSync = await service.startSync(
+        srcRemote: '',
+        srcPath: syncSrc.path,
+        dstRemote: '',
+        dstPath: syncDst.path,
+      );
+      TransferJob? mirrorProg;
+      for (var i = 0; i < 40; i++) {
+        mirrorProg = await service.getTransferProgress(mirrorSync.id);
+        if (mirrorProg != null && !mirrorProg.isActive) break;
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+      expect(mirrorProg?.status, equals(TransferStatus.completed));
+      expect(File('${syncDst.path}/extra.txt').existsSync(), isFalse);
+      await service.clearCompletedTransfers();
+    });
+
+    test('cancelTransfer handles missing jobs and cancelling a transfer', () async {
+      expect(await service.cancelTransfer('non_existent_job_id'), isFalse);
+
       final srcFile = File('${tempDir.path}/cancel_src.dat');
       srcFile.writeAsBytesSync(List.filled(1024 * 10, 66));
       final dstFile = File('${tempDir.path}/cancel_dst.dat');
@@ -152,14 +247,16 @@ host = ffi.example.com
       expect(success, isTrue);
 
       final updated = await service.getTransferProgress(job.id);
-      expect(updated?.status, anyOf(TransferStatus.cancelled, TransferStatus.completed));
+      expect(updated, isNotNull);
+      expect(updated!.isActive, isFalse);
+      await service.clearCompletedTransfers();
     });
 
-    test('getRemoteAbout() and local remote root browsing work correctly', () async {
+    test('getRemoteAbout() returns valid quota for local remote and null for unknown remote', () async {
       await service.setRemoteConfig(
         remoteName: 'DiscoLocaleTest',
         remoteType: 'local',
-        options: {},
+        options: {'root': tempDir.path},
       );
 
       final quota = await service.getRemoteAbout('DiscoLocaleTest');
@@ -169,23 +266,19 @@ host = ffi.example.com
       expect(quota.hasData, isTrue);
 
       final rootItems = await service.listDirectory(remote: 'DiscoLocaleTest');
-      expect(rootItems.isNotEmpty, isTrue);
-      final rootNames = rootItems.map((i) => i.name).toList();
-      expect(
-        rootNames.any((n) => n == 'usr' || n == 'etc' || n == 'var' || n == 'home'),
-        isTrue,
-      );
+      expect(rootItems, isNotNull);
 
+      expect(await service.getRemoteAbout('missing_remote_xyz'), isNull);
       await service.deleteRemote('DiscoLocaleTest');
     });
 
-    test('Error handling throws informative Exceptions on invalid targets', () async {
-      expect(
+    test('Error handling throws informative Exceptions on invalid targets and public link failures', () async {
+      await expectLater(
         () => service.listDirectory(remote: 'non_existent_remote_12345'),
         throwsA(isA<Exception>()),
       );
 
-      expect(
+      await expectLater(
         () => service.copyFile(
           srcRemote: '',
           srcPath: '${tempDir.path}/not_found_file.txt',
@@ -194,13 +287,11 @@ host = ffi.example.com
         ),
         throwsA(isA<Exception>()),
       );
-    });
 
-    test('createPublicLink() fails gracefully on local/unsupported remotes', () async {
-      expect(
+      await expectLater(
         () => service.createPublicLink(
           remote: '',
-          filePath: 'go_backend/main.go',
+          filePath: 'missing.txt',
         ),
         throwsA(
           predicate((e) =>
@@ -213,8 +304,7 @@ host = ffi.example.com
 
     test('startSearch(), getSearchStatus(), cancelSearch(), and clearSearch() work via FFI', () async {
       final searchDir = Directory('${tempDir.path}/ffi_search_root');
-      final subDir = Directory('${searchDir.path}/nested');
-      subDir.createSync(recursive: true);
+      final subDir = Directory('${searchDir.path}/nested')..createSync(recursive: true);
       File('${searchDir.path}/alpha.pdf').writeAsStringSync('pdf-content');
       File('${subDir.path}/beta_report.pdf').writeAsStringSync('nested-pdf');
       File('${subDir.path}/notes.txt').writeAsStringSync('text');
@@ -243,20 +333,33 @@ host = ffi.example.com
 
         expect(snapshot.status, equals(SearchStatus.completed));
         expect(snapshot.results.length, equals(2));
-        expect(
-          snapshot.results.every((r) => r.remote == 'SearchFfiLocal'),
-          isTrue,
-        );
+        expect(snapshot.results.every((r) => r.remote == 'SearchFfiLocal'), isTrue);
         expect(
           snapshot.results.map((r) => r.name),
           containsAll(['alpha.pdf', 'beta_report.pdf']),
         );
 
         await service.clearSearch(started.jobId);
-        expect(
+        await expectLater(
           () => service.getSearchStatus(started.jobId),
           throwsA(isA<Exception>()),
         );
+
+        // Explicitly exercise cancelSearch()
+        final cancelStarted = await service.startSearch(
+          const SearchRequest(
+            remotes: ['SearchFfiLocal'],
+            query: 'alpha',
+          ),
+        );
+        final cancelOk = await service.cancelSearch(cancelStarted.jobId);
+        expect(cancelOk, isTrue);
+        final afterCancel = await service.getSearchStatus(cancelStarted.jobId);
+        expect(
+          afterCancel.status,
+          anyOf(SearchStatus.cancelled, SearchStatus.completed),
+        );
+        await service.clearSearch(cancelStarted.jobId);
       } finally {
         await service.deleteRemote('SearchFfiLocal');
       }

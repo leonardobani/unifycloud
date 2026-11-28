@@ -22,6 +22,7 @@ import 'package:unifycloud/src/ui/screens/home_screen.dart';
 import 'package:unifycloud/src/ui/screens/main_scaffold.dart';
 import 'package:unifycloud/src/ui/screens/settings_screen.dart';
 import 'package:unifycloud/src/ui/screens/sync_rules_screen.dart';
+import 'package:unifycloud/src/ui/widgets/expandable_error_box.dart';
 
 class _FakeSearchRcloneService implements RcloneService {
   final List<SearchRequest> startedRequests = [];
@@ -32,12 +33,22 @@ class _FakeSearchRcloneService implements RcloneService {
   int _jobSeq = 0;
   int pollCountForCurrentJob = 0;
   bool stayRunningUntilCancelled = false;
+  bool throwOnStart = false;
+  bool throwOnPoll = false;
+  bool throwOnCancel = false;
+  Completer<SearchJobSnapshot>? delayedStartCompleter;
   List<SearchJobSnapshot> scriptedPolls = [];
 
   @override
   Future<SearchJobSnapshot> startSearch(SearchRequest request) async {
     startedRequests.add(request);
     pollCountForCurrentJob = 0;
+    if (throwOnStart) {
+      throw Exception('Search backend start failed');
+    }
+    if (delayedStartCompleter != null) {
+      return delayedStartCompleter!.future;
+    }
     final id = 'search_fake_${++_jobSeq}';
     return SearchJobSnapshot(
       jobId: id,
@@ -47,6 +58,9 @@ class _FakeSearchRcloneService implements RcloneService {
 
   @override
   Future<SearchJobSnapshot> getSearchStatus(String jobId) async {
+    if (throwOnPoll) {
+      throw Exception('Poll RPC timed out');
+    }
     if (scriptedPolls.isNotEmpty) {
       final idx = pollCountForCurrentJob < scriptedPolls.length
           ? pollCountForCurrentJob
@@ -64,6 +78,15 @@ class _FakeSearchRcloneService implements RcloneService {
         scannedFiles: 42,
         scannedDirs: 5,
         currentRemote: 'GoogleDrive',
+        results: const [
+          CloudItem(
+            name: 'partial.txt',
+            path: 'Work/partial.txt',
+            isDir: false,
+            size: 128,
+            remote: 'GoogleDrive',
+          ),
+        ],
       );
     }
 
@@ -82,6 +105,13 @@ class _FakeSearchRcloneService implements RcloneService {
           remote: 'GoogleDrive',
         ),
         const CloudItem(
+          name: '.hidden_secret',
+          path: '.hidden_secret',
+          isDir: false,
+          size: 64,
+          remote: 'GoogleDrive',
+        ),
+        const CloudItem(
           name: 'Design',
           path: 'Projects/Design',
           isDir: true,
@@ -95,6 +125,9 @@ class _FakeSearchRcloneService implements RcloneService {
   @override
   Future<bool> cancelSearch(String jobId) async {
     cancelledJobIds.add(jobId);
+    if (throwOnCancel) {
+      throw Exception('Cancel RPC failed');
+    }
     return true;
   }
 
@@ -157,6 +190,63 @@ class _FakeSettingsNotifier extends Notifier<AppSettings>
   AppSettings build() => _initial;
 
   @override
+  Future<void> setShowHiddenFiles(bool show) async {
+    state = state.copyWith(showHiddenFiles: show);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _SlowFakeFileOpenerService extends FileOpenerService {
+  _SlowFakeFileOpenerService({
+    required super.rcloneService,
+    required this.completer,
+  });
+
+  final Completer<void> completer;
+  final List<CloudItem> openedItems = [];
+
+  @override
+  Future<void> openCloudItem({
+    BuildContext? context,
+    required CloudItem item,
+    String? remote,
+    String? currentPath,
+    bool isQuickPeek = false,
+  }) {
+    openedItems.add(item);
+    return completer.future;
+  }
+}
+
+class _FakeExplorerNotifier extends Notifier<FileExplorerState>
+    implements FileExplorerNotifier {
+  _FakeExplorerNotifier(this._initial);
+  final FileExplorerState _initial;
+
+  @override
+  FileExplorerState build() => _initial;
+
+  @override
+  void setSearching(bool isSearching) {
+    state = state.copyWith(
+      isSearching: isSearching,
+      searchQuery: isSearching ? state.searchQuery : '',
+    );
+  }
+
+  @override
+  void setSearchQuery(String query) {
+    state = state.copyWith(searchQuery: query);
+  }
+
+  @override
+  Future<void> openRemote(String remote, {String path = ''}) async {
+    state = state.copyWith(currentRemote: remote, currentPath: path);
+  }
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
@@ -215,105 +305,132 @@ GoRouter _buildFullRouter() {
 }
 
 void main() {
-  group('Search Models Unit Tests', () {
-    test('CloudItem parses and serializes optional remote field', () {
-      final item = CloudItem.fromJson({
-        'name': 'budget.xlsx',
-        'path': 'Docs/budget.xlsx',
-        'is_dir': false,
-        'size': 2048,
-        'mod_time': '2026-11-28T10:00:00Z',
-        'remote': 'OneDrive',
-      });
-      expect(item.remote, equals('OneDrive'));
-      expect(item.toJson()['remote'], equals('OneDrive'));
+  group('SearchModels & Presets Unit Tests', () {
+    test('SearchStatus.fromString maps all known statuses and defaults unknown to running', () {
+      expect(SearchStatus.fromString('running'), SearchStatus.running);
+      expect(SearchStatus.fromString('completed'), SearchStatus.completed);
+      expect(SearchStatus.fromString('FAILED'), SearchStatus.failed);
+      expect(SearchStatus.fromString('Cancelled'), SearchStatus.cancelled);
+      expect(SearchStatus.fromString('unexpected'), SearchStatus.running);
+      expect(SearchStatus.fromString(null), SearchStatus.running);
 
-      const plain = CloudItem(
-        name: 'plain.txt',
-        path: 'plain.txt',
-        isDir: false,
-        size: 10,
-      );
-      expect(plain.toJson().containsKey('remote'), isFalse);
+      expect(SearchStatus.running.isActive, isTrue);
+      expect(SearchStatus.running.isTerminal, isFalse);
+      expect(SearchStatus.completed.isTerminal, isTrue);
+      expect(SearchStatus.failed.isTerminal, isTrue);
+      expect(SearchStatus.cancelled.isTerminal, isTrue);
     });
 
-    test('SearchRequest and SearchJobSnapshot serialize/deserialize cleanly', () {
-      const req = SearchRequest(
-        remotes: ['DriveA', 'CryptB'],
-        query: '*.pdf',
-        extensions: ['.pdf'],
+    test('SearchRequest.toJson conditionally omits empty/null fields and converts timestamps to UTC', () {
+      const minimal = SearchRequest(query: 'report');
+      final minJson = minimal.toJson();
+      expect(minJson.containsKey('base_path'), isFalse);
+      expect(minJson.containsKey('extensions'), isFalse);
+      expect(minJson.containsKey('modified_after'), isFalse);
+      expect(minJson.containsKey('modified_before'), isFalse);
+      expect(minJson['remotes'], isEmpty);
+      expect(minJson['query'], 'report');
+      expect(minJson['min_size'], -1);
+      expect(minJson['max_size'], -1);
+      expect(minJson['max_depth'], 0);
+      expect(minJson['include_dirs'], isTrue);
+      expect(minJson['max_results'], 500);
+
+      final after = DateTime.utc(2026, 2, 15);
+      final before = DateTime.utc(2026, 12, 31, 23, 59);
+      final full = SearchRequest(
+        remotes: const ['GoogleDrive'],
+        basePath: 'Finance/2026',
+        query: 'tax',
+        extensions: const ['.pdf'],
         minSize: 1024,
-        maxSize: 1048576,
+        maxSize: 4096,
+        modifiedAfter: after,
+        modifiedBefore: before,
         maxDepth: 2,
         includeDirs: false,
-        maxResults: 250,
+        maxResults: 100,
       );
-      final json = req.toJson();
-      expect(json['remotes'], equals(['DriveA', 'CryptB']));
-      expect(json['query'], equals('*.pdf'));
-      expect(json['extensions'], equals(['.pdf']));
-      expect(json['min_size'], equals(1024));
-      expect(json['max_size'], equals(1048576));
-      expect(json['max_depth'], equals(2));
-      expect(json['include_dirs'], isFalse);
-      expect(json['max_results'], equals(250));
+      final fullJson = full.toJson();
+      expect(fullJson['base_path'], 'Finance/2026');
+      expect(fullJson['extensions'], ['.pdf']);
+      expect(fullJson['modified_after'], after.toIso8601String());
+      expect(fullJson['modified_before'], before.toIso8601String());
+      expect(fullJson['max_depth'], 2);
+      expect(fullJson['include_dirs'], isFalse);
+      expect(fullJson['max_results'], 100);
+    });
 
+    test('SearchJobSnapshot.fromJson and copyWith parse nested items, warnings and error accurately', () {
       final snap = SearchJobSnapshot.fromJson({
-        'job_id': 'search_1',
+        'job_id': 'job_123',
         'status': 'completed',
-        'scanned_files': 120,
-        'scanned_dirs': 15,
-        'current_remote': '',
+        'scanned_files': 50,
+        'scanned_dirs': 10,
+        'current_remote': 'Dropbox',
         'truncated': true,
+        'warnings': ['quota limit near'],
+        'error': 'partial timeout',
         'results': [
           {
-            'name': 'a.pdf',
-            'path': 'sub/a.pdf',
+            'name': 'notes.md',
+            'path': 'Docs/notes.md',
             'is_dir': false,
-            'size': 5000,
-            'remote': 'DriveA',
+            'size': 2048,
+            'mod_time': '2026-05-01T12:00:00Z',
+            'remote': 'Dropbox',
           },
         ],
-        'warnings': ['CryptB: timeout'],
       });
-      expect(snap.jobId, equals('search_1'));
-      expect(snap.status, equals(SearchStatus.completed));
-      expect(snap.scannedFiles, equals(120));
-      expect(snap.scannedDirs, equals(15));
+
+      expect(snap.jobId, 'job_123');
+      expect(snap.status, SearchStatus.completed);
+      expect(snap.scannedFiles, 50);
+      expect(snap.scannedDirs, 10);
+      expect(snap.currentRemote, 'Dropbox');
       expect(snap.truncated, isTrue);
-      expect(snap.results.single.remote, equals('DriveA'));
-      expect(snap.warnings, equals(['CryptB: timeout']));
+      expect(snap.warnings, ['quota limit near']);
+      expect(snap.error, 'partial timeout');
+      expect(snap.results, hasLength(1));
+      expect(snap.results.first.name, 'notes.md');
+      expect(snap.results.first.path, 'Docs/notes.md');
+      expect(snap.results.first.isDir, isFalse);
+      expect(snap.results.first.size, 2048);
+      expect(snap.results.first.remote, 'Dropbox');
+      expect(snap.results.first.modTime, DateTime.utc(2026, 5, 1, 12));
+
+      final copied = snap.copyWith(jobId: 'job_456', truncated: false);
+      expect(copied.jobId, 'job_456');
+      expect(copied.truncated, isFalse);
+      expect(copied.results, hasLength(1));
+      expect(copied.warnings, ['quota limit near']);
+    });
+
+    test('SearchFileTypePreset and SearchSizePreset define expected extensions and byte bounds', () {
+      expect(SearchFileTypePreset.all.extensions, isEmpty);
+      expect(SearchFileTypePreset.custom.extensions, isEmpty);
+      expect(SearchFileTypePreset.documents.extensions, contains('.pdf'));
+      expect(SearchFileTypePreset.images.extensions, contains('.png'));
+      expect(SearchFileTypePreset.videos.extensions, contains('.mp4'));
+      expect(SearchFileTypePreset.audio.extensions, contains('.mp3'));
+      expect(SearchFileTypePreset.archives.extensions, contains('.zip'));
+
+      expect(SearchSizePreset.any.minBytes, -1);
+      expect(SearchSizePreset.any.maxBytes, -1);
+      expect(SearchSizePreset.under1Mb.minBytes, -1);
+      expect(SearchSizePreset.under1Mb.maxBytes, 1024 * 1024);
+      expect(SearchSizePreset.from1To100Mb.minBytes, 1024 * 1024);
+      expect(SearchSizePreset.from1To100Mb.maxBytes, 100 * 1024 * 1024);
+      expect(SearchSizePreset.over100Mb.minBytes, 100 * 1024 * 1024);
+      expect(SearchSizePreset.over100Mb.maxBytes, -1);
+      expect(SearchSizePreset.over1Gb.minBytes, 1024 * 1024 * 1024);
+      expect(SearchSizePreset.over1Gb.maxBytes, -1);
     });
   });
 
-  group('SearchNotifier State & Polling Tests', () {
-    test('polls every ~400ms while running and stops when completed', () async {
-      final fakeService = _FakeSearchRcloneService()
-        ..scriptedPolls = [
-          const SearchJobSnapshot(
-            jobId: '',
-            status: SearchStatus.running,
-            scannedFiles: 10,
-            scannedDirs: 2,
-            currentRemote: 'GoogleDrive',
-          ),
-          const SearchJobSnapshot(
-            jobId: '',
-            status: SearchStatus.completed,
-            scannedFiles: 25,
-            scannedDirs: 4,
-            results: [
-              CloudItem(
-                name: 'found.pdf',
-                path: 'Docs/found.pdf',
-                isDir: false,
-                size: 100,
-                remote: 'GoogleDrive',
-              ),
-            ],
-          ),
-        ];
-
+  group('SearchNotifier State & Edge-Case Tests', () {
+    test('Tracks settings showHiddenFiles reactively and filters dot-files cleanly', () async {
+      final fakeService = _FakeSearchRcloneService();
       final container = ProviderContainer(
         overrides: [
           rcloneServiceProvider.overrideWithValue(fakeService),
@@ -325,26 +442,67 @@ void main() {
       addTearDown(container.dispose);
 
       final notifier = container.read(searchProvider.notifier);
-      notifier.setQuery('found');
-      notifier.setFileTypePreset(SearchFileTypePreset.documents);
-      notifier.setMaxDepth(3);
+      notifier.setQuery('Q4');
       await notifier.startSearch();
 
-      expect(container.read(searchProvider).status, equals(SearchStatus.running));
-      expect(container.read(searchProvider).scannedFiles, equals(10));
+      // Default showHiddenFiles = false hides .hidden_secret
+      expect(container.read(searchProvider).results, hasLength(3));
+      expect(container.read(searchProvider).visibleResults, hasLength(2));
 
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-
-      final doneState = container.read(searchProvider);
-      expect(doneState.status, equals(SearchStatus.completed));
-      expect(doneState.results.length, equals(1));
-      expect(doneState.results.first.name, equals('found.pdf'));
+      // Enabling showHiddenFiles in settings updates searchProvider reactively
+      await container.read(settingsProvider.notifier).setShowHiddenFiles(true);
+      expect(container.read(searchProvider).showHiddenFiles, isTrue);
+      expect(container.read(searchProvider).visibleResults, hasLength(3));
     });
 
-    test('re-search cancels and clears previous job, and dispose cleans up', () async {
-      final fakeService = _FakeSearchRcloneService()
-        ..stayRunningUntilCancelled = true;
+    test('Validates hasActiveFilters, basePath clearing, effectiveIncludeDirs, and empty search guard', () async {
+      final fakeService = _FakeSearchRcloneService();
+      final container = ProviderContainer(
+        overrides: [
+          rcloneServiceProvider.overrideWithValue(fakeService),
+          settingsProvider.overrideWith(
+            () => _FakeSettingsNotifier(const AppSettings()),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
 
+      final notifier = container.read(searchProvider.notifier);
+      expect(container.read(searchProvider).hasActiveFilters, isFalse);
+
+      // Whitespace-only query with no filters clears without calling startSearch
+      notifier.setQuery('   ');
+      await notifier.startSearch();
+      expect(fakeService.startedRequests, isEmpty);
+      expect(container.read(searchProvider).status, isNull);
+
+      // Selected remote sets basePath, selecting null clears basePath
+      notifier.setSelectedRemote('GoogleDrive', basePath: 'Docs/2026');
+      expect(container.read(searchProvider).selectedRemote, 'GoogleDrive');
+      expect(container.read(searchProvider).basePath, 'Docs/2026');
+      expect(container.read(searchProvider).hasActiveFilters, isTrue);
+
+      notifier.setSelectedRemote(null);
+      expect(container.read(searchProvider).selectedRemote, isNull);
+      expect(container.read(searchProvider).basePath, '');
+
+      // Extension filter forces effectiveIncludeDirs = false
+      notifier.setIncludeDirs(true);
+      notifier.setFileTypePreset(SearchFileTypePreset.documents);
+      await notifier.startSearch();
+      expect(fakeService.startedRequests.last.extensions, contains('.pdf'));
+      expect(fakeService.startedRequests.last.includeDirs, isFalse);
+
+      // Pending global search open flag
+      notifier.requestOpenGlobalSearch(remote: 'WorkDropbox');
+      expect(container.read(searchProvider).pendingGlobalSearchOpen, isTrue);
+      expect(container.read(searchProvider).selectedRemote, 'WorkDropbox');
+      notifier.consumeOpenRequest();
+      expect(container.read(searchProvider).pendingGlobalSearchOpen, isFalse);
+    });
+
+    test('Handles start/poll errors, stopSearch edge cases, stale generation, and dispose cleanup', () async {
+      final fakeService = _FakeSearchRcloneService()..throwOnStart = true;
       final container = ProviderContainer(
         overrides: [
           rcloneServiceProvider.overrideWithValue(fakeService),
@@ -355,29 +513,64 @@ void main() {
       );
 
       final notifier = container.read(searchProvider.notifier);
-      await notifier.startSearch(queryOverride: 'first');
-      final firstId = container.read(searchProvider).activeJobId!;
+      // stopSearch with no active job is a safe no-op
+      await notifier.stopSearch();
+      expect(container.read(searchProvider).isStarting, isFalse);
 
-      await notifier.startSearch(queryOverride: 'second');
-      final secondId = container.read(searchProvider).activeJobId!;
+      // startSearch error transitions status to failed
+      await notifier.startSearch(queryOverride: 'fail_start');
+      expect(container.read(searchProvider).status, SearchStatus.failed);
+      expect(container.read(searchProvider).error, contains('start failed'));
 
-      expect(fakeService.cancelledJobIds, contains(firstId));
-      expect(fakeService.clearedJobIds, contains(firstId));
-      expect(secondId, isNot(equals(firstId)));
+      // Poll error transitions status to failed
+      fakeService
+        ..throwOnStart = false
+        ..throwOnPoll = true;
+      await notifier.startSearch(queryOverride: 'fail_poll');
+      expect(container.read(searchProvider).status, SearchStatus.failed);
+      expect(container.read(searchProvider).error, contains('Poll RPC'));
 
+      // stopSearch when cancel throws preserves existing partial results and sets cancelled
+      fakeService
+        ..throwOnPoll = false
+        ..stayRunningUntilCancelled = true
+        ..throwOnCancel = true;
+      await notifier.startSearch(queryOverride: 'cancel_err');
+      expect(container.read(searchProvider).results, hasLength(1));
+      await notifier.stopSearch();
+      expect(container.read(searchProvider).status, SearchStatus.cancelled);
+      expect(container.read(searchProvider).results, hasLength(1));
+
+      // Stale generation guard: in-flight startSearch superseded by clearSearch
+      fakeService.throwOnCancel = false;
+      final slowCompleter = Completer<SearchJobSnapshot>();
+      fakeService.delayedStartCompleter = slowCompleter;
+      final startFuture = notifier.startSearch(queryOverride: 'stale');
+      await Future<void>.delayed(Duration.zero);
+      await notifier.clearSearch();
+      slowCompleter.complete(
+        const SearchJobSnapshot(jobId: 'late_job', status: SearchStatus.running),
+      );
+      await startFuture;
+      expect(fakeService.cancelledJobIds, contains('late_job'));
+      expect(fakeService.clearedJobIds, contains('late_job'));
+      expect(container.read(searchProvider).activeJobId, isNull);
+
+      // Active running job gets cancelled & cleared on container dispose
+      fakeService.delayedStartCompleter = null;
+      await notifier.startSearch(queryOverride: 'running_on_dispose');
+      final runningJobId = container.read(searchProvider).activeJobId!;
       container.dispose();
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-
-      expect(fakeService.cancelledJobIds, contains(secondId));
-      expect(fakeService.clearedJobIds, contains(secondId));
+      expect(fakeService.cancelledJobIds, contains(runningJobId));
+      expect(fakeService.clearedJobIds, contains(runningJobId));
     });
   });
 
-  group('Navigation, Home AppBar & Global Search UI Tests', () {
+  group('Home & Global Search Widget Integration Tests', () {
     testWidgets(
-      'Settings is moved to Home AppBar right of Refresh, removed from nav bar, and pull-to-refresh is disabled',
+      'HomeScreen search trigger & Settings navigation layout work end-to-end',
       (tester) async {
-        await tester.binding.setSurfaceSize(const Size(450, 800));
+        await tester.binding.setSurfaceSize(const Size(800, 700));
         addTearDown(() => tester.binding.setSurfaceSize(null));
 
         final fakeService = _FakeSearchRcloneService();
@@ -401,9 +594,6 @@ void main() {
                 ),
               ),
               favoritesProvider.overrideWith(() => FavoritesNotifier(const [])),
-              settingsProvider.overrideWith(
-                () => _FakeSettingsNotifier(const AppSettings()),
-              ),
             ],
             child: MaterialApp.router(
               routerConfig: router,
@@ -414,14 +604,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Bottom NavigationBar has 3 destinations (Home, Explorer, Sync) and no Settings
-        final navBar = tester.widget<NavigationBar>(find.byType(NavigationBar));
-        expect(navBar.destinations.length, equals(3));
-
-        // No RefreshIndicator on HomeScreen
         expect(find.byType(RefreshIndicator), findsNothing);
-
-        // Settings button is in HomeScreen AppBar to the right of Refresh button
         final refreshFinder = find.byIcon(Icons.refresh);
         final settingsFinder = find.byKey(const ValueKey('home_settings_button'));
         expect(refreshFinder, findsOneWidget);
@@ -431,7 +614,6 @@ void main() {
           greaterThan(tester.getTopLeft(refreshFinder).dx),
         );
 
-        // Tapping Settings opens SettingsScreen
         await tester.tap(settingsFinder);
         await tester.pumpAndSettle();
         expect(find.byType(SettingsScreen), findsOneWidget);
@@ -439,31 +621,31 @@ void main() {
     );
 
     testWidgets(
-      'Home search trigger opens Global Search in Explorer, shows filters/progress/Stop, and handles Open containing folder, Copy, and Delete',
+      'GlobalSearchView filter popups, custom extensions dialog, truncated banner, warnings, and failure retry work',
       (tester) async {
-        await tester.binding.setSurfaceSize(const Size(800, 700));
+        await tester.binding.setSurfaceSize(const Size(900, 750));
         addTearDown(() => tester.binding.setSurfaceSize(null));
 
         final fakeService = _FakeSearchRcloneService()
           ..scriptedPolls = [
-            SearchJobSnapshot(
+            const SearchJobSnapshot(
               jobId: '',
               status: SearchStatus.completed,
-              scannedFiles: 18,
-              scannedDirs: 4,
+              scannedFiles: 500,
+              scannedDirs: 25,
+              truncated: true,
+              warnings: ['Rate limit on OneDrive'],
               results: [
                 CloudItem(
-                  name: 'Q4_Report.pdf',
-                  path: 'Finance/2026/Q4_Report.pdf',
-                  isDir: false,
-                  size: 4096,
-                  modTime: DateTime(2026, 10, 15, 9, 30),
+                  name: 'Design',
+                  path: 'Projects/Design',
+                  isDir: true,
+                  size: 0,
                   remote: 'GoogleDrive',
                 ),
               ],
             ),
           ];
-        final router = _buildFullRouter();
 
         late ProviderContainer container;
         await tester.pumpWidget(
@@ -473,35 +655,28 @@ void main() {
               cloudAccountsProvider.overrideWith(
                 () => _FakeCloudAccountsNotifier(
                   const CloudAccountsState(
-                    remotes: [
-                      CloudRemote(
-                        name: 'GoogleDrive',
-                        type: 'drive',
-                        quota: StorageQuota(total: 1000, used: 200, free: 800),
-                      ),
-                      CloudRemote(
-                        name: 'WorkDropbox',
-                        type: 'dropbox',
-                        quota: StorageQuota(total: 1000, used: 100, free: 900),
-                      ),
-                    ],
+                    remotes: [CloudRemote(name: 'GoogleDrive', type: 'drive')],
                   ),
                 ),
               ),
-              favoritesProvider.overrideWith(() => FavoritesNotifier(const [])),
+              fileExplorerProvider.overrideWith(
+                () => _FakeExplorerNotifier(
+                  const FileExplorerState(currentRemote: 'GoogleDrive'),
+                ),
+              ),
               settingsProvider.overrideWith(
                 () => _FakeSettingsNotifier(
-                  const AppSettings(confirmDelete: false),
+                  const AppSettings(dualPaneEnabled: false),
                 ),
               ),
             ],
             child: Consumer(
               builder: (context, ref, _) {
                 container = ProviderScope.containerOf(context);
-                return MaterialApp.router(
-                  routerConfig: router,
+                return const MaterialApp(
                   supportedLocales: AppLocalizations.supportedLocales,
                   localizationsDelegates: appLocalizationsDelegates,
+                  home: FileExplorerScreen(),
                 );
               },
             ),
@@ -509,77 +684,113 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Tap search trigger on HomeScreen
-        await tester.tap(find.byKey(const ValueKey('home_global_search_button')));
+        await tester.tap(find.byIcon(Icons.search).first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('search_scope_global')));
         await tester.pumpAndSettle();
 
-        // Explorer opens in Global Search mode with scope toggle and filter chips
-        expect(find.byType(FileExplorerScreen), findsOneWidget);
-        expect(find.byType(RefreshIndicator), findsNothing);
-        expect(find.byKey(const ValueKey('search_scope_current_folder')), findsOneWidget);
-        expect(find.byKey(const ValueKey('search_scope_global')), findsOneWidget);
-        expect(find.byKey(const ValueKey('global_search_cloud_filter')), findsOneWidget);
-        expect(find.byKey(const ValueKey('global_search_type_filter')), findsOneWidget);
-        expect(find.byKey(const ValueKey('global_search_size_filter')), findsOneWidget);
-        expect(find.byKey(const ValueKey('global_search_depth_filter')), findsOneWidget);
+        final l10n =
+            AppLocalizations.of(tester.element(find.byType(FileExplorerScreen)))!;
 
-        // Enter query and submit search
-        await tester.enterText(
-          find.byKey(const ValueKey('explorer_search_field')),
-          'Q4_Report',
+        Future<void> tapFilterChip(Key key) async {
+          final chip = find.descendant(
+            of: find.byKey(key),
+            matching: find.byType(Chip),
+          );
+          await tester.ensureVisible(chip);
+          await tester.pumpAndSettle();
+          await tester.tap(chip);
+          await tester.pumpAndSettle();
+        }
+
+        // Select cloud scope -> size -> depth -> custom extensions dialog
+        await tapFilterChip(const ValueKey('global_search_cloud_filter'));
+        await tester.tap(find.text('GoogleDrive').last);
+        await tester.pumpAndSettle();
+
+        await tapFilterChip(const ValueKey('global_search_size_filter'));
+        await tester.tap(find.text(l10n.size1To100Mb).last);
+        await tester.pumpAndSettle();
+
+        await tapFilterChip(const ValueKey('global_search_depth_filter'));
+        await tester.tap(find.text(l10n.depthLevel(2)).last);
+        await tester.pumpAndSettle();
+
+        await tapFilterChip(const ValueKey('global_search_type_filter'));
+        await tester.tap(find.text(l10n.fileTypeCustom).last);
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField).last, 'rs, .TOML; go');
+        await tester.tap(find.widgetWithText(FilledButton, l10n.confirm));
+        await tester.pumpAndSettle();
+
+        expect(
+          fakeService.startedRequests.last.extensions,
+          ['.rs', '.toml', '.go'],
         );
+        expect(fakeService.startedRequests.last.remotes, ['GoogleDrive']);
+        expect(fakeService.startedRequests.last.maxDepth, 2);
+
+        // Truncated banner & expandable warnings tile
+        expect(find.byType(MaterialBanner), findsOneWidget);
+        expect(find.byType(ExpansionTile), findsOneWidget);
+        await tester.tap(find.byType(ExpansionTile));
+        await tester.pumpAndSettle();
+        expect(find.text('Rate limit on OneDrive'), findsOneWidget);
+
+        // Toggle includeDirs chip triggers search
+        final includeDirsChip = find.byKey(
+          const ValueKey('global_search_include_dirs_chip'),
+        );
+        await tester.ensureVisible(includeDirsChip);
+        await tester.pumpAndSettle();
+        await tester.tap(includeDirsChip);
+        await tester.pumpAndSettle();
+        expect(container.read(searchProvider).includeDirs, isFalse);
+
+        // Search failure shows ExpandableErrorBox + Retry recovers
+        fakeService.throwOnStart = true;
         await tester.tap(find.byKey(const ValueKey('global_search_submit_button')));
         await tester.pumpAndSettle();
+        expect(find.byType(ExpandableErrorBox), findsOneWidget);
 
-        expect(find.text('Q4_Report.pdf'), findsOneWidget);
-        expect(find.text('Finance/2026/Q4_Report.pdf'), findsOneWidget);
-        expect(find.text('GoogleDrive'), findsWidgets);
-
-        // Copy action via result popup menu
-        final resultMenu = find.byTooltip('Options for Q4_Report.pdf');
-        await tester.tap(resultMenu);
+        fakeService.throwOnStart = false;
+        await tester.tap(find.text('Retry'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Copy'));
+        expect(find.text('Design'), findsOneWidget);
+
+        // Tapping a directory result navigates explorer into Projects/Design and closes search
+        await tester.tap(find.text('Design'));
         await tester.pumpAndSettle();
-
-        final clipboard = container.read(clipboardProvider);
-        expect(clipboard.hasItem, isTrue);
-        expect(clipboard.sourceRemote, equals('GoogleDrive'));
-        expect(clipboard.item!.path, equals('Finance/2026/Q4_Report.pdf'));
-
-        // Open containing folder navigates fileExplorerProvider to GoogleDrive:Finance/2026
-        await tester.tap(find.byTooltip('Open folder in Explorer'));
-        await tester.pumpAndSettle();
-
-        final explorerState = container.read(fileExplorerProvider);
-        expect(explorerState.currentRemote, equals('GoogleDrive'));
-        expect(explorerState.currentPath, equals('Finance/2026'));
-        expect(explorerState.isSearching, isFalse);
+        expect(container.read(fileExplorerProvider).currentPath, 'Projects/Design');
+        expect(container.read(fileExplorerProvider).isSearching, isFalse);
       },
     );
 
     testWidgets(
-      'Global search shows live progress bar with Stop button and Delete removes result',
+      'Popup actions cover Copy, Cut, Open containing folder, Open, and Delete with confirmation dialog',
       (tester) async {
-        await tester.binding.setSurfaceSize(const Size(800, 700));
+        await tester.binding.setSurfaceSize(const Size(900, 750));
         addTearDown(() => tester.binding.setSurfaceSize(null));
 
-        final fakeService = _FakeSearchRcloneService()
-          ..stayRunningUntilCancelled = true;
+        final openCompleter = Completer<void>()..complete();
+        final fakeService = _FakeSearchRcloneService();
+        final fakeOpener = _SlowFakeFileOpenerService(
+          rcloneService: fakeService,
+          completer: openCompleter,
+        );
 
+        late ProviderContainer container;
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
               rcloneServiceProvider.overrideWithValue(fakeService),
+              fileOpenerServiceProvider.overrideWithValue(fakeOpener),
               cloudAccountsProvider.overrideWith(
                 () => _FakeCloudAccountsNotifier(
                   const CloudAccountsState(
                     remotes: [
-                      CloudRemote(
-                        name: 'GoogleDrive',
-                        type: 'drive',
-                        quota: StorageQuota(total: 1000, used: 200, free: 800),
-                      ),
+                      CloudRemote(name: 'GoogleDrive', type: 'drive'),
+                      CloudRemote(name: 'WorkDropbox', type: 'dropbox'),
                     ],
                   ),
                 ),
@@ -591,83 +802,88 @@ void main() {
               ),
               settingsProvider.overrideWith(
                 () => _FakeSettingsNotifier(
-                  const AppSettings(confirmDelete: false),
+                  const AppSettings(dualPaneEnabled: false),
                 ),
               ),
             ],
-            child: const MaterialApp(
-              supportedLocales: AppLocalizations.supportedLocales,
-              localizationsDelegates: appLocalizationsDelegates,
-              home: FileExplorerScreen(),
+            child: Consumer(
+              builder: (context, ref, _) {
+                container = ProviderScope.containerOf(context);
+                return const MaterialApp(
+                  supportedLocales: AppLocalizations.supportedLocales,
+                  localizationsDelegates: appLocalizationsDelegates,
+                  home: FileExplorerScreen(),
+                );
+              },
             ),
           ),
         );
         await tester.pumpAndSettle();
 
-        // Open search bar and toggle to Global search
-        await tester.tap(find.byIcon(Icons.search));
+        await tester.tap(find.byIcon(Icons.search).first);
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('search_scope_global')));
         await tester.pumpAndSettle();
 
         await tester.enterText(
           find.byKey(const ValueKey('explorer_search_field')),
-          'alpha',
+          'Q4_Report',
         );
         await tester.tap(find.byKey(const ValueKey('global_search_submit_button')));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 50));
-
-        // Live scanning progress bar & Stop button visible
-        expect(find.byType(LinearProgressIndicator), findsOneWidget);
-        expect(find.byKey(const ValueKey('global_search_stop_button')), findsOneWidget);
-
-        // Tap Stop
-        await tester.tap(find.byKey(const ValueKey('global_search_stop_button')));
         await tester.pumpAndSettle();
 
-        expect(fakeService.cancelledJobIds, isNotEmpty);
-        expect(find.text('Search stopped'), findsOneWidget);
+        final l10n =
+            AppLocalizations.of(tester.element(find.byType(FileExplorerScreen)))!;
 
-        // Now test Delete action on a completed search result
-        fakeService.stayRunningUntilCancelled = false;
-        fakeService.scriptedPolls = [
-          const SearchJobSnapshot(
-            jobId: '',
-            status: SearchStatus.completed,
-            scannedFiles: 5,
-            scannedDirs: 1,
-            results: [
-              CloudItem(
-                name: 'obsolete.txt',
-                path: 'Temp/obsolete.txt',
-                isDir: false,
-                size: 512,
-                remote: 'GoogleDrive',
-              ),
-            ],
-          ),
-        ];
-
-        await tester.tap(find.byKey(const ValueKey('global_search_submit_button')));
+        // Cut sets clipboard with isCut = true
+        await tester.tap(find.byTooltip('Options for Q4_Report.pdf'));
         await tester.pumpAndSettle();
-        expect(find.text('obsolete.txt'), findsOneWidget);
+        await tester.tap(find.text(l10n.cut));
+        await tester.pumpAndSettle();
+        expect(container.read(clipboardProvider).hasItem, isTrue);
+        expect(container.read(clipboardProvider).isCut, isTrue);
+        expect(container.read(clipboardProvider).sourceRemote, 'GoogleDrive');
 
-        await tester.tap(find.byTooltip('Options for obsolete.txt'));
+        // Popup 'Open' delegates to FileOpenerService
+        await tester.tap(find.byTooltip('Options for Q4_Report.pdf'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+        expect(fakeOpener.openedItems.map((e) => e.name), ['Q4_Report.pdf']);
+
+        // Confirm delete dialog: Cancel keeps item, Delete removes it
+        await tester.tap(find.byTooltip('Options for Q4_Report.pdf'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Delete'));
         await tester.pumpAndSettle();
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(fakeService.deletedFiles, isEmpty);
+        expect(find.text('Q4_Report.pdf'), findsOneWidget);
 
+        await tester.tap(find.byTooltip('Options for Q4_Report.pdf'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Delete'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+        await tester.pumpAndSettle();
         expect(
           fakeService.deletedFiles,
-          contains((remote: 'GoogleDrive', path: 'Temp/obsolete.txt')),
+          contains((remote: 'GoogleDrive', path: 'Finance/2026/Q4_Report.pdf')),
         );
-        expect(find.text('obsolete.txt'), findsNothing);
+        expect(find.text('Q4_Report.pdf'), findsNothing);
+
+        // Open containing folder icon navigates & clears search mode
+        await tester.tap(find.byTooltip('Open folder in Explorer'));
+        await tester.pumpAndSettle();
+        expect(container.read(fileExplorerProvider).currentRemote, 'WorkDropbox');
+        expect(container.read(fileExplorerProvider).currentPath, 'Projects');
+        expect(container.read(fileExplorerProvider).isSearching, isFalse);
       },
     );
 
     testWidgets(
-      'Tapping a remote file in Global Search shows a CircularProgressIndicator while opening and dismisses when done',
+      'Tapping a remote file in Global Search shows AlertDialog CircularProgressIndicator while opening and dismisses on completion',
       (tester) async {
         await tester.binding.setSurfaceSize(const Size(800, 700));
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -714,7 +930,9 @@ void main() {
                 ),
               ),
               settingsProvider.overrideWith(
-                () => _FakeSettingsNotifier(const AppSettings()),
+                () => _FakeSettingsNotifier(
+                  const AppSettings(dualPaneEnabled: false),
+                ),
               ),
             ],
             child: const MaterialApp(
@@ -726,7 +944,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byIcon(Icons.search));
+        await tester.tap(find.byIcon(Icons.search).first);
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('search_scope_global')));
         await tester.pumpAndSettle();
@@ -737,71 +955,20 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('global_search_submit_button')));
         await tester.pumpAndSettle();
 
-        expect(find.text('manual.pdf'), findsOneWidget);
-
-        // Tap the file to open
         await tester.tap(find.text('manual.pdf'));
         await tester.pump();
-        // Advance past 150ms delay to trigger the CircularProgressIndicator dialog
         await tester.pump(const Duration(milliseconds: 200));
 
-        expect(find.byType(CircularProgressIndicator), findsWidgets);
+        final dialogSpinner = find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(CircularProgressIndicator),
+        );
+        expect(dialogSpinner, findsOneWidget);
 
         openCompleter.complete();
         await tester.pumpAndSettle();
-
-        expect(find.byType(CircularProgressIndicator), findsNothing);
+        expect(dialogSpinner, findsNothing);
       },
     );
   });
-}
-
-class _SlowFakeFileOpenerService extends FileOpenerService {
-  _SlowFakeFileOpenerService({
-    required super.rcloneService,
-    required this.completer,
-  });
-
-  final Completer<void> completer;
-
-  @override
-  Future<void> openCloudItem({
-    BuildContext? context,
-    required CloudItem item,
-    String? remote,
-    String? currentPath,
-    bool isQuickPeek = false,
-  }) {
-    return completer.future;
-  }
-}
-
-class _FakeExplorerNotifier extends Notifier<FileExplorerState>
-    implements FileExplorerNotifier {
-  _FakeExplorerNotifier(this._initial);
-  final FileExplorerState _initial;
-
-  @override
-  FileExplorerState build() => _initial;
-
-  @override
-  void setSearching(bool isSearching) {
-    state = state.copyWith(
-      isSearching: isSearching,
-      searchQuery: isSearching ? state.searchQuery : '',
-    );
-  }
-
-  @override
-  void setSearchQuery(String query) {
-    state = state.copyWith(searchQuery: query);
-  }
-
-  @override
-  Future<void> openRemote(String remote, {String path = ''}) async {
-    state = state.copyWith(currentRemote: remote, currentPath: path);
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

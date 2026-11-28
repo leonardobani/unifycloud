@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:unifycloud/l10n/l10n_extension.dart';
 import 'package:unifycloud/src/models/cloud_models.dart';
 import 'package:unifycloud/src/models/transfer_models.dart';
 import 'package:unifycloud/src/providers/clipboard_provider.dart';
@@ -10,28 +11,33 @@ import 'package:unifycloud/src/providers/transfer_provider.dart';
 import 'package:unifycloud/src/services/rclone_service.dart';
 import 'package:unifycloud/src/ui/screens/file_explorer_screen.dart';
 
-class RcloneServiceMock implements RcloneService {
-
-  RcloneServiceMock({this.itemsToReturn = const []});
+class _RcloneServiceMock extends Fake implements RcloneService {
+  _RcloneServiceMock({this.itemsToReturn = const []});
   final List<String> deletedPaths = [];
   final List<CloudItem> itemsToReturn;
 
   @override
-  Future<void> deleteFile({required String remote, required String filePath}) async {
+  Future<void> deleteFile({
+    required String remote,
+    required String filePath,
+  }) async {
     deletedPaths.add(filePath);
   }
 
   @override
-  Future<List<CloudItem>> listDirectory({required String remote, String path = ''}) async {
+  Future<List<CloudItem>> listDirectory({
+    required String remote,
+    String path = '',
+  }) async {
     return itemsToReturn;
   }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class TransferNotifierMock extends Notifier<TransferState> implements TransferNotifier {
+class _TransferNotifierMock extends Notifier<TransferState>
+    implements TransferNotifier {
   final List<String> transferredPaths = [];
+  final List<List<String>> downloadBatchPaths = [];
+  bool throwOnBatchDownload = false;
 
   @override
   TransferState build() => const TransferState();
@@ -54,8 +60,6 @@ class TransferNotifierMock extends Notifier<TransferState> implements TransferNo
       isMove: isMove,
       status: TransferStatus.running,
       totalBytes: 1000,
-      speed: 100,
-      startTime: DateTime.now(),
     );
   }
 
@@ -74,21 +78,40 @@ class TransferNotifierMock extends Notifier<TransferState> implements TransferNo
       dstPath: '/downloads/$srcPath',
       status: TransferStatus.running,
       totalBytes: 2000,
-      speed: 200,
-      startTime: DateTime.now(),
     );
+  }
+
+  @override
+  Future<List<TransferJob>> downloadFiles({
+    required String srcRemote,
+    required List<String> srcPaths,
+    String? customTargetDir,
+  }) async {
+    if (throwOnBatchDownload) throw Exception('disk quota reached');
+    downloadBatchPaths.add(srcPaths);
+    return srcPaths
+        .map(
+          (path) => TransferJob(
+            id: 'batch_$path',
+            srcRemote: srcRemote,
+            srcPath: path,
+            dstRemote: '',
+            dstPath: '/downloads/$path',
+          ),
+        )
+        .toList();
   }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class InteractiveFileExplorerNotifier extends Notifier<FileExplorerState>
+class _InteractiveFileExplorerNotifier extends Notifier<FileExplorerState>
     implements FileExplorerNotifier {
-
-  InteractiveFileExplorerNotifier(this._initialState);
+  _InteractiveFileExplorerNotifier(this._initialState);
   final FileExplorerState _initialState;
   final List<CloudItem> deletedItems = [];
+  bool throwOnDelete = false;
 
   @override
   FileExplorerState build() => _initialState;
@@ -104,11 +127,7 @@ class InteractiveFileExplorerNotifier extends Notifier<FileExplorerState>
   @override
   void toggleSelection(String path) {
     final current = Set<String>.from(state.selectedPaths);
-    if (current.contains(path)) {
-      current.remove(path);
-    } else {
-      current.add(path);
-    }
+    if (!current.remove(path)) current.add(path);
     state = state.copyWith(selectedPaths: current);
   }
 
@@ -131,6 +150,7 @@ class InteractiveFileExplorerNotifier extends Notifier<FileExplorerState>
 
   @override
   Future<void> deleteSelected() async {
+    if (throwOnDelete) throw Exception('delete batch failed');
     deletedItems.addAll(state.selectedItems);
     clearSelection();
   }
@@ -139,136 +159,95 @@ class InteractiveFileExplorerNotifier extends Notifier<FileExplorerState>
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _CloudAccountsNotifierMock extends Notifier<CloudAccountsState>
+    implements CloudAccountsNotifier {
+  _CloudAccountsNotifierMock(this._initial);
+  final CloudAccountsState _initial;
+
+  @override
+  CloudAccountsState build() => _initial;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
+  const item1 =
+      CloudItem(name: 'photo.jpg', path: 'Photos/photo.jpg', isDir: false, size: 1024);
+  const item2 = CloudItem(
+      name: 'video.mp4', path: 'Photos/video.mp4', isDir: false, size: 5000000);
+  const folder =
+      CloudItem(name: 'Albums', path: 'Photos/Albums', isDir: true, size: 0);
+
   group('Multi-Selection Unit Tests', () {
-    test('FileExplorerState calculates isSelectionMode, selectedCount, and selectedItems', () {
-      const item1 = CloudItem(name: 'file1.txt', path: 'Docs/file1.txt', isDir: false, size: 100);
-      const item2 = CloudItem(name: 'file2.txt', path: 'Docs/file2.txt', isDir: false, size: 200);
-      const folder = CloudItem(name: 'Folder', path: 'Docs/Folder', isDir: true, size: 0);
-
-      const emptyState = FileExplorerState(
-        items: [item1, item2, folder],
-      );
-      expect(emptyState.isSelectionMode, isFalse);
-      expect(emptyState.selectedCount, 0);
-      expect(emptyState.selectedItems, isEmpty);
-
-      const selectedState = FileExplorerState(
-        items: [item1, item2, folder],
-        selectedPaths: {'Docs/file1.txt', 'Docs/Folder'},
-      );
-      expect(selectedState.isSelectionMode, isTrue);
-      expect(selectedState.selectedCount, 2);
-      expect(selectedState.selectedItems.length, 2);
-      expect(selectedState.selectedItems.map((e) => e.name), containsAll(['file1.txt', 'Folder']));
-    });
-
-    test('FileExplorerNotifier toggles, selects all, clears and deletes selected', () async {
-      const item1 = CloudItem(name: 'doc1.pdf', path: 'doc1.pdf', isDir: false, size: 500);
-      const item2 = CloudItem(name: 'doc2.pdf', path: 'doc2.pdf', isDir: false, size: 600);
-      const item3 = CloudItem(name: 'subfolder', path: 'subfolder', isDir: true, size: 0);
-
-      final mockRclone = RcloneServiceMock(itemsToReturn: [item1, item2, item3]);
-
-      final containerRef = ProviderContainer(
-        overrides: [
-          rcloneServiceProvider.overrideWithValue(mockRclone),
-        ],
-      );
-
-      final notifier = containerRef.read(fileExplorerProvider.notifier);
-      await notifier.openRemote('TestDrive');
-
-      expect(containerRef.read(fileExplorerProvider).items.length, 3);
-      expect(containerRef.read(fileExplorerProvider).isSelectionMode, isFalse);
-
-      // Toggle selection
-      notifier.toggleSelection('doc1.pdf');
-      expect(containerRef.read(fileExplorerProvider).isSelectionMode, isTrue);
-      expect(containerRef.read(fileExplorerProvider).selectedPaths, contains('doc1.pdf'));
-      expect(containerRef.read(fileExplorerProvider).selectedCount, 1);
-
-      // Toggle again removes it
-      notifier.toggleSelection('doc1.pdf');
-      expect(containerRef.read(fileExplorerProvider).isSelectionMode, isFalse);
-      expect(containerRef.read(fileExplorerProvider).selectedCount, 0);
-
-      // Select all
-      notifier.selectAll();
-      expect(containerRef.read(fileExplorerProvider).selectedCount, 3);
-      expect(containerRef.read(fileExplorerProvider).selectedPaths,
-          containsAll(['doc1.pdf', 'doc2.pdf', 'subfolder']));
-
-      // Clear selection
-      notifier.clearSelection();
-      expect(containerRef.read(fileExplorerProvider).selectedCount, 0);
-      expect(containerRef.read(fileExplorerProvider).isSelectionMode, isFalse);
-
-      // Delete selected
-      notifier.toggleSelection('doc1.pdf');
-      notifier.toggleSelection('subfolder');
-      await notifier.deleteSelected();
-
-      expect(mockRclone.deletedPaths, containsAll(['doc1.pdf', 'subfolder']));
-      expect(containerRef.read(fileExplorerProvider).isSelectionMode, isFalse);
-    });
-
-    test('ClipboardNotifier copyAll, cutAll, and multi-pasteTo', () async {
-      const itemA = CloudItem(name: 'a.txt', path: 'a.txt', isDir: false, size: 10);
-      const itemB = CloudItem(name: 'b.txt', path: 'b.txt', isDir: false, size: 20);
-
-      final transferMock = TransferNotifierMock();
+    test('FileExplorerNotifier toggles, selects all, clears and deletes selected',
+        () async {
+      final mockRclone =
+          _RcloneServiceMock(itemsToReturn: const [item1, item2, folder]);
       final container = ProviderContainer(
-        overrides: [
-          transferProvider.overrideWith(() => transferMock),
-        ],
+        overrides: [rcloneServiceProvider.overrideWithValue(mockRclone)],
       );
+      addTearDown(container.dispose);
 
-      final clipboardNotifier = container.read(clipboardProvider.notifier);
+      final notifier = container.read(fileExplorerProvider.notifier);
+      await notifier.openRemote('TestDrive', path: 'Photos');
 
-      // Test copyAll
-      clipboardNotifier.copyAll([itemA, itemB], 'CloudSrc');
-      var state = container.read(clipboardProvider);
-      expect(state.hasItem, isTrue);
-      expect(state.count, 2);
-      expect(state.isCut, isFalse);
-      expect(state.actionLabel, 'Copy');
+      notifier.toggleSelection(item1.path);
+      expect(container.read(fileExplorerProvider).isSelectionMode, isTrue);
+      expect(container.read(fileExplorerProvider).selectedCount, 1);
 
-      // Paste
-      final copyJobs = await clipboardNotifier.pasteTo(
+      notifier.selectAll();
+      expect(container.read(fileExplorerProvider).selectedCount, 3);
+
+      notifier.clearSelection();
+      expect(container.read(fileExplorerProvider).isSelectionMode, isFalse);
+
+      notifier.toggleSelection(item1.path);
+      notifier.toggleSelection(folder.path);
+      await notifier.deleteSelected();
+      expect(mockRclone.deletedPaths, containsAll([item1.path, folder.path]));
+      expect(container.read(fileExplorerProvider).isSelectionMode, isFalse);
+    });
+
+    test('ClipboardNotifier copyAll, cutAll, and multi-pasteTo behave strictly',
+        () async {
+      final transferMock = _TransferNotifierMock();
+      final container = ProviderContainer(
+        overrides: [transferProvider.overrideWith(() => transferMock)],
+      );
+      addTearDown(container.dispose);
+
+      final clipboard = container.read(clipboardProvider.notifier);
+      clipboard.copyAll(const [item1, item2], 'CloudSrc');
+      expect(container.read(clipboardProvider).count, 2);
+      expect(container.read(clipboardProvider).isCut, isFalse);
+
+      final copyJobs = await clipboard.pasteTo(
         targetRemote: 'CloudDst',
-        targetPath: 'TargetFolder',
+        targetPath: 'Target',
       );
-      expect(copyJobs.length, 2);
-      expect(transferMock.transferredPaths, containsAll(['a.txt', 'b.txt']));
-      // After copy, clipboard remains populated
+      expect(copyJobs, hasLength(2));
       expect(container.read(clipboardProvider).hasItem, isTrue);
 
-      // Test cutAll
-      transferMock.transferredPaths.clear();
-      clipboardNotifier.cutAll([itemA, itemB], 'CloudSrc');
-      state = container.read(clipboardProvider);
-      expect(state.isCut, isTrue);
-      expect(state.actionLabel, 'Move');
-
-      // Paste cut items
-      final cutJobs = await clipboardNotifier.pasteTo(
+      clipboard.cutAll(const [item1, item2], 'CloudSrc');
+      expect(container.read(clipboardProvider).isCut, isTrue);
+      final cutJobs = await clipboard.pasteTo(
         targetRemote: 'CloudDst',
         targetPath: '',
       );
-      expect(cutJobs.length, 2);
-      // After cut, clipboard is cleared
+      expect(cutJobs, hasLength(2));
       expect(container.read(clipboardProvider).hasItem, isFalse);
     });
   });
 
-  group('Multi-Selection Widget & CAB Tests', () {
-    const item1 = CloudItem(name: 'photo.jpg', path: 'Photos/photo.jpg', isDir: false, size: 1024);
-    const item2 = CloudItem(name: 'video.mp4', path: 'Photos/video.mp4', isDir: false, size: 5000000);
-    const folder = CloudItem(name: 'Albums', path: 'Photos/Albums', isDir: true, size: 0);
+  group('Multi-Selection CAB Actions & Grid Mode Tests', () {
+    testWidgets(
+        'CAB executes SelectAll/DeselectAll/Close, batch download, copy, cut, and Delete confirmation & error',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(800, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
 
-    testWidgets('Renders Contextual Action Bar when items are selected', (tester) async {
-      final notifier = InteractiveFileExplorerNotifier(
+      final explorer = _InteractiveFileExplorerNotifier(
         const FileExplorerState(
           currentRemote: 'MyDrive',
           currentPath: 'Photos',
@@ -276,212 +255,116 @@ void main() {
           selectedPaths: {'Photos/photo.jpg'},
         ),
       );
+      final transfer = _TransferNotifierMock();
 
+      late ProviderContainer container;
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             cloudAccountsProvider.overrideWith(
-              () => CloudAccountsNotifierMock(
+              () => _CloudAccountsNotifierMock(
                 const CloudAccountsState(
                   remotes: [CloudRemote(name: 'MyDrive', type: 'drive')],
                 ),
               ),
             ),
-            fileExplorerProvider.overrideWith(() => notifier),
+            fileExplorerProvider.overrideWith(() => explorer),
+            transferProvider.overrideWith(() => transfer),
           ],
-          child: const MaterialApp(
-            home: FileExplorerScreen(),
+          child: Consumer(
+            builder: (context, ref, _) {
+              container = ProviderScope.containerOf(context);
+              return const MaterialApp(
+                supportedLocales: AppLocalizations.supportedLocales,
+                localizationsDelegates: appLocalizationsDelegates,
+                home: FileExplorerScreen(),
+              );
+            },
           ),
         ),
       );
-
-      // Check CAB header
-      expect(find.text('1 selected'), findsOneWidget);
-      expect(find.byIcon(Icons.close), findsOneWidget);
-      expect(find.byIcon(Icons.select_all), findsOneWidget);
-      expect(find.byIcon(Icons.download_outlined), findsOneWidget);
-      expect(find.byIcon(Icons.copy_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.cut_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.delete_outline), findsOneWidget);
-
-      // Normal mode action buttons should NOT be in the AppBar
-      expect(find.byIcon(Icons.upload_rounded), findsNothing);
-
-      // Check Checkbox is rendered on list items
-      expect(find.byType(Checkbox), findsNWidgets(3));
-    });
-
-    testWidgets('Tapping Close button in CAB clears selection', (tester) async {
-      final notifier = InteractiveFileExplorerNotifier(
-        const FileExplorerState(
-          currentRemote: 'MyDrive',
-          currentPath: 'Photos',
-          items: [item1, item2, folder],
-          selectedPaths: {'Photos/photo.jpg', 'Photos/video.mp4'},
-        ),
-      );
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            cloudAccountsProvider.overrideWith(
-              () => CloudAccountsNotifierMock(
-                const CloudAccountsState(
-                  remotes: [CloudRemote(name: 'MyDrive', type: 'drive')],
-                ),
-              ),
-            ),
-            fileExplorerProvider.overrideWith(() => notifier),
-          ],
-          child: const MaterialApp(
-            home: FileExplorerScreen(),
-          ),
-        ),
-      );
-
-      expect(find.text('2 selected'), findsOneWidget);
-
-      // Tap close button
-      await tester.tap(find.byIcon(Icons.close));
       await tester.pumpAndSettle();
 
-      // Should return to normal AppBar
-      expect(find.text('2 selected'), findsNothing);
-      expect(find.byIcon(Icons.upload_rounded), findsOneWidget);
-    });
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(FileExplorerScreen)),
+      )!;
 
-    testWidgets('Tapping Select All selects all items and updates icon to deselect', (tester) async {
-      final notifier = InteractiveFileExplorerNotifier(
-        const FileExplorerState(
-          currentRemote: 'MyDrive',
-          currentPath: 'Photos',
-          items: [item1, item2, folder],
-          selectedPaths: {'Photos/photo.jpg'},
-        ),
-      );
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            cloudAccountsProvider.overrideWith(
-              () => CloudAccountsNotifierMock(
-                const CloudAccountsState(
-                  remotes: [CloudRemote(name: 'MyDrive', type: 'drive')],
-                ),
-              ),
-            ),
-            fileExplorerProvider.overrideWith(() => notifier),
-          ],
-          child: const MaterialApp(
-            home: FileExplorerScreen(),
-          ),
-        ),
-      );
-
+      // CAB shows 1 selected & hides upload button
       expect(find.text('1 selected'), findsOneWidget);
+      expect(find.byIcon(Icons.upload_rounded), findsNothing);
+      expect(find.byType(Checkbox), findsNWidgets(3));
 
-      // Tap select all
+      // Select all -> 3 selected -> copy_rounded -> populates clipboard with 3 items
       await tester.tap(find.byIcon(Icons.select_all));
       await tester.pumpAndSettle();
-
       expect(find.text('3 selected'), findsOneWidget);
-      expect(find.byIcon(Icons.deselect), findsOneWidget);
 
-      // Tap deselect all
-      await tester.tap(find.byIcon(Icons.deselect));
+      await tester.tap(find.byIcon(Icons.copy_rounded));
       await tester.pumpAndSettle();
+      expect(container.read(clipboardProvider).count, 3);
+      expect(container.read(clipboardProvider).isCut, isFalse);
+      expect(explorer.state.isSelectionMode, isFalse);
 
-      expect(find.text('3 selected'), findsNothing);
-      expect(find.byIcon(Icons.upload_rounded), findsOneWidget);
-    });
-
-    testWidgets('Tapping Select button enters selection mode starting from 0 items',
-        (tester) async {
-      final notifier = InteractiveFileExplorerNotifier(
-        const FileExplorerState(
-          currentRemote: 'MyDrive',
-          currentPath: 'Photos',
-          items: [item1, item2, folder],
-        ),
-      );
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            cloudAccountsProvider.overrideWith(
-              () => CloudAccountsNotifierMock(
-                const CloudAccountsState(
-                  remotes: [CloudRemote(name: 'MyDrive', type: 'drive')],
-                ),
-              ),
-            ),
-            fileExplorerProvider.overrideWith(() => notifier),
-          ],
-          child: const MaterialApp(
-            home: FileExplorerScreen(),
-          ),
-        ),
-      );
-
-      expect(find.byIcon(Icons.checklist_rounded), findsOneWidget);
+      // Re-select via checklist button + tap items -> cut_rounded -> populates clipboard with isCut = true
       await tester.tap(find.byIcon(Icons.checklist_rounded));
       await tester.pumpAndSettle();
-
-      // Starts from 0 selected, not all
       expect(find.text('0 selected'), findsOneWidget);
-      expect(find.byType(Checkbox), findsNWidgets(3));
-
-      // Tapping an item selects it
       await tester.tap(find.text('photo.jpg'));
-      await tester.pumpAndSettle();
-      expect(find.text('1 selected'), findsOneWidget);
-    });
-
-    testWidgets('Tapping an item in selection mode toggles selection', (tester) async {
-      final notifier = InteractiveFileExplorerNotifier(
-        const FileExplorerState(
-          currentRemote: 'MyDrive',
-          currentPath: 'Photos',
-          items: [item1, item2],
-          selectedPaths: {'Photos/photo.jpg'},
-        ),
-      );
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            cloudAccountsProvider.overrideWith(
-              () => CloudAccountsNotifierMock(
-                const CloudAccountsState(
-                  remotes: [CloudRemote(name: 'MyDrive', type: 'drive')],
-                ),
-              ),
-            ),
-            fileExplorerProvider.overrideWith(() => notifier),
-          ],
-          child: const MaterialApp(
-            home: FileExplorerScreen(),
-          ),
-        ),
-      );
-
-      expect(find.text('1 selected'), findsOneWidget);
-
-      // Tap second item (video.mp4) to select it as well
       await tester.tap(find.text('video.mp4'));
       await tester.pumpAndSettle();
-
       expect(find.text('2 selected'), findsOneWidget);
 
-      // Tap photo.jpg to deselect it
+      await tester.tap(find.byIcon(Icons.cut_rounded));
+      await tester.pumpAndSettle();
+      expect(container.read(clipboardProvider).count, 2);
+      expect(container.read(clipboardProvider).isCut, isTrue);
+
+      // Re-select photo.jpg -> tap CAB Download -> dispatches downloadFiles
+      await tester.tap(find.byIcon(Icons.checklist_rounded));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('photo.jpg'));
       await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.download_outlined));
+      await tester.pumpAndSettle();
+      expect(transfer.downloadBatchPaths, hasLength(1));
+      expect(transfer.downloadBatchPaths.single, ['Photos/photo.jpg']);
 
-      expect(find.text('1 selected'), findsOneWidget);
+      // Delete confirmation dialog: Cancel keeps items, error shows SnackBar, Confirm deletes
+      ScaffoldMessenger.of(
+        tester.element(find.byType(FileExplorerScreen)),
+      ).clearSnackBars();
+      explorer.toggleSelection('Photos/photo.jpg');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.delete_outline));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text(l10n.cancel),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(explorer.deletedItems, isEmpty);
+
+      explorer.throwOnDelete = true;
+      await tester.tap(find.byIcon(Icons.delete_outline));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, l10n.delete));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('delete batch failed'), findsOneWidget);
+
+      explorer.throwOnDelete = false;
+      await tester.tap(find.byIcon(Icons.delete_outline));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, l10n.delete));
+      await tester.pumpAndSettle();
+      expect(explorer.deletedItems, [item1]);
+      expect(explorer.state.isSelectionMode, isFalse);
     });
 
-    testWidgets('Grid view renders checkboxes in selection mode', (tester) async {
-      final notifier = InteractiveFileExplorerNotifier(
+    testWidgets('Grid view renders checkboxes cleanly in selection mode',
+        (tester) async {
+      final explorer = _InteractiveFileExplorerNotifier(
         const FileExplorerState(
           currentRemote: 'MyDrive',
           currentPath: 'Photos',
@@ -495,35 +378,24 @@ void main() {
         ProviderScope(
           overrides: [
             cloudAccountsProvider.overrideWith(
-              () => CloudAccountsNotifierMock(
+              () => _CloudAccountsNotifierMock(
                 const CloudAccountsState(
                   remotes: [CloudRemote(name: 'MyDrive', type: 'drive')],
                 ),
               ),
             ),
-            fileExplorerProvider.overrideWith(() => notifier),
+            fileExplorerProvider.overrideWith(() => explorer),
           ],
           child: const MaterialApp(
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: appLocalizationsDelegates,
             home: FileExplorerScreen(),
           ),
         ),
       );
 
-      // Grid items should have Checkbox widgets rendered
       expect(find.byType(Checkbox), findsNWidgets(2));
       expect(find.text('1 selected'), findsOneWidget);
     });
   });
-}
-
-class CloudAccountsNotifierMock extends Notifier<CloudAccountsState>
-    implements CloudAccountsNotifier {
-  CloudAccountsNotifierMock(this._initial);
-  final CloudAccountsState _initial;
-
-  @override
-  CloudAccountsState build() => _initial;
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

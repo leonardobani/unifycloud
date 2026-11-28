@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,8 +8,11 @@ import 'package:unifycloud/src/models/favorite_item.dart';
 import 'package:unifycloud/src/providers/favorites_provider.dart';
 import 'package:unifycloud/src/providers/settings_provider.dart';
 
-class _InMemorySecureStorage extends FlutterSecureStorage {
-  final Map<String, String> _store = {};
+class _InMemorySecureStorage extends Fake implements FlutterSecureStorage {
+  final Map<String, String> store = {};
+  int writeCalls = 0;
+  bool throwOnRead = false;
+  bool throwOnWrite = false;
 
   @override
   Future<String?> read({
@@ -19,7 +24,8 @@ class _InMemorySecureStorage extends FlutterSecureStorage {
     AppleOptions? mOptions,
     WindowsOptions? wOptions,
   }) async {
-    return _store[key];
+    if (throwOnRead) throw Exception('Storage read error');
+    return store[key];
   }
 
   @override
@@ -33,17 +39,19 @@ class _InMemorySecureStorage extends FlutterSecureStorage {
     AppleOptions? mOptions,
     WindowsOptions? wOptions,
   }) async {
+    if (throwOnWrite) throw Exception('Storage write error');
+    writeCalls++;
     if (value == null) {
-      _store.remove(key);
+      store.remove(key);
     } else {
-      _store[key] = value;
+      store[key] = value;
     }
   }
 }
 
 void main() {
-  group('FavoriteItem & FavoritesNotifier Tests', () {
-    test('FavoriteItem serializes and deserializes cleanly', () {
+  group('FavoriteItem Model Tests', () {
+    test('serializes, deserializes, handles missing/malformed JSON, and converts toCloudItem', () {
       final item = FavoriteItem(
         remote: 'MyDrive',
         path: 'Docs/report.pdf',
@@ -54,18 +62,78 @@ void main() {
         pinnedAt: DateTime.utc(2026, 11, 27, 12),
       );
 
-      final decoded = FavoriteItem.fromJson(item.toJson());
+      final json = item.toJson();
+      expect(json['mime_type'], equals('application/pdf'));
+      final decoded = FavoriteItem.fromJson(json);
       expect(decoded, equals(item));
+      expect(decoded.hashCode, equals(item.hashCode));
       expect(decoded.storageId, equals('MyDrive:Docs/report.pdf'));
+
+      // Equality excludes pinnedAt, differs on other fields
+      expect(
+        decoded,
+        equals(
+          FavoriteItem(
+            remote: 'MyDrive',
+            path: 'Docs/report.pdf',
+            name: 'report.pdf',
+            isDir: false,
+            size: 4096,
+            mimeType: 'application/pdf',
+            pinnedAt: DateTime.utc(2030),
+          ),
+        ),
+      );
+      expect(
+        decoded,
+        isNot(
+          equals(
+            FavoriteItem(
+              remote: 'Other',
+              path: 'Docs/report.pdf',
+              name: 'report.pdf',
+              isDir: false,
+              size: 4096,
+              mimeType: 'application/pdf',
+              pinnedAt: DateTime.utc(2026, 11, 27, 12),
+            ),
+          ),
+        ),
+      );
+      expect(
+        decoded,
+        isNot(
+          equals(
+            FavoriteItem(
+              remote: 'MyDrive',
+              path: 'Docs/report.pdf',
+              name: 'report.pdf',
+              isDir: true,
+              size: 4096,
+              mimeType: 'application/pdf',
+              pinnedAt: DateTime.utc(2026, 11, 27, 12),
+            ),
+          ),
+        ),
+      );
 
       final cloudItem = decoded.toCloudItem();
       expect(cloudItem.name, equals('report.pdf'));
       expect(cloudItem.path, equals('Docs/report.pdf'));
       expect(cloudItem.isDir, isFalse);
       expect(cloudItem.size, equals(4096));
-    });
+      expect(cloudItem.mimeType, equals('application/pdf'));
 
-    test('FavoritesNotifier toggles, resolves canonical paths, and persists', () async {
+      // Omitting mimeType and handling malformed pinned_at
+      final minimal = FavoriteItem.fromJson({'pinned_at': 'bad-date'});
+      expect(minimal.remote, equals(''));
+      expect(minimal.pinnedAt, equals(DateTime.fromMillisecondsSinceEpoch(0)));
+      expect(minimal.toJson().containsKey('mime_type'), isFalse);
+    });
+  });
+
+  group('FavoritesNotifier Tests', () {
+    test('toggles, resolves canonicalPath, validates remote, and persists JSON cleanly', () async {
       final storage = _InMemorySecureStorage();
       final container = ProviderContainer(
         overrides: [
@@ -82,13 +150,27 @@ void main() {
         size: 120,
       );
 
+      // Empty/whitespace remote rejected
+      expect(
+        await notifier.toggleFavorite(remote: '   ', item: file),
+        isFalse,
+      );
+      expect(container.read(favoritesProvider), isEmpty);
+      expect(storage.writeCalls, equals(0));
+
+      expect(
+        FavoritesNotifier.canonicalPath('notes.txt', '/Work/2026/'),
+        equals('Work/2026/notes.txt'),
+      );
+
       final pinned = await notifier.toggleFavorite(
-        remote: 'MyDrive',
+        remote: ' MyDrive ',
         item: file,
         currentPath: 'Work/2026',
       );
       expect(pinned, isTrue);
-      expect(container.read(favoritesProvider).length, equals(1));
+      expect(container.read(favoritesProvider), hasLength(1));
+      expect(container.read(favoritesProvider).first.remote, equals('MyDrive'));
       expect(
         container.read(favoritesProvider).first.path,
         equals('Work/2026/notes.txt'),
@@ -102,7 +184,12 @@ void main() {
         isTrue,
       );
 
-      // Re-create container to confirm persistence in storage
+      // Verify serialized JSON in storage
+      final savedList = jsonDecode(storage.store[FavoritesNotifier.favoritesStorageKey]!) as List;
+      expect(savedList, hasLength(1));
+      expect((savedList.first as Map)['remote'], equals('MyDrive'));
+
+      // Re-create container to confirm load from storage
       final container2 = ProviderContainer(
         overrides: [
           settingsStorageProvider.overrideWithValue(storage),
@@ -111,7 +198,7 @@ void main() {
       addTearDown(container2.dispose);
       container2.read(favoritesProvider);
       await Future<void>.delayed(Duration.zero);
-      expect(container2.read(favoritesProvider).length, equals(1));
+      expect(container2.read(favoritesProvider), hasLength(1));
       expect(
         container2.read(favoritesProvider).first.path,
         equals('Work/2026/notes.txt'),
@@ -127,37 +214,80 @@ void main() {
       expect(container.read(favoritesProvider), isEmpty);
     });
 
-    test('removeByRemote removes only items from disconnected remote', () async {
+    test('removeFavorite, removeByRemote, invalid-entry filtering, and error tolerance work properly', () async {
       final storage = _InMemorySecureStorage();
-      final initial = [
-        FavoriteItem(
-          remote: 'DriveA',
-          path: 'a.pdf',
-          name: 'a.pdf',
-          isDir: false,
-          pinnedAt: DateTime.utc(2026, 11, 27),
-        ),
-        FavoriteItem(
-          remote: 'DriveB',
-          path: 'b.pdf',
-          name: 'b.pdf',
-          isDir: false,
-          pinnedAt: DateTime.utc(2026, 11, 27),
-        ),
-      ];
+      // Pre-seed storage including an invalid entry missing remote
+      storage.store[FavoritesNotifier.favoritesStorageKey] = jsonEncode([
+        {
+          'remote': 'DriveA',
+          'path': 'a.pdf',
+          'name': 'a.pdf',
+          'is_dir': false,
+          'pinned_at': DateTime.utc(2026, 11, 27).toIso8601String(),
+        },
+        {
+          'remote': '',
+          'path': 'bad.pdf',
+          'name': 'bad.pdf',
+          'is_dir': false,
+        },
+        {
+          'remote': 'DriveB',
+          'path': 'b.pdf',
+          'name': 'b.pdf',
+          'is_dir': false,
+          'pinned_at': DateTime.utc(2026, 11, 27).toIso8601String(),
+        },
+      ]);
 
       final container = ProviderContainer(
         overrides: [
           settingsStorageProvider.overrideWithValue(storage),
-          favoritesProvider.overrideWith(() => FavoritesNotifier(initial)),
         ],
       );
       addTearDown(container.dispose);
 
-      await container.read(favoritesProvider.notifier).removeByRemote('DriveA');
-      final remaining = container.read(favoritesProvider);
-      expect(remaining.length, equals(1));
-      expect(remaining.first.remote, equals('DriveB'));
+      final notifier = container.read(favoritesProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(favoritesProvider), hasLength(2));
+
+      // removeFavorite non-matching is a no-op (no write)
+      final writesBefore = storage.writeCalls;
+      await notifier.removeFavorite('DriveA', 'missing.pdf');
+      expect(storage.writeCalls, equals(writesBefore));
+
+      // removeFavorite matching removes and persists
+      await notifier.removeFavorite('DriveA', 'a.pdf');
+      expect(container.read(favoritesProvider).map((f) => f.remote), equals(['DriveB']));
+      expect(storage.writeCalls, equals(writesBefore + 1));
+
+      // removeByRemote non-matching is a no-op
+      await notifier.removeByRemote('NonExistent');
+      expect(storage.writeCalls, equals(writesBefore + 1));
+
+      // removeByRemote matching removes and persists
+      await notifier.removeByRemote('DriveB');
+      expect(container.read(favoritesProvider), isEmpty);
+      expect(storage.writeCalls, equals(writesBefore + 2));
+
+      // Storage write/read exceptions do not crash
+      storage.throwOnWrite = true;
+      await expectLater(
+        notifier.toggleFavorite(
+          remote: 'DriveC',
+          item: const CloudItem(name: 'c.txt', path: 'c.txt', isDir: false, size: 1),
+        ),
+        completion(isTrue),
+      );
+
+      storage.throwOnRead = true;
+      final badContainer = ProviderContainer(
+        overrides: [settingsStorageProvider.overrideWithValue(storage)],
+      );
+      addTearDown(badContainer.dispose);
+      badContainer.read(favoritesProvider);
+      await Future<void>.delayed(Duration.zero);
+      expect(badContainer.read(favoritesProvider), isEmpty);
     });
   });
 }

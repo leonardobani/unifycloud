@@ -35,10 +35,27 @@ class TrayService with TrayListener, WindowListener {
     TrayManager? trayManager,
     WindowManager? windowManager,
   ])  : _customTrayManager = trayManager,
+        _customWindowManager = windowManager,
+        isSupportedOverride = null,
+        exitHandler = null;
+
+  @visibleForTesting
+  TrayService.forTesting(
+    this._ref, {
+    TrayManager? trayManager,
+    WindowManager? windowManager,
+    this.isSupportedOverride,
+    this.exitHandler,
+  })  : _customTrayManager = trayManager,
         _customWindowManager = windowManager;
+
   final Ref _ref;
   final TrayManager? _customTrayManager;
   final WindowManager? _customWindowManager;
+  @visibleForTesting
+  final bool Function()? isSupportedOverride;
+  @visibleForTesting
+  final void Function(int code)? exitHandler;
   bool _isInitialized = false;
   int _activeTransfers = 0;
   String _formattedSpeed = '';
@@ -49,6 +66,7 @@ class TrayService with TrayListener, WindowListener {
 
   /// Whether desktop tray management is supported in the current runtime environment.
   bool get isSupported {
+    if (isSupportedOverride != null) return isSupportedOverride!();
     if (kIsWeb) return false;
     if (Platform.environment.containsKey('FLUTTER_TEST')) return false;
     return Platform.isLinux || Platform.isWindows || Platform.isMacOS;
@@ -205,6 +223,10 @@ class TrayService with TrayListener, WindowListener {
         await _windowManager.destroy();
       }
     } catch (_) {}
+    if (exitHandler != null) {
+      exitHandler!(0);
+      return;
+    }
     exit(0);
   }
 
