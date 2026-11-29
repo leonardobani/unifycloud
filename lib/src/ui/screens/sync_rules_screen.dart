@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../../l10n/l10n_extension.dart';
 import '../../models/sync_rule_model.dart';
 import '../../providers/sync_provider.dart';
-import '../theme/app_theme.dart';
 import '../widgets/sync_rule_dialog.dart';
 
 /// Screen allowing users to configure and manage automated and on-demand folder sync rules.
@@ -70,7 +69,7 @@ class SyncRulesScreen extends ConsumerWidget {
       appBar: AppBar(
         title: Row(
           children: [
-            const Icon(Icons.sync, color: AppTheme.primaryColor),
+            Icon(Icons.sync, color: colorScheme.primary),
             const SizedBox(width: 8),
             Flexible(
               child: Text(

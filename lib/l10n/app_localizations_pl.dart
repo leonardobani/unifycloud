@@ -122,6 +122,33 @@ class AppLocalizationsPl extends AppLocalizations {
   String get themeDark => 'Ciemny';
 
   @override
+  String get themeStyleSubtitle => 'Wybierz preferowaną paletę kolorów:';
+
+  @override
+  String get themeLogoName => 'Logo UnifyCloud';
+
+  @override
+  String get themeLogoDesc => 'Lawenda, błękit i złoto';
+
+  @override
+  String get themeCosmicName => 'COSMIC DE';
+
+  @override
+  String get themeCosmicDesc => 'Pomarańczowy i czerń obsydianu';
+
+  @override
+  String get themeDynamicName => 'Motyw urządzenia';
+
+  @override
+  String get themeDynamicDesc => 'Tapeta i kolor systemu';
+
+  @override
+  String get themeClassicName => 'Klasyczny niebieski';
+
+  @override
+  String get themeClassicDesc => 'Oryginalny błękit i morski';
+
+  @override
   String get language => 'Język';
 
   @override

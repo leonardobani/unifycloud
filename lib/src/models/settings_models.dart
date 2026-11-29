@@ -1,5 +1,20 @@
 import 'package:material_ui/material_ui.dart';
 
+/// Color preset / visual theme style for UnifyCloud.
+enum AppThemePreset {
+  /// Default theme derived from the UnifyCloud logo palette.
+  logo,
+
+  /// High-contrast orange and obsidian-black theme inspired by COSMIC DE.
+  cosmic,
+
+  /// Follows the device/OS wallpaper or system accent color when available.
+  dynamic,
+
+  /// Classic Modern Cloud Blue & Teal theme.
+  classic,
+}
+
 /// Action performed when long-pressing an item in the File Explorer.
 enum LongPressAction {
   select,
@@ -13,6 +28,7 @@ class AppSettings {
 
   const AppSettings({
     this.themeMode = ThemeMode.system,
+    this.themePreset = AppThemePreset.logo,
     this.showHiddenFiles = false,
     this.confirmDelete = true,
     this.customDownloadPath,
@@ -36,6 +52,15 @@ class AppSettings {
       mode = ThemeMode.light;
     }
 
+    AppThemePreset preset = AppThemePreset.logo;
+    final presetStr = json['theme_style'] as String?;
+    for (final candidate in AppThemePreset.values) {
+      if (candidate.name == presetStr) {
+        preset = candidate;
+        break;
+      }
+    }
+
     LongPressAction longPressAction = LongPressAction.select;
     final longPressStr = json['long_press_action'] as String?;
     for (final action in LongPressAction.values) {
@@ -47,6 +72,7 @@ class AppSettings {
 
     return AppSettings(
       themeMode: mode,
+      themePreset: preset,
       showHiddenFiles: json['show_hidden_files'] as bool? ?? false,
       confirmDelete: json['confirm_delete'] as bool? ?? true,
       customDownloadPath: json['custom_download_path'] as String?,
@@ -64,6 +90,7 @@ class AppSettings {
     );
   }
   final ThemeMode themeMode;
+  final AppThemePreset themePreset;
   final bool showHiddenFiles;
   final bool confirmDelete;
   final String? customDownloadPath;
@@ -105,6 +132,7 @@ class AppSettings {
 
   AppSettings copyWith({
     ThemeMode? themeMode,
+    AppThemePreset? themePreset,
     bool? showHiddenFiles,
     bool? confirmDelete,
     String? Function()? customDownloadPath,
@@ -120,6 +148,7 @@ class AppSettings {
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
+      themePreset: themePreset ?? this.themePreset,
       showHiddenFiles: showHiddenFiles ?? this.showHiddenFiles,
       confirmDelete: confirmDelete ?? this.confirmDelete,
       customDownloadPath: customDownloadPath != null
@@ -142,6 +171,7 @@ class AppSettings {
   Map<String, dynamic> toJson() {
     return {
       'theme_mode': themeMode.name,
+      'theme_style': themePreset.name,
       'show_hidden_files': showHiddenFiles,
       'confirm_delete': confirmDelete,
       'custom_download_path': customDownloadPath,
@@ -162,6 +192,7 @@ class AppSettings {
     if (identical(this, other)) return true;
     return other is AppSettings &&
         other.themeMode == themeMode &&
+        other.themePreset == themePreset &&
         other.showHiddenFiles == showHiddenFiles &&
         other.confirmDelete == confirmDelete &&
         other.customDownloadPath == customDownloadPath &&
@@ -179,6 +210,7 @@ class AppSettings {
   @override
   int get hashCode => Object.hash(
         themeMode,
+        themePreset,
         showHiddenFiles,
         confirmDelete,
         customDownloadPath,

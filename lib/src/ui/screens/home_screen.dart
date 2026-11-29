@@ -96,7 +96,7 @@ class HomeScreen extends ConsumerWidget {
                   children: [
                     Row(
                       children: [
-                        const Icon(Icons.pie_chart_outline, color: AppTheme.primaryColor),
+                        Icon(Icons.pie_chart_outline, color: colorScheme.primary),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
@@ -122,7 +122,7 @@ class HomeScreen extends ConsumerWidget {
                           value: 0.0,
                           minHeight: 8,
                           backgroundColor: colorScheme.surfaceContainerHighest,
-                          valueColor: const AlwaysStoppedAnimation(AppTheme.primaryColor),
+                          valueColor: AlwaysStoppedAnimation(colorScheme.primary),
                         ),
                       ),
                       const SizedBox(height: 8),
@@ -159,7 +159,7 @@ class HomeScreen extends ConsumerWidget {
                           minHeight: 10,
                           backgroundColor: colorScheme.surfaceContainerHighest,
                           valueColor: AlwaysStoppedAnimation(
-                            state.usedStoragePercentage > 0.9 ? Colors.orange : AppTheme.primaryColor,
+                            state.usedStoragePercentage > 0.9 ? Colors.orange : colorScheme.primary,
                           ),
                         ),
                       ),
@@ -196,7 +196,7 @@ class HomeScreen extends ConsumerWidget {
                         child: LinearProgressIndicator(
                           minHeight: 8,
                           backgroundColor: colorScheme.surfaceContainerHighest,
-                          valueColor: const AlwaysStoppedAnimation(AppTheme.primaryColor),
+                          valueColor: AlwaysStoppedAnimation(colorScheme.primary),
                         ),
                       ),
                       const SizedBox(height: 8),
@@ -625,10 +625,10 @@ class _PinnedFavoritesCard extends ConsumerWidget {
           children: [
             Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.push_pin_outlined,
                   size: 16,
-                  color: AppTheme.primaryColor,
+                  color: colorScheme.primary,
                 ),
                 const SizedBox(width: 8),
                 Text(

@@ -149,6 +149,7 @@ void main() {
     test('Default values match documented defaults', () {
       const settings = AppSettings();
       expect(settings.themeMode, ThemeMode.system);
+      expect(settings.themePreset, AppThemePreset.logo);
       expect(settings.showHiddenFiles, isFalse);
       expect(settings.confirmDelete, isTrue);
       expect(settings.customDownloadPath, isNull);
@@ -165,33 +166,37 @@ void main() {
 
     test('toJson and fromJson preserve every field across modes and enum values', () {
       for (final mode in ThemeMode.values) {
-        for (final action in LongPressAction.values) {
-          final original = AppSettings(
-            themeMode: mode,
-            showHiddenFiles: true,
-            confirmDelete: false,
-            customDownloadPath: '/downloads/unify',
-            maxConcurrentTransfers: 7,
-            dualPaneEnabled: false,
-            appLockEnabled: true,
-            useBiometrics: false,
-            autoLockTimeoutMinutes: 15,
-            autostartOnBoot: true,
-            minimizeToTray: false,
-            language: 'fr',
-            longPressAction: action,
-          );
+        for (final preset in AppThemePreset.values) {
+          for (final action in LongPressAction.values) {
+            final original = AppSettings(
+              themeMode: mode,
+              themePreset: preset,
+              showHiddenFiles: true,
+              confirmDelete: false,
+              customDownloadPath: '/downloads/unify',
+              maxConcurrentTransfers: 7,
+              dualPaneEnabled: false,
+              appLockEnabled: true,
+              useBiometrics: false,
+              autoLockTimeoutMinutes: 15,
+              autostartOnBoot: true,
+              minimizeToTray: false,
+              language: 'fr',
+              longPressAction: action,
+            );
 
-          final json = original.toJson();
-          expect(json['theme_mode'], mode.name);
-          expect(json['long_press_action'], action.name);
-          expect(json['max_concurrent_transfers'], 7);
-          expect(json['dual_pane_enabled'], isFalse);
-          expect(json['minimize_to_tray'], isFalse);
+            final json = original.toJson();
+            expect(json['theme_mode'], mode.name);
+            expect(json['theme_style'], preset.name);
+            expect(json['long_press_action'], action.name);
+            expect(json['max_concurrent_transfers'], 7);
+            expect(json['dual_pane_enabled'], isFalse);
+            expect(json['minimize_to_tray'], isFalse);
 
-          final restored = AppSettings.fromJson(json);
-          expect(restored, original);
-          expect(restored.hashCode, original.hashCode);
+            final restored = AppSettings.fromJson(json);
+            expect(restored, original);
+            expect(restored.hashCode, original.hashCode);
+          }
         }
       }
     });
@@ -199,9 +204,11 @@ void main() {
     test('fromJson falls back safely on unknown enum strings and missing keys', () {
       final restored = AppSettings.fromJson({
         'theme_mode': 'sepia',
+        'theme_style': 'neon_90s',
         'long_press_action': 'explode',
       });
       expect(restored.themeMode, ThemeMode.system);
+      expect(restored.themePreset, AppThemePreset.logo);
       expect(restored.longPressAction, LongPressAction.select);
       expect(restored.confirmDelete, isTrue);
       expect(restored.maxConcurrentTransfers, 4);
@@ -506,12 +513,35 @@ void main() {
       );
     }
 
-    testWidgets('Theme SegmentedButton switches to Dark Mode', (tester) async {
+    testWidgets('Theme SegmentedButton switches to Dark Mode and preset grid switches themes',
+        (tester) async {
       await tester.binding.setSurfaceSize(const Size(800, 1200));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
-      await tester.pumpWidget(createSettingsApp());
+      final storage = _InMemorySecureStorage();
+      final container = ProviderContainer(
+        overrides: [
+          settingsStorageProvider.overrideWithValue(storage),
+          desktopAutostartServiceProvider
+              .overrideWithValue(_FakeDesktopAutostartService()),
+          rcloneServiceProvider.overrideWithValue(_FakeRcloneService()),
+          secureConfigServiceProvider
+              .overrideWithValue(_FakeSecureConfigService()),
+          appLockServiceProvider.overrideWithValue(
+            AppLockService(storage: storage),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(createSettingsApp(externalContainer: container));
       await tester.pumpAndSettle();
+
+      expect(container.read(settingsProvider).themePreset, AppThemePreset.logo);
+      expect(find.text('UnifyCloud Logo'), findsOneWidget);
+      expect(find.text('COSMIC DE'), findsOneWidget);
+      expect(find.text('Follow Phone'), findsOneWidget);
+      expect(find.text('Classic Blue'), findsOneWidget);
 
       await tester.tap(find.text('Dark'));
       await tester.pumpAndSettle();
@@ -520,6 +550,18 @@ void main() {
         find.byType(SegmentedButton<ThemeMode>),
       );
       expect(segmented.selected, {ThemeMode.dark});
+
+      await tester.tap(find.byKey(const ValueKey('theme_preset_cosmic')));
+      await tester.pumpAndSettle();
+      expect(container.read(settingsProvider).themePreset, AppThemePreset.cosmic);
+
+      await tester.tap(find.byKey(const ValueKey('theme_preset_dynamic')));
+      await tester.pumpAndSettle();
+      expect(container.read(settingsProvider).themePreset, AppThemePreset.dynamic);
+
+      await tester.tap(find.byKey(const ValueKey('theme_preset_classic')));
+      await tester.pumpAndSettle();
+      expect(container.read(settingsProvider).themePreset, AppThemePreset.classic);
     });
 
     testWidgets('Language selector switches UI between English, Italian and French',
@@ -702,6 +744,7 @@ void main() {
             () => SettingsNotifier(
               const AppSettings(
                 themeMode: ThemeMode.dark,
+                themePreset: AppThemePreset.cosmic,
                 showHiddenFiles: true,
                 language: 'it',
               ),

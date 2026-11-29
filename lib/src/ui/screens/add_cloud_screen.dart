@@ -773,7 +773,6 @@ class _AddCloudScreenState extends ConsumerState<AddCloudScreen> {
                                       ),
                                       style: FilledButton.styleFrom(
                                         visualDensity: VisualDensity.compact,
-                                        backgroundColor: AppTheme.primaryColor,
                                       ),
                                     ),
                                   ),

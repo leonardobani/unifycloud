@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../../l10n/l10n_extension.dart';
 import '../../models/transfer_models.dart';
 import '../../providers/transfer_provider.dart';
-import '../theme/app_theme.dart';
 import 'file_type_icon.dart';
 
 /// Floating banner shown when transfers are active.
@@ -16,6 +15,7 @@ class TransferFloatingBar extends ConsumerWidget {
     final l10n = context.l10n;
     final transferState = ref.watch(transferProvider);
     final activeCount = transferState.activeCount;
+    final colorScheme = Theme.of(context).colorScheme;
 
     if (activeCount == 0) {
       return const SizedBox.shrink();
@@ -45,17 +45,17 @@ class TransferFloatingBar extends ConsumerWidget {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
-                color: AppTheme.primaryColor.withValues(alpha: 0.3),
+                color: colorScheme.primary.withValues(alpha: 0.3),
               ),
             ),
             child: Row(
               children: [
-                const SizedBox(
+                SizedBox(
                   width: 24,
                   height: 24,
                   child: CircularProgressIndicator(
                     strokeWidth: 2.5,
-                    valueColor: AlwaysStoppedAnimation(AppTheme.primaryColor),
+                    valueColor: AlwaysStoppedAnimation(colorScheme.primary),
                   ),
                 ),
                 const SizedBox(width: 14),
@@ -76,9 +76,9 @@ class TransferFloatingBar extends ConsumerWidget {
                           ),
                           Text(
                             speedText,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
-                              color: AppTheme.primaryColor,
+                              color: colorScheme.primary,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -90,10 +90,8 @@ class TransferFloatingBar extends ConsumerWidget {
                         child: LinearProgressIndicator(
                           value: avgProgress > 0 ? avgProgress : null,
                           minHeight: 4,
-                          backgroundColor:
-                              Theme.of(context).colorScheme.surfaceContainerHighest,
-                          valueColor: const AlwaysStoppedAnimation(
-                              AppTheme.primaryColor),
+                          backgroundColor: colorScheme.surfaceContainerHighest,
+                          valueColor: AlwaysStoppedAnimation(colorScheme.primary),
                         ),
                       ),
                     ],
@@ -151,8 +149,8 @@ class TransferSheet extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
             child: Row(
               children: [
-                const Icon(Icons.swap_vert_rounded,
-                    color: AppTheme.primaryColor, size: 24),
+                Icon(Icons.swap_vert_rounded,
+                    color: colorScheme.primary, size: 24),
                 const SizedBox(width: 10),
                 Text(
                   l10n.transfersQueueCount(transfers.length),
@@ -277,8 +275,8 @@ class _TransferCard extends ConsumerWidget {
                   minHeight: 6,
                   backgroundColor:
                       Theme.of(context).colorScheme.surfaceContainerHighest,
-                  valueColor:
-                      const AlwaysStoppedAnimation(AppTheme.primaryColor),
+                  valueColor: AlwaysStoppedAnimation(
+                      Theme.of(context).colorScheme.primary),
                 ),
               ),
               const SizedBox(height: 6),
@@ -294,9 +292,9 @@ class _TransferCard extends ConsumerWidget {
                   ),
                   Text(
                     '${job.formattedSpeed} • ETA ${job.formattedEta}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
-                      color: AppTheme.primaryColor,
+                      color: Theme.of(context).colorScheme.primary,
                       fontWeight: FontWeight.w500,
                     ),
                   ),
@@ -386,15 +384,15 @@ class _TransferCard extends ConsumerWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
           decoration: BoxDecoration(
-            color: AppTheme.primaryColor.withValues(alpha: 0.15),
+            color: colorScheme.primary.withValues(alpha: 0.15),
             borderRadius: BorderRadius.circular(4),
           ),
           child: Text(
             dst,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 10,
               fontWeight: FontWeight.w600,
-              color: AppTheme.primaryColor,
+              color: colorScheme.primary,
             ),
           ),
         ),

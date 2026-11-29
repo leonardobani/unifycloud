@@ -328,6 +328,60 @@ abstract class AppLocalizations {
   /// **'Dark'**
   String get themeDark;
 
+  /// Subtitle above color theme preset selector in Settings.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose your preferred color palette:'**
+  String get themeStyleSubtitle;
+
+  /// Display name for the default logo-derived color theme.
+  ///
+  /// In en, this message translates to:
+  /// **'UnifyCloud Logo'**
+  String get themeLogoName;
+
+  /// Short color description for the logo theme.
+  ///
+  /// In en, this message translates to:
+  /// **'Lavender, sky blue & gold'**
+  String get themeLogoDesc;
+
+  /// Display name for the COSMIC DE orange-black theme.
+  ///
+  /// In en, this message translates to:
+  /// **'COSMIC DE'**
+  String get themeCosmicName;
+
+  /// Short color description for the COSMIC DE theme.
+  ///
+  /// In en, this message translates to:
+  /// **'Orange & obsidian black'**
+  String get themeCosmicDesc;
+
+  /// Display name for the dynamic system/device wallpaper theme.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow Phone'**
+  String get themeDynamicName;
+
+  /// Short description for the dynamic phone theme.
+  ///
+  /// In en, this message translates to:
+  /// **'Device wallpaper & accent'**
+  String get themeDynamicDesc;
+
+  /// Display name for the classic blue theme.
+  ///
+  /// In en, this message translates to:
+  /// **'Classic Blue'**
+  String get themeClassicName;
+
+  /// Short color description for the classic blue theme.
+  ///
+  /// In en, this message translates to:
+  /// **'Original cloud blue & teal'**
+  String get themeClassicDesc;
+
   /// Localized message for language.
   ///
   /// In en, this message translates to:

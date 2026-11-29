@@ -1,3 +1,4 @@
+import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -90,28 +91,40 @@ class UnifyCloudApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
 
-    return MaterialApp.router(
-      title: 'UnifyCloud',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.lightTheme,
-      darkTheme: AppTheme.darkTheme,
-      themeMode: settings.themeMode,
-      locale: settings.locale,
-      supportedLocales: AppLocalizations.supportedLocales,
-      localizationsDelegates: appLocalizationsDelegates,
-      localeResolutionCallback: (locale, supportedLocales) {
-        if (locale != null) {
-          for (final supported in supportedLocales) {
-            if (supported.languageCode == locale.languageCode) {
-              return supported;
+    return DynamicColorBuilder(
+      builder: (ColorScheme? lightDynamic, ColorScheme? darkDynamic) {
+        return MaterialApp.router(
+          title: 'UnifyCloud',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.buildTheme(
+            preset: settings.themePreset,
+            brightness: Brightness.light,
+            dynamicColorScheme: lightDynamic,
+          ),
+          darkTheme: AppTheme.buildTheme(
+            preset: settings.themePreset,
+            brightness: Brightness.dark,
+            dynamicColorScheme: darkDynamic,
+          ),
+          themeMode: settings.themeMode,
+          locale: settings.locale,
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: appLocalizationsDelegates,
+          localeResolutionCallback: (locale, supportedLocales) {
+            if (locale != null) {
+              for (final supported in supportedLocales) {
+                if (supported.languageCode == locale.languageCode) {
+                  return supported;
+                }
+              }
             }
-          }
-        }
-        return const Locale('en');
+            return const Locale('en');
+          },
+          routerConfig: appRouter,
+          builder: (context, child) =>
+              AppLockGate(child: child ?? const SizedBox.shrink()),
+        );
       },
-      routerConfig: appRouter,
-      builder: (context, child) =>
-          AppLockGate(child: child ?? const SizedBox.shrink()),
     );
   }
 }

@@ -20,7 +20,6 @@ import '../../providers/transfer_provider.dart';
 import '../../services/file_opener_service.dart';
 import '../../services/rclone_service.dart';
 import '../../services/storage_permission_service.dart';
-import '../theme/app_theme.dart';
 import 'adaptive_draggable.dart';
 import 'breadcrumbs_bar.dart';
 import 'expandable_error_box.dart';
@@ -1376,9 +1375,12 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                     Positioned.fill(
                       child: DecoratedBox(
                         decoration: BoxDecoration(
-                          color: AppTheme.primaryColor.withValues(alpha: 0.12),
+                          color: Theme.of(context)
+                              .colorScheme
+                              .primary
+                              .withValues(alpha: 0.12),
                           border: Border.all(
-                            color: AppTheme.primaryColor,
+                            color: Theme.of(context).colorScheme.primary,
                             width: 3,
                           ),
                         ),
@@ -1391,9 +1393,9 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Icon(
+                                  Icon(
                                     Icons.file_download_outlined,
-                                    color: AppTheme.primaryColor,
+                                    color: Theme.of(context).colorScheme.primary,
                                     size: 28,
                                   ),
                                   const SizedBox(width: 10),
@@ -1511,12 +1513,13 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
             clipboard.sourceRemote!,
           );
 
+    final primaryColor = Theme.of(context).colorScheme.primary;
     return MaterialBanner(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      backgroundColor: AppTheme.primaryColor.withValues(alpha: 0.12),
+      backgroundColor: primaryColor.withValues(alpha: 0.12),
       leading: Icon(
         clipboard.isCut ? Icons.cut_rounded : Icons.copy_rounded,
-        color: AppTheme.primaryColor,
+        color: primaryColor,
       ),
       content: Text(
         label,
@@ -1797,7 +1800,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                 final isFolderHovered = candidateData.isNotEmpty;
                 return Material(
                   color: isFolderHovered
-                      ? AppTheme.primaryColor.withValues(alpha: 0.15)
+                      ? colorScheme.primary.withValues(alpha: 0.15)
                       : Colors.transparent,
                   child: draggableItem,
                 );
@@ -1955,7 +1958,10 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
               }
               return DecoratedBox(
                 decoration: BoxDecoration(
-                  border: Border.all(color: AppTheme.primaryColor, width: 2),
+                  border: Border.all(
+                    color: Theme.of(context).colorScheme.primary,
+                    width: 2,
+                  ),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: draggableGrid,

@@ -122,6 +122,33 @@ class AppLocalizationsAr extends AppLocalizations {
   String get themeDark => 'داكن';
 
   @override
+  String get themeStyleSubtitle => 'اختر لوحة الألوان المفضلة:';
+
+  @override
+  String get themeLogoName => 'شعار UnifyCloud';
+
+  @override
+  String get themeLogoDesc => 'الخزامى والأزرق السماوي والذهبي';
+
+  @override
+  String get themeCosmicName => 'COSMIC DE';
+
+  @override
+  String get themeCosmicDesc => 'برتقالي وأسود بركاني';
+
+  @override
+  String get themeDynamicName => 'متابعة الهاتف';
+
+  @override
+  String get themeDynamicDesc => 'خلفية ولون النظام';
+
+  @override
+  String get themeClassicName => 'أزرق كلاسيكي';
+
+  @override
+  String get themeClassicDesc => 'الأزرق السحابي الأصلي';
+
+  @override
   String get language => 'اللغة';
 
   @override

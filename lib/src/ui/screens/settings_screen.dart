@@ -14,6 +14,7 @@ import '../../services/app_lock_service.dart';
 import '../../services/rclone_service.dart';
 import '../../services/secure_config_service.dart';
 import '../../utils/url_utils.dart';
+import '../theme/app_theme.dart';
 import '../widgets/pin_setup_dialog.dart';
 import '../widgets/unify_cloud_logo.dart';
 
@@ -194,6 +195,16 @@ class SettingsScreen extends ConsumerWidget {
                 );
               },
             ),
+            const SizedBox(height: 16),
+            Text(
+              l10n.themeStyleSubtitle,
+              style: TextStyle(
+                fontSize: 13,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 10),
+            _buildThemePresetGrid(context, settings, notifier, l10n),
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 16.0),
               child: Divider(height: 1),
@@ -323,6 +334,147 @@ class SettingsScreen extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  Widget _buildThemePresetGrid(
+    BuildContext context,
+    AppSettings settings,
+    SettingsNotifier notifier,
+    AppLocalizations l10n,
+  ) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = constraints.maxWidth >= 300 ? 2 : 1;
+        const spacing = 10.0;
+        final itemWidth = (constraints.maxWidth - spacing * (columns - 1)) / columns;
+
+        return Wrap(
+          spacing: spacing,
+          runSpacing: spacing,
+          children: AppThemePreset.values.map((preset) {
+            final isSelected = settings.themePreset == preset;
+            final swatches = AppTheme.previewSwatches(preset, theme.brightness);
+            final title = _themePresetTitle(preset, l10n);
+            final desc = _themePresetDesc(preset, l10n);
+
+            return SizedBox(
+              width: itemWidth,
+              child: InkWell(
+                key: ValueKey('theme_preset_${preset.name}'),
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => notifier.setThemePreset(preset),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? colorScheme.primaryContainer.withValues(alpha: 0.45)
+                        : colorScheme.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: isSelected
+                          ? colorScheme.primary
+                          : colorScheme.outlineVariant,
+                      width: isSelected ? 2 : 1,
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          if (preset == AppThemePreset.dynamic)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: Icon(
+                                Icons.smartphone_outlined,
+                                size: 15,
+                                color: colorScheme.primary,
+                              ),
+                            ),
+                          for (var i = 0; i < swatches.length; i++) ...[
+                            Container(
+                              width: 14,
+                              height: 14,
+                              decoration: BoxDecoration(
+                                color: swatches[i],
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: colorScheme.outlineVariant,
+                                  width: 0.8,
+                                ),
+                              ),
+                            ),
+                            if (i < swatches.length - 1)
+                              const SizedBox(width: 4),
+                          ],
+                          const Spacer(),
+                          if (isSelected)
+                            Icon(
+                              Icons.check_circle_rounded,
+                              size: 18,
+                              color: colorScheme.primary,
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        desc,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }).toList(),
+        );
+      },
+    );
+  }
+
+  String _themePresetTitle(AppThemePreset preset, AppLocalizations l10n) {
+    switch (preset) {
+      case AppThemePreset.logo:
+        return l10n.themeLogoName;
+      case AppThemePreset.cosmic:
+        return l10n.themeCosmicName;
+      case AppThemePreset.dynamic:
+        return l10n.themeDynamicName;
+      case AppThemePreset.classic:
+        return l10n.themeClassicName;
+    }
+  }
+
+  String _themePresetDesc(AppThemePreset preset, AppLocalizations l10n) {
+    switch (preset) {
+      case AppThemePreset.logo:
+        return l10n.themeLogoDesc;
+      case AppThemePreset.cosmic:
+        return l10n.themeCosmicDesc;
+      case AppThemePreset.dynamic:
+        return l10n.themeDynamicDesc;
+      case AppThemePreset.classic:
+        return l10n.themeClassicDesc;
+    }
   }
 
   String _longPressActionLabel(LongPressAction action, AppLocalizations l10n) {

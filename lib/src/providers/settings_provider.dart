@@ -113,6 +113,11 @@ class SettingsNotifier extends Notifier<AppSettings> {
     await _persist(state.copyWith(themeMode: mode));
   }
 
+  /// Changes the active theme preset (logo, cosmic, dynamic, classic).
+  Future<void> setThemePreset(AppThemePreset preset) async {
+    await _persist(state.copyWith(themePreset: preset));
+  }
+
   /// Toggles visibility of hidden files and directories.
   Future<void> setShowHiddenFiles(bool show) async {
     await _persist(state.copyWith(showHiddenFiles: show));

@@ -148,6 +148,42 @@
   "@themeDark": {
     "description": "Localized message for theme dark."
   },
+  "themeStyleSubtitle": "Choose your preferred color palette:",
+  "@themeStyleSubtitle": {
+    "description": "Subtitle above color theme preset selector in Settings."
+  },
+  "themeLogoName": "UnifyCloud Logo",
+  "@themeLogoName": {
+    "description": "Display name for the default logo-derived color theme."
+  },
+  "themeLogoDesc": "Lavender, sky blue & gold",
+  "@themeLogoDesc": {
+    "description": "Short color description for the logo theme."
+  },
+  "themeCosmicName": "COSMIC DE",
+  "@themeCosmicName": {
+    "description": "Display name for the COSMIC DE orange-black theme."
+  },
+  "themeCosmicDesc": "Orange & obsidian black",
+  "@themeCosmicDesc": {
+    "description": "Short color description for the COSMIC DE theme."
+  },
+  "themeDynamicName": "Follow Phone",
+  "@themeDynamicName": {
+    "description": "Display name for the dynamic system/device wallpaper theme."
+  },
+  "themeDynamicDesc": "Device wallpaper & accent",
+  "@themeDynamicDesc": {
+    "description": "Short description for the dynamic phone theme."
+  },
+  "themeClassicName": "Classic Blue",
+  "@themeClassicName": {
+    "description": "Display name for the classic blue theme."
+  },
+  "themeClassicDesc": "Original cloud blue & teal",
+  "@themeClassicDesc": {
+    "description": "Short color description for the classic blue theme."
+  },
   "language": "Language",
   "@language": {
     "description": "Localized message for language."

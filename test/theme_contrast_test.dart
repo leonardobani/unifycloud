@@ -139,6 +139,85 @@ void main() {
       expect(AppTheme.getProviderColor('custom_unknown'), AppTheme.primaryColor);
       expect(AppTheme.getProviderIcon('custom_unknown'), Icons.cloud_outlined);
     });
+
+    test('All theme presets (logo, cosmic, dynamic, classic) satisfy WCAG AA contrast in Light & Dark', () {
+      final dynamicLight = ColorScheme.fromSeed(
+        seedColor: const Color(0xFF00C853),
+      );
+      final dynamicDark = ColorScheme.fromSeed(
+        seedColor: const Color(0xFF00C853),
+        brightness: Brightness.dark,
+      );
+
+      for (final preset in AppThemePreset.values) {
+        for (final brightness in [Brightness.light, Brightness.dark]) {
+          final theme = AppTheme.buildTheme(
+            preset: preset,
+            brightness: brightness,
+            dynamicColorScheme:
+                brightness == Brightness.dark ? dynamicDark : dynamicLight,
+          );
+          expect(theme.useMaterial3, isTrue);
+          expect(theme.brightness, brightness);
+
+          final cardBg = theme.cardTheme.color!;
+          final appBarBg = theme.appBarTheme.backgroundColor!;
+          final appBarFg = theme.appBarTheme.foregroundColor!;
+
+          expect(
+            _contrastRatio(theme.colorScheme.onSurface, theme.scaffoldBackgroundColor),
+            greaterThanOrEqualTo(4.5),
+            reason: '$preset $brightness onSurface vs scaffold failed AA',
+          );
+          expect(
+            _contrastRatio(theme.colorScheme.onSurfaceVariant, cardBg),
+            greaterThanOrEqualTo(4.5),
+            reason: '$preset $brightness onSurfaceVariant vs card failed AA',
+          );
+          expect(
+            _contrastRatio(appBarFg, appBarBg),
+            greaterThanOrEqualTo(4.5),
+            reason: '$preset $brightness appBar foreground vs background failed AA',
+          );
+          expect(
+            _contrastRatio(theme.colorScheme.onPrimary, theme.colorScheme.primary),
+            greaterThanOrEqualTo(4.5),
+            reason: '$preset $brightness onPrimary vs primary failed AA',
+          );
+        }
+      }
+
+      // Specific identity checks for Logo, COSMIC DE, and Dynamic fallback
+      final logoDark = AppTheme.buildTheme(
+        preset: AppThemePreset.logo,
+        brightness: Brightness.dark,
+      );
+      expect(logoDark.colorScheme.primary, AppTheme.logoLavender);
+      expect(logoDark.scaffoldBackgroundColor, AppTheme.logoBackgroundDark);
+
+      final cosmicDark = AppTheme.buildTheme(
+        preset: AppThemePreset.cosmic,
+        brightness: Brightness.dark,
+      );
+      expect(cosmicDark.colorScheme.primary, AppTheme.cosmicOrange);
+      expect(cosmicDark.scaffoldBackgroundColor, AppTheme.cosmicBackgroundDark);
+
+      final dynamicFallbackDark = AppTheme.buildTheme(
+        preset: AppThemePreset.dynamic,
+        brightness: Brightness.dark,
+      );
+      expect(
+        dynamicFallbackDark.colorScheme.primary,
+        logoDark.colorScheme.primary,
+      );
+
+      final dynamicSwitched = AppTheme.buildTheme(
+        preset: AppThemePreset.dynamic,
+        brightness: Brightness.light,
+        dynamicColorScheme: dynamicDark,
+      );
+      expect(dynamicSwitched.brightness, Brightness.light);
+    });
   });
 
   group('Light & Dark Mode Widget Contrast Tests', () {
@@ -307,5 +386,32 @@ void main() {
         expect(queueSubtitle.style?.color, theme.colorScheme.onSurfaceVariant);
       });
     }
+
+    testWidgets('HomeScreen reflects active COSMIC DE orange primary instead of hardcoded blue',
+        (tester) async {
+      final cosmicDark = AppTheme.buildTheme(
+        preset: AppThemePreset.cosmic,
+        brightness: Brightness.dark,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            cloudAccountsProvider.overrideWith(() => CloudAccountsMock(sampleAccounts)),
+          ],
+          child: MaterialApp(
+            theme: cosmicDark,
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: appLocalizationsDelegates,
+            home: const HomeScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final overviewIcon = tester.widget<Icon>(find.byIcon(Icons.pie_chart_outline));
+      expect(overviewIcon.color, AppTheme.cosmicOrange);
+      final pinIcon = tester.widget<Icon>(find.byIcon(Icons.push_pin_outlined));
+      expect(pinIcon.color, AppTheme.cosmicOrange);
+    });
   });
 }
