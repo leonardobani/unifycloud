@@ -143,6 +143,9 @@ Solutions for common scenarios:
 
 ## 🤝 Project Links & Community
 
+- **Project Website**: [https://leonardobani.gitlab.io/unifycloud/](https://leonardobani.gitlab.io/unifycloud/)
+- **Privacy Policy**: [https://leonardobani.gitlab.io/unifycloud/privacy.html](https://leonardobani.gitlab.io/unifycloud/privacy.html)
+- **Terms & Support**: [https://leonardobani.gitlab.io/unifycloud/terms.html](https://leonardobani.gitlab.io/unifycloud/terms.html)
 - **GitLab Repository**: [https://gitlab.com/leonardobani/unifycloud](https://gitlab.com/leonardobani/unifycloud)
 - **Issue Tracker & Feature Requests**: [https://gitlab.com/leonardobani/unifycloud/-/issues](https://gitlab.com/leonardobani/unifycloud/-/issues)
 - **License**: [GNU General Public License v3.0 (GPL-3.0)](https://gitlab.com/leonardobani/unifycloud/-/blob/master/LICENSE)

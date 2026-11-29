@@ -61,5 +61,7 @@
 
 ### ❓ Help & Resources
 - **[Troubleshooting & FAQ](Troubleshooting-and-FAQ)**
+- **[Project Website](https://leonardobani.gitlab.io/unifycloud/)**
+- **[Privacy Policy](https://leonardobani.gitlab.io/unifycloud/privacy.html)**
 - **[GitLab Repository](https://gitlab.com/leonardobani/unifycloud)**
 - **[Issue Tracker](https://gitlab.com/leonardobani/unifycloud/-/issues)**

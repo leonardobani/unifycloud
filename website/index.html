@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="UnifyCloud is a free, open-source (GPL-3.0) multi-cloud storage manager and file synchronizer built with Flutter and an embedded Go/Rclone engine.">
+  <title>UnifyCloud — Open-Source Multi-Cloud Manager &amp; File Synchronizer</title>
+  <link rel="icon" type="image/png" href="assets/unifycloud-logo.png">
+  <link rel="stylesheet" href="styles.css">
+  <script src="nav.js" defer></script>
+</head>
+<body>
+  <a class="skip-link visually-hidden" href="#main-content">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="site-logo" href="index.html">
+        <img src="assets/unifycloud-logo.png" alt="" width="30" height="30">
+        <span>UnifyCloud</span>
+      </a>
+
+      <nav class="site-nav" aria-label="Primary">
+        <button
+          class="menu-button"
+          type="button"
+          popovertarget="site-menu"
+          popovertargetaction="toggle"
+          aria-controls="site-menu"
+        >
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M4 6h16M4 12h16M4 18h16"/>
+          </svg>
+          <span>Menu</span>
+        </button>
+
+        <ul id="site-menu" class="site-menu" popover="auto">
+          <li><a href="index.html" aria-current="page">Home</a></li>
+          <li><a href="https://gitlab.com/leonardobani/unifycloud/-/wikis/home">Wiki</a></li>
+          <li><a href="privacy.html">Privacy Policy</a></li>
+          <li><a href="terms.html">Terms &amp; Support</a></li>
+          <li><a href="https://gitlab.com/leonardobani/unifycloud">GitLab</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <span class="badge">Free &amp; Open Source · GPL-3.0</span>
+          <h1 id="main-content" tabindex="-1">All your clouds, unified and encrypted.</h1>
+          <p class="lead">
+            <strong>UnifyCloud</strong> is a cross-platform multi-cloud storage manager and automated file synchronizer built with <strong>Flutter (Material 3)</strong> and an embedded native <strong>Go (Rclone)</strong> engine.
+          </p>
+          <p class="lead">
+            Browse multiple cloud accounts side by side, transfer files directly between providers in memory, schedule folder syncs, and protect sensitive data with client-side AES-256 encryption.
+          </p>
+          <div class="actions">
+            <a class="btn btn-primary" href="https://gitlab.com/leonardobani/unifycloud/-/wikis/home">Read the Wiki</a>
+            <a class="btn" href="https://gitlab.com/leonardobani/unifycloud/-/releases">Download Releases</a>
+            <a class="btn" href="https://gitlab.com/leonardobani/unifycloud">Source Code</a>
+          </div>
+        </div>
+
+        <figure class="hero-figure">
+          <img
+            src="assets/home.png"
+            alt="UnifyCloud desktop dashboard showing unified storage quota, connected cloud accounts, and pinned favorites"
+            width="3066"
+            height="1569"
+            fetchpriority="high"
+          >
+          <figcaption>UnifyCloud desktop dashboard with real-time storage overview and connected drives.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="features-heading">
+      <div class="container">
+        <h2 id="features-heading">What UnifyCloud Does</h2>
+        <p class="muted">Everything runs locally on your device—no intermediary servers, no telemetry, and zero plaintext credentials on disk.</p>
+
+        <div class="card-grid">
+          <article class="card">
+            <h3 class="card-title">
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>
+              </svg>
+              <span>Multi-Cloud Aggregation</span>
+            </h3>
+            <p>Connect Google Drive, Microsoft OneDrive, Dropbox, Nextcloud/WebDAV, SSH/SFTP, Amazon S3 (and S3-compatible services), and local folders in one workspace with pinned Home favorites.</p>
+          </article>
+
+          <article class="card">
+            <h3 class="card-title">
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M8 7h12m0 0-4-4m4 4-4 4M16 17H4m0 0 4 4m-4-4 4-4"/>
+              </svg>
+              <span>Direct Cloud-to-Cloud Transfers</span>
+            </h3>
+            <p>Copy or move files directly between providers in memory without temporary local disk copies, tracked by a real-time Transfer Manager with speed, ETA, queue, and retry controls.</p>
+          </article>
+
+          <article class="card">
+            <h3 class="card-title">
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8m0-5v5h5m-5 4a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16m0 5v-5h-5"/>
+              </svg>
+              <span>Automated Folder Sync</span>
+            </h3>
+            <p>Schedule incremental backups (<code>copy</code>) or 1:1 mirror synchronization (<code>sync</code>) between local directories and cloud remotes with quick OS presets and <strong>Sync All</strong>.</p>
+          </article>
+
+          <article class="card">
+            <h3 class="card-title">
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect width="18" height="11" x="3" y="11" rx="2" ry="2"/>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+              </svg>
+              <span>Client-Side AES-256 Vaults</span>
+            </h3>
+            <p>Encrypt file contents and names locally before upload using Rclone's standard <strong>Crypt</strong> format (<code>AES-256-CTR</code> + <code>Poly1305</code>), remaining portable with the official Rclone CLI.</p>
+          </article>
+
+          <article class="card">
+            <h3 class="card-title">
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/>
+              </svg>
+              <span>Zero-Plaintext In-RAM Security</span>
+            </h3>
+            <p>Tokens and credentials are encrypted in your OS Keystore/Keychain, decrypted only into Go RAM at runtime, and guarded by a 6-digit PBKDF2-HMAC-SHA256 PIN &amp; Biometric App Lock.</p>
+          </article>
+
+          <article class="card">
+            <h3 class="card-title">
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect width="18" height="14" x="3" y="4" rx="2"/>
+                <path d="M8 20h8M12 18v2"/>
+              </svg>
+              <span>Dual-Pane &amp; Background Ready</span>
+            </h3>
+            <p>Includes Dual-Pane Commander mode with drag-and-drop, Android Foreground Service, desktop System Tray with live speed status, Linux XDG autostart, and 6 languages.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="platforms-heading">
+      <div class="container">
+        <h2 id="platforms-heading">Supported Storage &amp; Platforms</h2>
+        <p class="muted">Runs natively on mobile and desktop via Flutter and Dart C-FFI.</p>
+
+        <h3>Cloud &amp; Storage Backends</h3>
+        <ul class="pill-list">
+          <li>Google Drive</li>
+          <li>Microsoft OneDrive</li>
+          <li>Dropbox</li>
+          <li>Nextcloud / WebDAV</li>
+          <li>SSH / SFTP</li>
+          <li>Amazon S3 &amp; S3-Compatible</li>
+          <li>Local Filesystem</li>
+          <li>AES-256 Crypt Vaults</li>
+        </ul>
+
+        <h3 style="margin-block-start: 1.5rem;">Platforms</h3>
+        <ul class="pill-list">
+          <li>Android (F-Droid &amp; APK)</li>
+          <li>Linux (Flatpak &amp; Native)</li>
+          <li>Windows (x64)</li>
+          <li>macOS (Apple Silicon &amp; Intel)</li>
+          <li>iOS</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="wiki-heading">
+      <div class="container">
+        <h2 id="wiki-heading">Documentation &amp; Wiki Guides</h2>
+        <p class="muted">Step-by-step installation instructions, provider setup, and security architecture live in the official GitLab Wiki.</p>
+
+        <div class="card-grid">
+          <article class="card wiki-card">
+            <div>
+              <h3>Wiki Home</h3>
+              <p>Architecture overview, capabilities matrix, and navigation index.</p>
+            </div>
+            <a href="https://gitlab.com/leonardobani/unifycloud/-/wikis/home">Open Wiki Home</a>
+          </article>
+
+          <article class="card wiki-card">
+            <div>
+              <h3>Installation Guide</h3>
+              <p>Android (F-Droid/APK), Linux (Flatpak/native), Windows, macOS, iOS, and building from source.</p>
+            </div>
+            <a href="https://gitlab.com/leonardobani/unifycloud/-/wikis/Installation-Guide">Open Installation Guide</a>
+          </article>
+
+          <article class="card wiki-card">
+            <div>
+              <h3>Configuring Drives</h3>
+              <p>Connect Google Drive, OneDrive, Dropbox, WebDAV, SFTP, S3, and Crypt E2EE vaults.</p>
+            </div>
+            <a href="https://gitlab.com/leonardobani/unifycloud/-/wikis/Configuring-Drives">Open Configuring Drives</a>
+          </article>
+
+          <article class="card wiki-card">
+            <div>
+              <h3>OAuth 2.0 Setup Guide</h3>
+              <p>Understand the 3-tier authentication model and use your own Google, Azure, or Dropbox Client ID.</p>
+            </div>
+            <a href="https://gitlab.com/leonardobani/unifycloud/-/wikis/OAuth-Setup-Guide">Open OAuth Setup Guide</a>
+          </article>
+
+          <article class="card wiki-card">
+            <div>
+              <h3>Setting Up Sync</h3>
+              <p>Configure incremental backups, 1:1 mirror syncs, schedules, and folder presets.</p>
+            </div>
+            <a href="https://gitlab.com/leonardobani/unifycloud/-/wikis/Setting-up-Sync">Open Sync Guide</a>
+          </article>
+
+          <article class="card wiki-card">
+            <div>
+              <h3>Security &amp; App Lock</h3>
+              <p>Zero-plaintext in-RAM storage, OS Keychain/Keystore, PIN/Biometric lock, and Rclone Crypt.</p>
+            </div>
+            <a href="https://gitlab.com/leonardobani/unifycloud/-/wikis/Security-and-App-Lock">Open Security Guide</a>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <p style="margin: 0;">&copy; 2026 Leonardo Bani &middot; Licensed under GPL-3.0</p>
+      <ul class="footer-links">
+        <li><a href="privacy.html">Privacy Policy</a></li>
+        <li><a href="terms.html">Terms &amp; Support</a></li>
+        <li><a href="https://gitlab.com/leonardobani/unifycloud/-/wikis/home">Wiki</a></li>
+        <li><a href="https://gitlab.com/leonardobani/unifycloud/-/issues">Issue Tracker</a></li>
+        <li><a href="https://gitlab.com/leonardobani/unifycloud">GitLab</a></li>
+      </ul>
+    </div>
+  </footer>
+</body>
+</html>

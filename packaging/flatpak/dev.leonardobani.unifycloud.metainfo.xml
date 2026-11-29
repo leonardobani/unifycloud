@@ -8,8 +8,9 @@
   <developer id="dev.leonardobani">
     <name>Leonardo Bani</name>
   </developer>
-  <url type="homepage">https://gitlab.com/leonardobani/unifycloud</url>
+  <url type="homepage">https://leonardobani.gitlab.io/unifycloud/</url>
   <url type="vcs-browser">https://gitlab.com/leonardobani/unifycloud</url>
+  <url type="bugtracker">https://gitlab.com/leonardobani/unifycloud/-/issues</url>
   <url type="help">https://gitlab.com/leonardobani/unifycloud/-/wikis/home</url>
   <description>
     <p>

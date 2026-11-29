@@ -4,6 +4,8 @@
 
 It aggregates **Google Drive**, **Dropbox**, **Microsoft OneDrive**, **Nextcloud / WebDAV**, **SSH / SFTP**, **Amazon S3 (and S3-compatible)**, **Local Filesystem**, and **client-side AES-256 Crypt Vaults** into a single unified desktop and mobile experience.
 
+🌐 **[Website](https://leonardobani.gitlab.io/unifycloud/)** · 📚 **[GitLab Wiki](https://gitlab.com/leonardobani/unifycloud/-/wikis/home)** · 🛡️ **[Privacy Policy](https://leonardobani.gitlab.io/unifycloud/privacy.html)** · 📄 **[Terms & Support](https://leonardobani.gitlab.io/unifycloud/terms.html)**
+
 ---
 
 ## 🌟 Key Features
