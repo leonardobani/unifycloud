@@ -27,95 +27,105 @@ class MainScaffold extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isDesktop = constraints.maxWidth > 768;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        if (navigationShell.currentIndex == 2) {
+          // Pressing Back on Sync navigates back to Home instead of exiting.
+          navigationShell.goBranch(0);
+        }
+      },
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isDesktop = constraints.maxWidth > 768;
 
-        if (isDesktop) {
-          return Scaffold(
-            body: Row(
-              children: [
-                NavigationRail(
-                  selectedIndex: navigationShell.currentIndex,
-                  onDestinationSelected: _onDestinationSelected,
-                  extended: constraints.maxWidth > 1000,
-                  leading: const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 20.0),
-                    child: UnifyCloudLogo(size: 32),
-                  ),
-                  destinations: [
-                    NavigationRailDestination(
-                      icon: const Icon(Icons.home_outlined),
-                      selectedIcon: const Icon(Icons.home),
-                      label: Text(l10n.home),
+          if (isDesktop) {
+            return Scaffold(
+              body: Row(
+                children: [
+                  NavigationRail(
+                    selectedIndex: navigationShell.currentIndex,
+                    onDestinationSelected: _onDestinationSelected,
+                    extended: constraints.maxWidth > 1000,
+                    leading: const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 20.0),
+                      child: UnifyCloudLogo(size: 32),
                     ),
-                    NavigationRailDestination(
-                      icon: const Icon(Icons.folder_outlined),
-                      selectedIcon: const Icon(Icons.folder),
-                      label: Text(l10n.explorer),
-                    ),
-                    NavigationRailDestination(
-                      icon: const Icon(Icons.sync_outlined),
-                      selectedIcon: const Icon(Icons.sync),
-                      label: Text(l10n.sync),
-                    ),
-                  ],
-                ),
-                const VerticalDivider(thickness: 1, width: 1),
-                Expanded(
-                  child: Stack(
-                    children: [
-                      Positioned.fill(child: navigationShell),
-                      const Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        child: TransferFloatingBar(),
+                    destinations: [
+                      NavigationRailDestination(
+                        icon: const Icon(Icons.home_outlined),
+                        selectedIcon: const Icon(Icons.home),
+                        label: Text(l10n.home),
+                      ),
+                      NavigationRailDestination(
+                        icon: const Icon(Icons.folder_outlined),
+                        selectedIcon: const Icon(Icons.folder),
+                        label: Text(l10n.explorer),
+                      ),
+                      NavigationRailDestination(
+                        icon: const Icon(Icons.sync_outlined),
+                        selectedIcon: const Icon(Icons.sync),
+                        label: Text(l10n.sync),
                       ),
                     ],
                   ),
+                  const VerticalDivider(thickness: 1, width: 1),
+                  Expanded(
+                    child: Stack(
+                      children: [
+                        Positioned.fill(child: navigationShell),
+                        const Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          child: TransferFloatingBar(),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }
+
+          // Mobile Layout
+          return Scaffold(
+            body: Stack(
+              children: [
+                Positioned.fill(child: navigationShell),
+                const Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: TransferFloatingBar(),
+                ),
+              ],
+            ),
+            bottomNavigationBar: NavigationBar(
+              selectedIndex: navigationShell.currentIndex,
+              onDestinationSelected: _onDestinationSelected,
+              destinations: [
+                NavigationDestination(
+                  icon: const Icon(Icons.home_outlined),
+                  selectedIcon: const Icon(Icons.home),
+                  label: l10n.home,
+                ),
+                NavigationDestination(
+                  icon: const Icon(Icons.folder_outlined),
+                  selectedIcon: const Icon(Icons.folder),
+                  label: l10n.explorer,
+                ),
+                NavigationDestination(
+                  icon: const Icon(Icons.sync_outlined),
+                  selectedIcon: const Icon(Icons.sync),
+                  label: l10n.sync,
                 ),
               ],
             ),
           );
-        }
-
-        // Mobile Layout
-        return Scaffold(
-          body: Stack(
-            children: [
-              Positioned.fill(child: navigationShell),
-              const Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: TransferFloatingBar(),
-              ),
-            ],
-          ),
-          bottomNavigationBar: NavigationBar(
-            selectedIndex: navigationShell.currentIndex,
-            onDestinationSelected: _onDestinationSelected,
-            destinations: [
-              NavigationDestination(
-                icon: const Icon(Icons.home_outlined),
-                selectedIcon: const Icon(Icons.home),
-                label: l10n.home,
-              ),
-              NavigationDestination(
-                icon: const Icon(Icons.folder_outlined),
-                selectedIcon: const Icon(Icons.folder),
-                label: l10n.explorer,
-              ),
-              NavigationDestination(
-                icon: const Icon(Icons.sync_outlined),
-                selectedIcon: const Icon(Icons.sync),
-                label: l10n.sync,
-              ),
-            ],
-          ),
-        );
-      },
+        },
+      ),
     );
   }
 }

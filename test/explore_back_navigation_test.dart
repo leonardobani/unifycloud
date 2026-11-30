@@ -13,6 +13,7 @@ import 'package:unifycloud/src/services/rclone_service.dart';
 import 'package:unifycloud/src/ui/screens/file_explorer_screen.dart';
 import 'package:unifycloud/src/ui/screens/home_screen.dart';
 import 'package:unifycloud/src/ui/screens/main_scaffold.dart';
+import 'package:unifycloud/src/ui/screens/sync_rules_screen.dart';
 
 class _FakeRcloneService extends Fake implements RcloneService {
   @override
@@ -116,6 +117,7 @@ GoRouter _buildTestRouter({String initialLocation = '/explorer'}) {
   final rootKey = GlobalKey<NavigatorState>();
   final homeKey = GlobalKey<NavigatorState>();
   final explorerKey = GlobalKey<NavigatorState>();
+  final syncKey = GlobalKey<NavigatorState>();
 
   return GoRouter(
     navigatorKey: rootKey,
@@ -141,6 +143,16 @@ GoRouter _buildTestRouter({String initialLocation = '/explorer'}) {
                 path: '/explorer',
                 pageBuilder: (context, state) =>
                     const NoTransitionPage(child: FileExplorerScreen()),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            navigatorKey: syncKey,
+            routes: [
+              GoRoute(
+                path: '/sync',
+                pageBuilder: (context, state) =>
+                    const NoTransitionPage(child: SyncRulesScreen()),
               ),
             ],
           ),
@@ -273,6 +285,44 @@ void main() {
       await tester.pumpAndSettle();
       expect(primary.navigateUpCount + secondary.navigateUpCount, beforeCount);
       expect(find.byType(FileExplorerScreen), findsOneWidget);
+    });
+
+    testWidgets(
+        'System back on Sync tab navigates to Home tab and never exits app from Home',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(400, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final router = _buildTestRouter(initialLocation: '/sync');
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            cloudAccountsProvider.overrideWith(
+              () => _TestCloudAccountsNotifier(const CloudAccountsState()),
+            ),
+          ],
+          child: MaterialApp.router(
+            routerConfig: router,
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: appLocalizationsDelegates,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SyncRulesScreen), findsOneWidget);
+
+      // Back from Sync moves to Home tab instead of exiting
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await tester.pumpAndSettle();
+      expect(find.byType(HomeScreen), findsOneWidget);
+
+      // Repeated Back on Home is absorbed and never exits the app
+      expect(await tester.binding.handlePopRoute(), isTrue);
+      await tester.pumpAndSettle();
+      expect(find.byType(HomeScreen), findsOneWidget);
     });
 
     testWidgets(
