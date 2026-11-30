@@ -178,57 +178,18 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
 
     setState(() => _openingItemKey = itemKey);
 
-    BuildContext? dialogContext;
-    var dialogOpen = false;
-    final indicatorTimer = Timer(const Duration(milliseconds: 150), () {
-      if (!mounted || _openingItemKey != itemKey) return;
-      dialogOpen = true;
-      unawaited(
-        showDialog<void>(
-          context: context,
-          barrierDismissible: false,
-          builder: (ctx) {
-            dialogContext = ctx;
-            return PopScope(
-              canPop: false,
-              child: AlertDialog(
-                content: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const CircularProgressIndicator(),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Text(
-                        ctx.l10n.downloadingForExternalOpen(item.name),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
-      );
-    });
-
-    try {
-      await ref.read(fileOpenerServiceProvider).openCloudItem(
-            context: context,
-            item: item,
-            remote: remote,
-            currentPath: '',
-          );
-    } finally {
-      indicatorTimer.cancel();
-      if (dialogOpen && dialogContext != null && dialogContext!.mounted) {
-        Navigator.of(dialogContext!).pop();
-      }
-      if (mounted) {
-        setState(() => _openingItemKey = null);
-      }
-    }
+    await FileOpenerService.openCloudItemWithProgressDialog(
+      context: context,
+      opener: ref.read(fileOpenerServiceProvider),
+      item: item,
+      remote: remote,
+      currentPath: '',
+      onSettled: () {
+        if (mounted) {
+          setState(() => _openingItemKey = null);
+        }
+      },
+    );
   }
 
   Future<void> _deleteItem(

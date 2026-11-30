@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../l10n/l10n_extension.dart';
 import '../models/cloud_models.dart';
+import '../models/transfer_models.dart';
 import '../providers/cloud_accounts_provider.dart';
 import '../providers/file_explorer_provider.dart';
 import 'rclone_service.dart';
@@ -280,6 +282,176 @@ class FileOpenerService {
     }
   }
 
+  String? _activeDownloadJobId;
+  File? _activeDownloadPartialFile;
+  bool _cancelRequested = false;
+
+  /// Requests cancellation of any in-flight preview download initiated by [openCloudItem].
+  Future<void> cancelCurrentOpen() async {
+    _cancelRequested = true;
+    final jobId = _activeDownloadJobId;
+    _activeDownloadJobId = null;
+    final partial = _activeDownloadPartialFile;
+    if (jobId != null) {
+      try {
+        await rcloneService.cancelTransfer(jobId);
+      } catch (_) {}
+    }
+    if (partial != null && partial.existsSync()) {
+      try {
+        partial.deleteSync();
+      } catch (_) {}
+    }
+  }
+
+  /// Opens [item] using [opener] while showing a deferred, cancelable blocking
+  /// circular progress dialog if downloading takes longer than 150ms.
+  static Future<void> openCloudItemWithProgressDialog({
+    required BuildContext context,
+    required FileOpenerService opener,
+    required CloudItem item,
+    String? remote,
+    String? currentPath,
+    VoidCallback? onSettled,
+  }) async {
+    if (item.isDir) {
+      onSettled?.call();
+      return;
+    }
+
+    BuildContext? dialogContext;
+    var dialogOpen = false;
+    var cancelled = false;
+
+    void handleCancelPressed() {
+      if (cancelled) return;
+      cancelled = true;
+      try {
+        unawaited(opener.cancelCurrentOpen());
+      } catch (_) {}
+      if (dialogOpen && dialogContext != null && dialogContext!.mounted) {
+        Navigator.of(dialogContext!).pop();
+        dialogOpen = false;
+      }
+      onSettled?.call();
+    }
+
+    final indicatorTimer = Timer(const Duration(milliseconds: 150), () {
+      if (cancelled || !context.mounted) return;
+      dialogOpen = true;
+      unawaited(
+        showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) {
+            dialogContext = ctx;
+            return PopScope(
+              canPop: false,
+              child: AlertDialog(
+                content: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const CircularProgressIndicator(),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Text(
+                        ctx.l10n.downloadingForExternalOpen(item.name),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+                actions: [
+                  TextButton(
+                    key: const ValueKey('file_open_cancel_button'),
+                    onPressed: handleCancelPressed,
+                    child: Text(ctx.l10n.cancel),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      );
+    });
+
+    try {
+      await opener.openCloudItem(
+        context: context,
+        item: item,
+        remote: remote,
+        currentPath: currentPath,
+      );
+    } finally {
+      indicatorTimer.cancel();
+      if (dialogOpen && dialogContext != null && dialogContext!.mounted) {
+        Navigator.of(dialogContext!).pop();
+        dialogOpen = false;
+      }
+      if (!cancelled) {
+        onSettled?.call();
+      }
+    }
+  }
+
+  Future<bool> _downloadToPreviewCache({
+    required String remote,
+    required String fullSrcPath,
+    required File cachedFile,
+  }) async {
+    _cancelRequested = false;
+    _activeDownloadPartialFile = cachedFile;
+    _activeDownloadJobId = null;
+
+    try {
+      final job = await rcloneService.startTransfer(
+        srcRemote: remote,
+        srcPath: fullSrcPath,
+        dstRemote: '',
+        dstPath: cachedFile.path,
+      );
+      _activeDownloadJobId = job.id;
+
+      if (_cancelRequested) {
+        await cancelCurrentOpen();
+        return false;
+      }
+
+      while (!_cancelRequested) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        if (_cancelRequested) {
+          await cancelCurrentOpen();
+          return false;
+        }
+        final progress = await rcloneService.getTransferProgress(job.id);
+        if (progress == null) {
+          return cachedFile.existsSync();
+        }
+        if (progress.status == TransferStatus.completed) {
+          return true;
+        }
+        if (progress.status == TransferStatus.cancelled) {
+          if (cachedFile.existsSync()) {
+            try {
+              cachedFile.deleteSync();
+            } catch (_) {}
+          }
+          return false;
+        }
+        if (progress.status == TransferStatus.failed) {
+          throw Exception(progress.error ?? 'Transfer failed');
+        }
+      }
+
+      await cancelCurrentOpen();
+      return false;
+    } finally {
+      _activeDownloadJobId = null;
+      _activeDownloadPartialFile = null;
+    }
+  }
+
   /// Opens [item] using the system's preferred app.
   /// If the item is already on local disk, it opens it directly without copying.
   /// If the item is on a remote cloud, it downloads it to the temporary preview cache first.
@@ -291,6 +463,7 @@ class FileOpenerService {
     bool isQuickPeek = false,
   }) async {
     if (item.isDir) return;
+    _cancelRequested = false;
 
     final effectiveRemote = remote ?? ref?.read(fileExplorerProvider).currentRemote ?? '';
     final isLocal = _isLocalRemote(effectiveRemote);
@@ -351,36 +524,17 @@ class FileOpenerService {
       final isCached = cachedFile.existsSync() && cachedFile.lengthSync() == item.size;
 
       if (!isCached) {
-        if (context != null && context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Row(
-                children: [
-                  const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      context.l10n.downloadingForExternalOpen(item.name),
-                    ),
-                  ),
-                ],
-              ),
-              duration: const Duration(seconds: 2),
-            ),
-          );
-        }
-
-        await rcloneService.copyFile(
-          srcRemote: effectiveRemote,
-          srcPath: fullSrcPath,
-          dstRemote: '',
-          dstPath: cachedFile.path,
+        final completed = await _downloadToPreviewCache(
+          remote: effectiveRemote,
+          fullSrcPath: fullSrcPath,
+          cachedFile: cachedFile,
         );
+        if (!completed || _cancelRequested) {
+          return;
+        }
       }
+
+      if (_cancelRequested) return;
 
       // Open with system application
       final result = await _openFile(cachedFile.path);
@@ -388,6 +542,7 @@ class FileOpenerService {
         _handleOpenResult(context, item, result);
       }
     } catch (e) {
+      if (_cancelRequested) return;
       if (context != null && context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(

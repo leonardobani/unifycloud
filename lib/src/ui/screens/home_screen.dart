@@ -50,11 +50,14 @@ class HomeScreen extends ConsumerWidget {
           children: [
             const UnifyCloudLogo(size: 30),
             const SizedBox(width: 10),
-            Text(
-              l10n.appTitle,
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
+            Flexible(
+              child: Text(
+                l10n.appTitle,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+              ),
             ),
           ],
         ),
@@ -601,12 +604,13 @@ class _PinnedFavoritesCard extends ConsumerWidget {
     if (fav.isDir) {
       _openInExplorer(context, ref, fav);
     } else {
-      ref.read(fileOpenerServiceProvider).openCloudItem(
-            context: context,
-            item: fav.toCloudItem(),
-            remote: fav.remote,
-            currentPath: '',
-          );
+      FileOpenerService.openCloudItemWithProgressDialog(
+        context: context,
+        opener: ref.read(fileOpenerServiceProvider),
+        item: fav.toCloudItem(),
+        remote: fav.remote,
+        currentPath: '',
+      );
     }
   }
 

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
@@ -7,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path/path.dart' as p;
 import 'package:unifycloud/src/models/cloud_models.dart';
+import 'package:unifycloud/src/models/transfer_models.dart';
 import 'package:unifycloud/src/providers/cloud_accounts_provider.dart';
 import 'package:unifycloud/src/providers/file_explorer_provider.dart';
 import 'package:unifycloud/src/services/file_opener_service.dart';
@@ -15,7 +17,11 @@ import 'package:unifycloud/src/ui/screens/file_explorer_screen.dart';
 
 class MockRcloneService extends RcloneService {
   final List<Map<String, dynamic>> copyCalls = [];
+  final List<Map<String, dynamic>> startTransferCalls = [];
+  final List<String> cancelledJobIds = [];
   bool throwOnCopy = false;
+  bool keepDownloadPending = false;
+  int _nextJobNum = 1;
 
   @override
   Future<void> copyFile({
@@ -38,6 +44,70 @@ class MockRcloneService extends RcloneService {
       f.createSync(recursive: true);
       f.writeAsBytesSync(List.filled(100, 1));
     }
+  }
+
+  @override
+  Future<TransferJob> startTransfer({
+    required String srcRemote,
+    required String srcPath,
+    required String dstRemote,
+    required String dstPath,
+    bool isMove = false,
+  }) async {
+    final jobId = 'open_job_${_nextJobNum++}';
+    startTransferCalls.add({
+      'id': jobId,
+      'srcRemote': srcRemote,
+      'srcPath': srcPath,
+      'dstRemote': dstRemote,
+      'dstPath': dstPath,
+    });
+    if (throwOnCopy) {
+      throw Exception('Copy download failed');
+    }
+    final f = File(dstPath);
+    if (!f.existsSync()) {
+      f.createSync(recursive: true);
+      f.writeAsBytesSync(List.filled(100, 1));
+    }
+    return TransferJob(
+      id: jobId,
+      srcRemote: srcRemote,
+      srcPath: srcPath,
+      dstRemote: dstRemote,
+      dstPath: dstPath,
+      status: keepDownloadPending
+          ? TransferStatus.running
+          : TransferStatus.completed,
+      percentage: keepDownloadPending ? 25 : 100,
+    );
+  }
+
+  @override
+  Future<TransferJob?> getTransferProgress(String jobId) async {
+    final call = startTransferCalls.where((c) => c['id'] == jobId).firstOrNull;
+    if (call == null) return null;
+    final cancelled = cancelledJobIds.contains(jobId);
+    final status = cancelled
+        ? TransferStatus.cancelled
+        : (keepDownloadPending
+            ? TransferStatus.running
+            : TransferStatus.completed);
+    return TransferJob(
+      id: jobId,
+      srcRemote: call['srcRemote'] as String,
+      srcPath: call['srcPath'] as String,
+      dstRemote: call['dstRemote'] as String,
+      dstPath: call['dstPath'] as String,
+      status: status,
+      percentage: status == TransferStatus.completed ? 100 : 25,
+    );
+  }
+
+  @override
+  Future<bool> cancelTransfer(String jobId) async {
+    cancelledJobIds.add(jobId);
+    return true;
   }
 }
 
@@ -88,6 +158,31 @@ class FakeFileExplorerNotifier extends Notifier<FileExplorerState>
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _CancelableSlowFileOpenerService extends FileOpenerService {
+  _CancelableSlowFileOpenerService({
+    required super.rcloneService,
+    required this.completer,
+  });
+
+  final Completer<void> completer;
+  int cancelCalls = 0;
+
+  @override
+  Future<void> openCloudItem({
+    BuildContext? context,
+    required CloudItem item,
+    String? remote,
+    String? currentPath,
+    bool isQuickPeek = false,
+  }) =>
+      completer.future;
+
+  @override
+  Future<void> cancelCurrentOpen() async {
+    cancelCalls++;
+  }
 }
 
 class FakeCloudAccountsNotifier extends Notifier<CloudAccountsState>
@@ -192,13 +287,46 @@ void main() {
         currentPath: '/Work',
       );
 
-      expect(mockRclone.copyCalls, hasLength(1));
-      expect(mockRclone.copyCalls.first['srcRemote'], equals('MyDrive'));
-      expect(mockRclone.copyCalls.first['srcPath'], equals('Work/document.pdf'));
-      expect(mockRclone.copyCalls.first['dstRemote'], equals(''));
+      expect(mockRclone.startTransferCalls, hasLength(1));
+      expect(mockRclone.startTransferCalls.first['srcRemote'], equals('MyDrive'));
+      expect(mockRclone.startTransferCalls.first['srcPath'], equals('Work/document.pdf'));
+      expect(mockRclone.startTransferCalls.first['dstRemote'], equals(''));
       final expectedPath = p.join(cachedDir.path, 'document.pdf');
-      expect(mockRclone.copyCalls.first['dstPath'], equals(expectedPath));
+      expect(mockRclone.startTransferCalls.first['dstPath'], equals(expectedPath));
       expect(openedFiles, equals([expectedPath]));
+    });
+
+    test('cancelCurrentOpen aborts download transfer, removes partial file, and skips open',
+        () async {
+      mockRclone.keepDownloadPending = true;
+      final service = FileOpenerService(
+        rcloneService: mockRclone,
+        getTempDir: () async => tempDir,
+        openFile: (path) async {
+          openedFiles.add(path);
+          return mockResult;
+        },
+      );
+
+      final future = service.openCloudItem(
+        item: const CloudItem(
+          name: 'big.iso',
+          path: 'Work/big.iso',
+          size: 4096,
+          isDir: false,
+        ),
+        remote: 'MyDrive',
+        currentPath: '',
+      );
+
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      await service.cancelCurrentOpen();
+      await future;
+
+      expect(mockRclone.cancelledJobIds, equals(['open_job_1']));
+      expect(openedFiles, isEmpty);
+      final partial = File(p.join(tempDir.path, 'unifycloud_previews', 'MyDrive', 'big.iso'));
+      expect(partial.existsSync(), isFalse);
     });
 
     test('ignores directories when openCloudItem is called', () async {
@@ -462,6 +590,70 @@ void main() {
       expect(fakeFileOpener.recordedOpens.last.item.name, equals('notes.txt'));
       expect(fakeFileOpener.recordedOpens.last.remote, equals('MyDrive'));
       expect(fakeFileOpener.recordedOpens.last.currentPath, equals('Work'));
+    });
+
+    testWidgets(
+        'FileExplorerScreen displays cancelable circular progress dialog and closes immediately on Cancel',
+        (tester) async {
+      final mockRclone = MockRcloneService();
+      final completer = Completer<void>();
+      final slowOpener = _CancelableSlowFileOpenerService(
+        rcloneService: mockRclone,
+        completer: completer,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            rcloneServiceProvider.overrideWithValue(mockRclone),
+            fileOpenerServiceProvider.overrideWithValue(slowOpener),
+            fileExplorerProvider.overrideWith(
+              () => FakeFileExplorerNotifier(
+                const FileExplorerState(
+                  currentRemote: 'MyDrive',
+                  currentPath: 'Work',
+                  items: [
+                    CloudItem(
+                      name: 'movie.mkv',
+                      path: 'Work/movie.mkv',
+                      size: 102400,
+                      isDir: false,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            cloudAccountsProvider.overrideWith(
+              () => FakeCloudAccountsNotifier(
+                const CloudAccountsState(
+                  remotes: [CloudRemote(name: 'MyDrive', type: 'drive')],
+                ),
+              ),
+            ),
+          ],
+          child: const MaterialApp(
+            home: FileExplorerScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('movie.mkv'));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump();
+
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      final cancelBtn = find.byKey(const ValueKey('file_open_cancel_button'));
+      expect(cancelBtn, findsOneWidget);
+
+      await tester.tap(cancelBtn);
+      await tester.pumpAndSettle();
+
+      expect(slowOpener.cancelCalls, equals(1));
+      expect(find.byType(AlertDialog), findsNothing);
+
+      completer.complete();
+      await tester.pumpAndSettle();
     });
 
     test('isPdf accurately detects PDF files by extension or mimeType', () {

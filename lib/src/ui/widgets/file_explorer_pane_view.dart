@@ -1764,12 +1764,15 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                 } else if (item.isDir) {
                   ref.read(widget.provider.notifier).navigateTo(item.path);
                 } else {
-                  ref.read(fileOpenerServiceProvider).openCloudItem(
-                        context: context,
-                        item: item,
-                        remote: state.currentRemote,
-                        currentPath: state.currentPath,
-                      );
+                  unawaited(
+                    FileOpenerService.openCloudItemWithProgressDialog(
+                      context: context,
+                      opener: ref.read(fileOpenerServiceProvider),
+                      item: item,
+                      remote: state.currentRemote,
+                      currentPath: state.currentPath,
+                    ),
+                  );
                 }
               },
             ),
@@ -1863,12 +1866,15 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                 } else if (item.isDir) {
                   ref.read(widget.provider.notifier).navigateTo(item.path);
                 } else {
-                  ref.read(fileOpenerServiceProvider).openCloudItem(
-                        context: context,
-                        item: item,
-                        remote: state.currentRemote,
-                        currentPath: state.currentPath,
-                      );
+                  unawaited(
+                    FileOpenerService.openCloudItemWithProgressDialog(
+                      context: context,
+                      opener: ref.read(fileOpenerServiceProvider),
+                      item: item,
+                      remote: state.currentRemote,
+                      currentPath: state.currentPath,
+                    ),
+                  );
                 }
               },
               child: Stack(
@@ -2146,12 +2152,13 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
       case 'select':
         ref.read(widget.provider.notifier).toggleSelection(item.path);
       case 'open_with':
-        await ref.read(fileOpenerServiceProvider).openCloudItem(
-              context: context,
-              item: item,
-              remote: state.currentRemote,
-              currentPath: state.currentPath,
-            );
+        await FileOpenerService.openCloudItemWithProgressDialog(
+          context: context,
+          opener: ref.read(fileOpenerServiceProvider),
+          item: item,
+          remote: state.currentRemote,
+          currentPath: state.currentPath,
+        );
       case 'download':
         _handleBatchDownload(state.copyWith(selectedPaths: {item.path}));
       case 'toggle_favorite':
