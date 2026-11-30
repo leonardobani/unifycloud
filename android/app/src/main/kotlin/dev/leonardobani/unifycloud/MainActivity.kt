@@ -1,10 +1,13 @@
 package dev.leonardobani.unifycloud
 
 import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
@@ -14,11 +17,32 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "dev.leonardobani.unifycloud/storage_permission"
+        private const val TRANSFER_NOTIFICATION_CHANNEL_ID = "unifycloud_transfers"
         private const val REQUEST_CODE_MANAGE_STORAGE = 4101
         private const val REQUEST_CODE_LEGACY_STORAGE = 4102
     }
 
     private var pendingPermissionResult: MethodChannel.Result? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        createTransferNotificationChannel()
+    }
+
+    private fun createTransferNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                TRANSFER_NOTIFICATION_CHANNEL_ID,
+                "UnifyCloud Transfers",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Shows progress for background cloud file transfers"
+                setShowBadge(false)
+            }
+            val manager = getSystemService(NotificationManager::class.java)
+            manager?.createNotificationChannel(channel)
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)

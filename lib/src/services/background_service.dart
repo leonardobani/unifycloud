@@ -16,14 +16,13 @@ final appBackgroundServiceProvider = Provider<AppBackgroundService>((ref) {
 /// Top-level background entrypoint for Android and iOS foreground service.
 @pragma('vm:entry-point')
 void onStart(ServiceInstance service) {
-  DartPluginRegistrant.ensureInitialized();
-
   // Listen to transfer progress updates dispatched from the main app isolate
   service.on('updateTransferProgress').listen((event) async {
     if (event == null) return;
     final activeCount = event['activeCount'] as int? ?? 0;
     final formattedSpeed = event['formattedSpeed'] as String? ?? '0 B/s';
     final percentage = event['averagePercentage'] as int? ?? 0;
+    final customTitle = event['title'] as String?;
     final langCode = event['locale'] as String?;
     final l10n = resolveAppLocalizations(
       langCode != null && langCode.isNotEmpty ? Locale(langCode) : null,
@@ -32,12 +31,16 @@ void onStart(ServiceInstance service) {
     if (service is AndroidServiceInstance) {
       if (await service.isForegroundService() == false) {
         await service.setAsForegroundService();
+        // Set initial foreground notification info only on entry into foreground mode
+        // so AppNotificationService owns subsequent ID 9876 updates (progress bar + logo)
+        // without dual-writer flashing.
+        await service.setForegroundNotificationInfo(
+          title: (customTitle != null && customTitle.isNotEmpty)
+              ? customTitle
+              : '${l10n.appTitle}: ${l10n.activeTransfersCount(activeCount)}',
+          content: l10n.bgNotificationProgressContent(formattedSpeed, percentage),
+        );
       }
-
-      await service.setForegroundNotificationInfo(
-        title: '${l10n.appTitle}: ${l10n.activeTransfersCount(activeCount)}',
-        content: l10n.bgNotificationProgressContent(formattedSpeed, percentage),
-      );
     }
   });
 
@@ -134,6 +137,7 @@ class AppBackgroundService {
     required double totalSpeed,
     required int averagePercentage,
     required String formattedSpeed,
+    String? customTitle,
     Locale? locale,
   }) async {
     if (!isSupported) return;
@@ -149,6 +153,7 @@ class AppBackgroundService {
         'totalSpeed': totalSpeed,
         'averagePercentage': averagePercentage,
         'formattedSpeed': formattedSpeed,
+        'title': ?customTitle,
         if (locale != null) 'locale': locale.languageCode,
       });
     } catch (e) {
