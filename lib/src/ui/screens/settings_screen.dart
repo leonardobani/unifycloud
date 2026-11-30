@@ -11,6 +11,7 @@ import '../../providers/app_lock_provider.dart';
 import '../../providers/cloud_accounts_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../services/app_lock_service.dart';
+import '../../services/notification_service.dart';
 import '../../services/rclone_service.dart';
 import '../../services/secure_config_service.dart';
 import '../../utils/url_utils.dart';
@@ -104,6 +105,10 @@ class SettingsScreen extends ConsumerWidget {
 
           // Section 2: File & Esplorazione
           _buildFilesCard(context, settings, settingsNotifier, l10n),
+          const SizedBox(height: 16),
+
+          // Section 3: Notifiche & Segnalazione Errori
+          _buildNotificationsCard(context, ref, settings, settingsNotifier, l10n),
           const SizedBox(height: 16),
 
           // Section 3: Desktop & Sistema (Avvio automatico & System Tray)
@@ -501,6 +506,86 @@ class SettingsScreen extends ConsumerWidget {
       case LongPressAction.cut:
         return l10n.longPressActionCutDesc;
     }
+  }
+
+  /// Notification and bug-report alert preferences card.
+  Widget _buildNotificationsCard(
+    BuildContext context,
+    WidgetRef ref,
+    AppSettings settings,
+    SettingsNotifier notifier,
+    AppLocalizations l10n,
+  ) {
+    return Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.notifications_outlined,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  l10n.notificationsTitle,
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+          ),
+          SwitchListTile(
+            key: const ValueKey('settings_transfer_notifications_switch'),
+            title: Text(l10n.transferNotificationsTitle),
+            subtitle: Text(l10n.transferNotificationsSubtitle),
+            secondary: const Icon(Icons.swap_vert_circle_outlined),
+            value: settings.transferNotificationsEnabled,
+            onChanged: (val) async {
+              await notifier.setTransferNotificationsEnabled(val);
+              if (val) {
+                await ref
+                    .read(appNotificationServiceProvider)
+                    .requestPermissionsIfNeeded();
+              }
+            },
+          ),
+          const Divider(height: 1),
+          SwitchListTile(
+            key: const ValueKey('settings_sync_notifications_switch'),
+            title: Text(l10n.syncNotificationsTitle),
+            subtitle: Text(l10n.syncNotificationsSubtitle),
+            secondary: const Icon(Icons.sync_outlined),
+            value: settings.syncNotificationsEnabled,
+            onChanged: (val) async {
+              await notifier.setSyncNotificationsEnabled(val);
+              if (val) {
+                await ref
+                    .read(appNotificationServiceProvider)
+                    .requestPermissionsIfNeeded();
+              }
+            },
+          ),
+          const Divider(height: 1),
+          SwitchListTile(
+            key: const ValueKey('settings_error_notifications_switch'),
+            title: Text(l10n.errorNotificationsTitle),
+            subtitle: Text(l10n.errorNotificationsSubtitle),
+            secondary: const Icon(Icons.bug_report_outlined),
+            value: settings.errorNotificationsEnabled,
+            onChanged: (val) async {
+              await notifier.setErrorNotificationsEnabled(val);
+              if (val) {
+                await ref
+                    .read(appNotificationServiceProvider)
+                    .requestPermissionsIfNeeded();
+              }
+            },
+          ),
+        ],
+      ),
+    );
   }
 
   /// File explorer preferences and download directory card.

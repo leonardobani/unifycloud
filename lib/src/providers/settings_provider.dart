@@ -177,6 +177,21 @@ class SettingsNotifier extends Notifier<AppSettings> {
     await _persist(state.copyWith(minimizeToTray: enabled));
   }
 
+  /// Enables or disables upload/download completion notifications.
+  Future<void> setTransferNotificationsEnabled(bool enabled) async {
+    await _persist(state.copyWith(transferNotificationsEnabled: enabled));
+  }
+
+  /// Enables or disables folder sync progress and completion notifications.
+  Future<void> setSyncNotificationsEnabled(bool enabled) async {
+    await _persist(state.copyWith(syncNotificationsEnabled: enabled));
+  }
+
+  /// Enables or disables critical error & GitLab bug-report notifications.
+  Future<void> setErrorNotificationsEnabled(bool enabled) async {
+    await _persist(state.copyWith(errorNotificationsEnabled: enabled));
+  }
+
   /// Changes the application language ('en', 'it', 'fr', 'pl', 'es', 'ar', 'system').
   Future<void> setLanguage(String lang) async {
     await _persist(state.copyWith(language: lang));

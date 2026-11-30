@@ -835,7 +835,7 @@ void main() {
     testWidgets(
         'SettingsScreen App Lock toggle enables PIN, updates biometrics & timeout, changes PIN, and disables cleanly',
         (tester) async {
-      await tester.binding.setSurfaceSize(const Size(800, 1800));
+      await tester.binding.setSurfaceSize(const Size(800, 2400));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
       final storage = FakeSecureStorage();

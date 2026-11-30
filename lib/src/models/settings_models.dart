@@ -39,6 +39,9 @@ class AppSettings {
     this.autoLockTimeoutMinutes = 0,
     this.autostartOnBoot = false,
     this.minimizeToTray = true,
+    this.transferNotificationsEnabled = true,
+    this.syncNotificationsEnabled = true,
+    this.errorNotificationsEnabled = true,
     this.language = 'en',
     this.longPressAction = LongPressAction.select,
   });
@@ -85,6 +88,12 @@ class AppSettings {
           json['auto_lock_timeout_minutes'] as int? ?? 0,
       autostartOnBoot: json['autostart_on_boot'] as bool? ?? false,
       minimizeToTray: json['minimize_to_tray'] as bool? ?? true,
+      transferNotificationsEnabled:
+          json['transfer_notifications_enabled'] as bool? ?? true,
+      syncNotificationsEnabled:
+          json['sync_notifications_enabled'] as bool? ?? true,
+      errorNotificationsEnabled:
+          json['error_notifications_enabled'] as bool? ?? true,
       language: json['language'] as String? ?? 'en',
       longPressAction: longPressAction,
     );
@@ -101,6 +110,9 @@ class AppSettings {
   final int autoLockTimeoutMinutes;
   final bool autostartOnBoot;
   final bool minimizeToTray;
+  final bool transferNotificationsEnabled;
+  final bool syncNotificationsEnabled;
+  final bool errorNotificationsEnabled;
   final String language; // 'en', 'it', 'fr', 'pl', 'es', 'ar', or 'system'
   final LongPressAction longPressAction;
 
@@ -143,6 +155,9 @@ class AppSettings {
     int? autoLockTimeoutMinutes,
     bool? autostartOnBoot,
     bool? minimizeToTray,
+    bool? transferNotificationsEnabled,
+    bool? syncNotificationsEnabled,
+    bool? errorNotificationsEnabled,
     String? language,
     LongPressAction? longPressAction,
   }) {
@@ -163,6 +178,12 @@ class AppSettings {
           autoLockTimeoutMinutes ?? this.autoLockTimeoutMinutes,
       autostartOnBoot: autostartOnBoot ?? this.autostartOnBoot,
       minimizeToTray: minimizeToTray ?? this.minimizeToTray,
+      transferNotificationsEnabled:
+          transferNotificationsEnabled ?? this.transferNotificationsEnabled,
+      syncNotificationsEnabled:
+          syncNotificationsEnabled ?? this.syncNotificationsEnabled,
+      errorNotificationsEnabled:
+          errorNotificationsEnabled ?? this.errorNotificationsEnabled,
       language: language ?? this.language,
       longPressAction: longPressAction ?? this.longPressAction,
     );
@@ -182,6 +203,9 @@ class AppSettings {
       'auto_lock_timeout_minutes': autoLockTimeoutMinutes,
       'autostart_on_boot': autostartOnBoot,
       'minimize_to_tray': minimizeToTray,
+      'transfer_notifications_enabled': transferNotificationsEnabled,
+      'sync_notifications_enabled': syncNotificationsEnabled,
+      'error_notifications_enabled': errorNotificationsEnabled,
       'language': language,
       'long_press_action': longPressAction.name,
     };
@@ -203,6 +227,9 @@ class AppSettings {
         other.autoLockTimeoutMinutes == autoLockTimeoutMinutes &&
         other.autostartOnBoot == autostartOnBoot &&
         other.minimizeToTray == minimizeToTray &&
+        other.transferNotificationsEnabled == transferNotificationsEnabled &&
+        other.syncNotificationsEnabled == syncNotificationsEnabled &&
+        other.errorNotificationsEnabled == errorNotificationsEnabled &&
         other.language == language &&
         other.longPressAction == longPressAction;
   }
@@ -221,6 +248,9 @@ class AppSettings {
         autoLockTimeoutMinutes,
         autostartOnBoot,
         minimizeToTray,
+        transferNotificationsEnabled,
+        syncNotificationsEnabled,
+        errorNotificationsEnabled,
         language,
         longPressAction,
       );

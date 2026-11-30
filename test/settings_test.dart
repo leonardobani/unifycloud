@@ -160,6 +160,8 @@ void main() {
       expect(settings.autoLockTimeoutMinutes, 0);
       expect(settings.autostartOnBoot, isFalse);
       expect(settings.minimizeToTray, isTrue);
+      expect(settings.transferNotificationsEnabled, isTrue);
+      expect(settings.errorNotificationsEnabled, isTrue);
       expect(settings.language, 'en');
       expect(settings.longPressAction, LongPressAction.select);
     });
@@ -181,6 +183,8 @@ void main() {
               autoLockTimeoutMinutes: 15,
               autostartOnBoot: true,
               minimizeToTray: false,
+              transferNotificationsEnabled: false,
+              errorNotificationsEnabled: false,
               language: 'fr',
               longPressAction: action,
             );
@@ -192,6 +196,8 @@ void main() {
             expect(json['max_concurrent_transfers'], 7);
             expect(json['dual_pane_enabled'], isFalse);
             expect(json['minimize_to_tray'], isFalse);
+            expect(json['transfer_notifications_enabled'], isFalse);
+            expect(json['error_notifications_enabled'], isFalse);
 
             final restored = AppSettings.fromJson(json);
             expect(restored, original);
@@ -640,6 +646,27 @@ void main() {
         container.read(settingsProvider).longPressAction,
         LongPressAction.cut,
       );
+
+      final transferNotifFinder =
+          find.byKey(const ValueKey('settings_transfer_notifications_switch'));
+      await tester.ensureVisible(transferNotifFinder);
+      await tester.tap(transferNotifFinder);
+      await tester.pumpAndSettle();
+      expect(container.read(settingsProvider).transferNotificationsEnabled, isFalse);
+
+      final syncNotifFinder =
+          find.byKey(const ValueKey('settings_sync_notifications_switch'));
+      await tester.ensureVisible(syncNotifFinder);
+      await tester.tap(syncNotifFinder);
+      await tester.pumpAndSettle();
+      expect(container.read(settingsProvider).syncNotificationsEnabled, isFalse);
+
+      final errorNotifFinder =
+          find.byKey(const ValueKey('settings_error_notifications_switch'));
+      await tester.ensureVisible(errorNotifFinder);
+      await tester.tap(errorNotifFinder);
+      await tester.pumpAndSettle();
+      expect(container.read(settingsProvider).errorNotificationsEnabled, isFalse);
     });
 
     testWidgets('Desktop switches update autostart service and minimizeToTray',
@@ -781,7 +808,7 @@ void main() {
 
     testWidgets('Support dialog opens donation options and closes cleanly',
         (tester) async {
-      await tester.binding.setSurfaceSize(const Size(800, 1800));
+      await tester.binding.setSurfaceSize(const Size(800, 2400));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
       await tester.pumpWidget(createSettingsApp());
@@ -805,7 +832,7 @@ void main() {
 
     testWidgets('Sync Cloud Accounts and Clear All Credentials execute backend & config actions',
         (tester) async {
-      await tester.binding.setSurfaceSize(const Size(800, 2000));
+      await tester.binding.setSurfaceSize(const Size(800, 2500));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
       final storage = _InMemorySecureStorage();
