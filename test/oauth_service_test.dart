@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -50,8 +51,19 @@ void main() {
     });
 
     test('getUnifyCloudClientId and getUnifyCloudClientSecret return valid defaults or null for unknown', () {
-      expect(OAuthService.getUnifyCloudClientId('drive'), equals(OAuthService.rcloneDriveClientId));
-      expect(OAuthService.getUnifyCloudClientSecret('drive'), equals(OAuthService.rcloneDriveClientSecret));
+      expect(
+        OAuthService.getUnifyCloudClientId('drive'),
+        equals('385045734963-5eltblchsoogc9e4fmfnpab4ah3tl5r8.apps.googleusercontent.com'),
+      );
+      expect(
+        OAuthService.getUnifyCloudClientId('drive'),
+        isNot(equals(OAuthService.rcloneDriveClientId)),
+      );
+      final driveSecret = OAuthService.getUnifyCloudClientSecret('drive')!;
+      expect(
+        sha256.convert(ascii.encode(driveSecret)).toString(),
+        equals('07caf80aa83af038f14012cce7a5150d1235bd9945689da5935b71317937c4b6'),
+      );
       expect(OAuthService.getUnifyCloudClientId('dropbox'), equals(OAuthService.rcloneDropboxClientId));
       expect(OAuthService.getUnifyCloudClientSecret('dropbox'), equals(OAuthService.rcloneDropboxClientSecret));
       expect(OAuthService.getUnifyCloudClientId('onedrive'), equals(OAuthService.rcloneOneDriveClientId));
@@ -399,6 +411,41 @@ void main() {
         ),
       );
 
+      // UnifyCloud Drive Desktop client falls back to an ephemeral 127.0.0.1 port and completes
+      Uri? ucReadyUrl;
+      late Future<http.Response> ucCallbackFuture;
+      late Map<String, String> ucTokenBody;
+      final ucService = OAuthService.forTesting(
+        httpClient: MockClient((request) async {
+          ucTokenBody = request.bodyFields;
+          return http.Response(jsonEncode({'access_token': 'uc_ok'}), 200);
+        }),
+        browserLauncher: (authUrl) async {
+          final redirectUri = Uri.parse(authUrl.queryParameters['redirect_uri']!);
+          final state = authUrl.queryParameters['state']!;
+          ucCallbackFuture = http.get(
+            redirectUri.replace(
+              queryParameters: {'code': 'uc_code', 'state': state},
+            ),
+          );
+          return true;
+        },
+      );
+      final ucTokens = await ucService.authenticate(
+        providerType: 'drive',
+        clientId: OAuthService.getUnifyCloudClientId('drive')!,
+        clientSecret: OAuthService.getUnifyCloudClientSecret('drive'),
+        onAuthUrlReady: (url, _) => ucReadyUrl = url,
+      );
+      expect((await ucCallbackFuture).statusCode, equals(200));
+      final ucRedirect = Uri.parse(ucReadyUrl!.queryParameters['redirect_uri']!);
+      expect(ucRedirect.host, equals('127.0.0.1'));
+      expect(ucRedirect.port, isNot(equals(OAuthService.rcloneOAuthPort)));
+      expect(ucRedirect.port, greaterThan(0));
+      expect(ucTokenBody['client_id'], equals(OAuthService.getUnifyCloudClientId('drive')));
+      expect(ucTokenBody['client_secret'], equals(OAuthService.getUnifyCloudClientSecret('drive')));
+      expect(ucTokens['access_token'], equals('uc_ok'));
+
       // Custom clientId falls back to an ephemeral port and completes
       Uri? readyUrl;
       final tokens = await service.authenticate(
@@ -408,6 +455,7 @@ void main() {
       );
       expect((await callbackFuture).statusCode, equals(200));
       final usedRedirect = Uri.parse(readyUrl!.queryParameters['redirect_uri']!);
+      expect(usedRedirect.host, equals('127.0.0.1'));
       expect(usedRedirect.port, isNot(equals(OAuthService.rcloneOAuthPort)));
       expect(usedRedirect.port, greaterThan(0));
       expect(tokens['access_token'], equals('custom_ok'));

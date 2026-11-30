@@ -64,6 +64,8 @@ class _AddCloudScreenState extends ConsumerState<AddCloudScreen> {
   bool _isSaving = false;
   String? _discoveredDriveId;
   String? _discoveredDriveType;
+  String? _authenticatedClientId;
+  String? _authenticatedClientSecret;
 
   bool get _isOAuth => _oauthProviders.contains(_selectedProvider);
 
@@ -112,6 +114,8 @@ class _AddCloudScreenState extends ConsumerState<AddCloudScreen> {
       _selectedProvider = type;
       _discoveredDriveId = null;
       _discoveredDriveType = null;
+      _authenticatedClientId = null;
+      _authenticatedClientSecret = null;
       _updateDefaultName(type);
     });
   }
@@ -192,6 +196,8 @@ class _AddCloudScreenState extends ConsumerState<AddCloudScreen> {
       _isAuthError = false;
       _authUrl = null;
       _browserOpened = false;
+      _authenticatedClientId = null;
+      _authenticatedClientSecret = null;
       _statusMessage = l10n.oauthStartingLocalServer;
     });
 
@@ -220,6 +226,8 @@ class _AddCloudScreenState extends ConsumerState<AddCloudScreen> {
 
       if (mounted) {
         setState(() {
+          _authenticatedClientId = effectiveClientId;
+          _authenticatedClientSecret = effectiveClientSecret;
           if (tokens.containsKey('drive_id')) {
             _discoveredDriveId = tokens['drive_id']?.toString();
           }
@@ -267,6 +275,19 @@ class _AddCloudScreenState extends ConsumerState<AddCloudScreen> {
           }
           if (_clientSecretController.text.trim().isNotEmpty) {
             options['client_secret'] = _clientSecretController.text.trim();
+          }
+        } else if (_authMethod == 'unifycloud') {
+          final ucId = _authenticatedClientId ??
+              OAuthService.getUnifyCloudClientId(_selectedProvider);
+          final ucSecret = _authenticatedClientId != null
+              ? _authenticatedClientSecret
+              : OAuthService.getUnifyCloudClientSecret(_selectedProvider);
+          final rcloneId = OAuthService.getRcloneClientId(_selectedProvider);
+          if (ucId != null && ucId.isNotEmpty && ucId != rcloneId) {
+            options['client_id'] = ucId;
+            if (ucSecret != null && ucSecret.isNotEmpty) {
+              options['client_secret'] = ucSecret;
+            }
           }
         }
         if (_tokenController.text.trim().isNotEmpty) {
@@ -511,6 +532,8 @@ class _AddCloudScreenState extends ConsumerState<AddCloudScreen> {
                           if (val != null) {
                             setState(() {
                               _authMethod = val;
+                              _authenticatedClientId = null;
+                              _authenticatedClientSecret = null;
                             });
                           }
                         },

@@ -215,9 +215,9 @@ Still in the **Settings** tab:
 
 ---
 
-## 🚀 Developer Guide: Injecting Official Keys at Build Time
+## 🚀 Developer Guide: Overriding Official Keys at Build Time
 
-If you are building custom distribution binaries or maintaining a fork of UnifyCloud, you can inject production OAuth credentials securely at compile time using Flutter's `--dart-define` flags without committing secrets to source control:
+UnifyCloud ships with its built-in official Google Drive Desktop OAuth2 credentials out of the box (including reproducible **F-Droid** and **Flathub** builds). If you are building custom distribution binaries or maintaining a fork of UnifyCloud, you can override the production OAuth credentials at compile time using Flutter's `--dart-define` flags without modifying source files:
 
 ```bash
 flutter build apk --release \

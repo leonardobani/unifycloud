@@ -184,17 +184,14 @@ flowchart TD
    - Se pubblichi un Client ID Google al grande pubblico, devi completare il processo di **Verifica dell'App** su Google Cloud Console (fornire un link alla privacy policy, un dominio o repository GitHub, e specificare che i file vengono scambiati localmente sul dispositivo dell'utente senza server intermediari). Fintanto che l'app non è verificata, Google limiterà a 100 gli utenti di test.
 2. **Microsoft Entra ID**:
    - Le app registrate come multi-tenant + account personali non richiedono processi di verifica complessi per uso comune desktop.
-3. **Dove inserire i Client ID Ufficiali nel Codice**:
-   - Le chiavi possono essere definite in `OAuthService`:
-     ```dart
-     static const String unifycloudDriveClientId = '...';
-     static const String unifycloudOneDriveClientId = '...';
-     static const String unifycloudDropboxClientId = '...';
-     ```
-   - In alternativa, per repository open-source pubblici su GitHub, puoi iniettarle a tempo di compilazione usando `--dart-define`:
+3. **Dove inserire o sovrascrivere i Client ID Ufficiali nel Codice**:
+   - UnifyCloud include già le credenziali Desktop ufficiali per Google Drive direttamente in `OAuthService` (compatibile con build riproducibili su F-Droid e Flathub).
+   - Se mantieni un fork o vuoi sovrascrivere le chiavi a tempo di compilazione senza modificare il codice sorgente, puoi usare `--dart-define`:
      ```bash
      flutter build apk --release \
        --dart-define=UC_DRIVE_CLIENT_ID="il_tuo_id" \
-       --dart-define=UC_ONEDRIVE_CLIENT_ID="il_tuo_id"
+       --dart-define=UC_DRIVE_CLIENT_SECRET="il_tuo_secret" \
+       --dart-define=UC_ONEDRIVE_CLIENT_ID="il_tuo_id" \
+       --dart-define=UC_ONEDRIVE_CLIENT_SECRET="il_tuo_secret"
      ```
 

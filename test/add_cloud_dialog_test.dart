@@ -369,7 +369,98 @@ void main() {
       expect(call.type, 'drive');
       expect(call.name, 'GoogleDrive');
       expect(call.options['token'], contains('ya29.ok'));
+      expect(
+        call.options['client_id'],
+        OAuthService.getUnifyCloudClientId('drive'),
+      );
+      expect(
+        call.options['client_secret'],
+        OAuthService.getUnifyCloudClientSecret('drive'),
+      );
       expect(find.byType(AddCloudScreen), findsNothing);
+    });
+
+    testWidgets('Rclone mode omits client_id/secret while Custom mode persists user credentials',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(900, 1200));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final accounts = _RecordingCloudAccountsNotifier();
+      final oauth = _FakeOAuthService();
+
+      await tester.pumpWidget(
+        createScreenApp(
+          accounts: accounts,
+          oauth: oauth,
+          wrapInLauncherButton: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Rclone mode -> authenticates with Rclone ID & omits client_id/client_secret in saved options
+      await tester.tap(find.text('LaunchAddCloud'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('UnifyCloud (Official / Recommended)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Rclone (Not recommended - Shared quota)').last);
+      await tester.pumpAndSettle();
+
+      final oauthBtn = find.text('Start Browser Login (OAuth2)');
+      await tester.ensureVisible(oauthBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(oauthBtn);
+      await tester.pumpAndSettle();
+
+      expect(oauth.authenticateCalls.last.clientId, OAuthService.rcloneDriveClientId);
+      final connectBtn = find.widgetWithText(FilledButton, 'Connect Cloud');
+      await tester.ensureVisible(connectBtn);
+      await tester.tap(connectBtn);
+      await tester.pumpAndSettle();
+
+      expect(accounts.addRemoteCalls, hasLength(1));
+      expect(accounts.addRemoteCalls.last.options.containsKey('client_id'), isFalse);
+      expect(accounts.addRemoteCalls.last.options.containsKey('client_secret'), isFalse);
+
+      // 2. Custom mode -> persists custom client_id and client_secret
+      await tester.tap(find.text('LaunchAddCloud'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('UnifyCloud (Official / Recommended)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Personal Client ID (Advanced)').last);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Personal Google Client ID'),
+        'custom-id.apps.googleusercontent.com',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Client Secret (Optional)'),
+        'custom-secret-xyz',
+      );
+
+      await tester.ensureVisible(oauthBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(oauthBtn);
+      await tester.pumpAndSettle();
+
+      expect(oauth.authenticateCalls.last.clientId, 'custom-id.apps.googleusercontent.com');
+      expect(oauth.authenticateCalls.last.clientSecret, 'custom-secret-xyz');
+
+      await tester.ensureVisible(connectBtn);
+      await tester.tap(connectBtn);
+      await tester.pumpAndSettle();
+
+      expect(accounts.addRemoteCalls, hasLength(2));
+      expect(
+        accounts.addRemoteCalls.last.options['client_id'],
+        'custom-id.apps.googleusercontent.com',
+      );
+      expect(
+        accounts.addRemoteCalls.last.options['client_secret'],
+        'custom-secret-xyz',
+      );
     });
 
     testWidgets('OAuth failure shows error notice and keeps Connect Cloud disabled',
