@@ -33,6 +33,7 @@ class FakeBackgroundService extends AppBackgroundService {
     required double totalSpeed,
     required int averagePercentage,
     required String formattedSpeed,
+    String? customTitle,
     Locale? locale,
   }) async {
     progressNotificationCount++;

@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:ui';
+
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,12 +9,15 @@ import 'l10n/l10n_extension.dart';
 import 'src/providers/settings_provider.dart';
 import 'src/router/app_router.dart';
 import 'src/services/background_service.dart';
+import 'src/services/bug_report_service.dart';
 import 'src/services/desktop_autostart_service.dart';
+import 'src/services/notification_service.dart';
 import 'src/services/rclone_service.dart';
 import 'src/services/secure_config_service.dart';
 import 'src/services/tray_service.dart';
 import 'src/ui/theme/app_theme.dart';
 import 'src/ui/widgets/app_lock_gate.dart';
+import 'src/ui/widgets/transfer_panel.dart';
 import 'src/utils/token_utils.dart';
 
 void main([List<String> args = const []]) async {
@@ -37,10 +43,12 @@ void main([List<String> args = const []]) async {
   final secureConfig = SecureConfigService(storage);
 
   // Always initialize native Rclone engine first (enables copy_links and memory mode)
+  (Object error, StackTrace stack)? startupError;
   try {
     await rclone.init();
-  } catch (e) {
+  } catch (e, stack) {
     debugPrint('[Main] Rclone initialization failed: $e');
+    startupError = (e, stack);
   }
 
   try {
@@ -54,8 +62,9 @@ void main([List<String> args = const []]) async {
       // Decrypted configuration injected exclusively into RAM memory
       await rclone.loadConfigInMemory(sanitized);
     }
-  } catch (e) {
+  } catch (e, stack) {
     debugPrint('[Main] Failed to load secure config: $e');
+    startupError ??= (e, stack);
   }
 
   final container = ProviderContainer(
@@ -68,6 +77,89 @@ void main([List<String> args = const []]) async {
       appBackgroundServiceProvider.overrideWithValue(backgroundService),
     ],
   );
+
+  // Initialize local notifications & wire tap-response routing
+  final notificationService = container.read(appNotificationServiceProvider);
+  await notificationService.initialize(
+    onNotificationTap: (payload) {
+      final ctx = rootNavigatorKey.currentContext;
+      if (ctx == null || payload == null) return;
+      if (payload.startsWith(AppNotificationService.gitlabPayloadPrefix)) {
+        final reportId =
+            payload.substring(AppNotificationService.gitlabPayloadPrefix.length);
+        final report = container.read(bugReportServiceProvider).getReport(reportId);
+        if (report != null) {
+          unawaited(BugReportService.showGitLabIssueDialog(ctx, report));
+        }
+      } else if (payload == AppNotificationService.transferPayload) {
+        unawaited(
+          showModalBottomSheet<void>(
+            context: ctx,
+            isScrollControlled: true,
+            backgroundColor: Colors.transparent,
+            builder: (_) => const TransferSheet(),
+          ),
+        );
+      } else if (payload == AppNotificationService.syncPayload) {
+        appRouter.go('/sync');
+      } else if (payload == AppNotificationService.homePayload) {
+        appRouter.go('/');
+      }
+    },
+  );
+
+  if (startupError != null && initialSettings.errorNotificationsEnabled) {
+    final l10n = resolveAppLocalizations(initialSettings.locale);
+    unawaited(
+      notificationService.notifyError(
+        title: l10n.startupErrorNotificationTitle,
+        error: startupError.$1,
+        source: 'Startup',
+        stackTrace: startupError.$2,
+        forceGitLabReport: true,
+        locale: initialSettings.locale,
+      ),
+    );
+  }
+
+  // Hook uncaught Flutter & platform exceptions to post critical error alerts
+  final previousOnError = FlutterError.onError;
+  FlutterError.onError = (details) {
+    previousOnError?.call(details);
+    final currentSettings = container.read(settingsProvider);
+    if (currentSettings.errorNotificationsEnabled &&
+        BugReportService.isBigError(details.exception)) {
+      final l10n = resolveAppLocalizations(currentSettings.locale);
+      unawaited(
+        notificationService.notifyError(
+          title: l10n.criticalErrorNotificationTitle,
+          error: details.exception,
+          source: 'FlutterRuntime',
+          stackTrace: details.stack,
+          locale: currentSettings.locale,
+        ),
+      );
+    }
+  };
+
+  PlatformDispatcher.instance.onError = (error, stack) {
+    debugPrint('[Main] Uncaught platform error: $error');
+    final currentSettings = container.read(settingsProvider);
+    if (currentSettings.errorNotificationsEnabled &&
+        BugReportService.isBigError(error)) {
+      final l10n = resolveAppLocalizations(currentSettings.locale);
+      unawaited(
+        notificationService.notifyError(
+          title: l10n.criticalErrorNotificationTitle,
+          error: error,
+          source: 'PlatformRuntime',
+          stackTrace: stack,
+          locale: currentSettings.locale,
+        ),
+      );
+    }
+    return true;
+  };
 
   // Initialize desktop system tray and window lifecycle
   final trayService = container.read(trayServiceProvider);

@@ -7,14 +7,14 @@ import '../ui/screens/main_scaffold.dart';
 import '../ui/screens/settings_screen.dart';
 import '../ui/screens/sync_rules_screen.dart';
 
-final _rootNavigatorKey = GlobalKey<NavigatorState>();
+final rootNavigatorKey = GlobalKey<NavigatorState>();
 final _shellNavigatorHome = GlobalKey<NavigatorState>(debugLabel: 'homeNav');
 final _shellNavigatorExplorer = GlobalKey<NavigatorState>(debugLabel: 'explorerNav');
 final _shellNavigatorSync = GlobalKey<NavigatorState>(debugLabel: 'syncNav');
 
 /// GoRouter configuration with persistent stateful shell branches.
 final appRouter = GoRouter(
-  navigatorKey: _rootNavigatorKey,
+  navigatorKey: rootNavigatorKey,
   initialLocation: '/',
   routes: [
     StatefulShellRoute.indexedStack(
@@ -64,7 +64,7 @@ final appRouter = GoRouter(
     ),
     GoRoute(
       path: '/settings',
-      parentNavigatorKey: _rootNavigatorKey,
+      parentNavigatorKey: rootNavigatorKey,
       builder: (context, state) => const SettingsScreen(),
     ),
   ],

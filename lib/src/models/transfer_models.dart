@@ -185,6 +185,12 @@ class TransferJob {
   bool get isActive =>
       status == TransferStatus.queued || status == TransferStatus.running;
 
+  bool get isUpload => srcRemote.isEmpty && dstRemote.isNotEmpty;
+
+  bool get isDownload => srcRemote.isNotEmpty && dstRemote.isEmpty;
+
+  bool get isCloudToCloud => srcRemote.isNotEmpty && dstRemote.isNotEmpty;
+
   String get formattedSpeed {
     if (speed <= 0) return '0 B/s';
     if (speed < 1024) return '${speed.toStringAsFixed(0)} B/s';

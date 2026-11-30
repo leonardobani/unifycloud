@@ -1,8 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
+import '../../l10n/l10n_extension.dart';
+import '../models/cloud_error.dart';
 import '../models/cloud_models.dart';
 import '../models/transfer_models.dart';
+import '../services/bug_report_service.dart';
+import '../services/notification_service.dart';
 import '../services/rclone_service.dart';
 import 'settings_provider.dart';
 import 'transfer_provider.dart';
@@ -324,10 +330,52 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
       }
       clearSelection();
       await refresh();
-    } catch (e) {
+    } catch (e, stack) {
       state = state.copyWith(isLoading: false, error: e.toString());
+      _notifyExplorerError(
+        remote: remote,
+        error: e,
+        stackTrace: stack,
+        isBatchDelete: true,
+      );
       rethrow;
     }
+  }
+
+  void _notifyExplorerError({
+    required String remote,
+    required Object error,
+    required StackTrace stackTrace,
+    required bool isBatchDelete,
+  }) {
+    try {
+      final settings = ref.read(settingsProvider);
+      if (!settings.errorNotificationsEnabled) return;
+      final notifService = ref.read(appNotificationServiceProvider);
+      if (CloudErrorType.fromError(error) == CloudErrorType.authExpired) {
+        unawaited(
+          notifService.notifyAuthExpired(
+            remoteName: remote,
+            locale: settings.locale,
+          ),
+        );
+        return;
+      }
+      if (!BugReportService.isBigError(error)) return;
+      final l10n = resolveAppLocalizations(settings.locale);
+      unawaited(
+        notifService.notifyError(
+          title: isBatchDelete
+              ? l10n.explorerBatchDeleteErrorTitle
+              : l10n.explorerRenameErrorTitle,
+          error: error,
+          source: 'Explorer',
+          stackTrace: stackTrace,
+          fallbackPayload: AppNotificationService.homePayload,
+          locale: settings.locale,
+        ),
+      );
+    } catch (_) {}
   }
 
   /// Creates a new directory in the current remote path.
@@ -343,8 +391,14 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
     try {
       await _rcloneService.makeDir(remote: remote, dirPath: targetPath);
       await refresh();
-    } catch (e) {
+    } catch (e, stack) {
       state = state.copyWith(isLoading: false, error: e.toString());
+      _notifyExplorerError(
+        remote: remote,
+        error: e,
+        stackTrace: stack,
+        isBatchDelete: false,
+      );
       rethrow;
     }
   }
@@ -358,8 +412,14 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
     try {
       await _rcloneService.deleteFile(remote: remote, filePath: item.path);
       await refresh();
-    } catch (e) {
+    } catch (e, stack) {
       state = state.copyWith(isLoading: false, error: e.toString());
+      _notifyExplorerError(
+        remote: remote,
+        error: e,
+        stackTrace: stack,
+        isBatchDelete: false,
+      );
       rethrow;
     }
   }
@@ -382,8 +442,14 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
       );
       await _rcloneService.deleteFile(remote: remote, filePath: item.path);
       await refresh();
-    } catch (e) {
+    } catch (e, stack) {
       state = state.copyWith(isLoading: false, error: e.toString());
+      _notifyExplorerError(
+        remote: remote,
+        error: e,
+        stackTrace: stack,
+        isBatchDelete: false,
+      );
       rethrow;
     }
   }

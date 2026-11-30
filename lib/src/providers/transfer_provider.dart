@@ -6,9 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../../l10n/l10n_extension.dart';
+import '../models/cloud_error.dart';
 import '../models/transfer_models.dart';
 import '../services/background_service.dart';
 import '../services/file_opener_service.dart';
+import '../services/notification_service.dart';
 import '../services/rclone_service.dart';
 import '../services/tray_service.dart';
 import 'settings_provider.dart';
@@ -66,9 +69,13 @@ final transferProvider =
 
 class TransferNotifier extends Notifier<TransferState> {
   Timer? _pollingTimer;
+  final Map<String, TransferStatus> _lastKnownStatuses = {};
+  final List<TransferJob> _completedInBatch = [];
 
   @override
   TransferState build() {
+    _lastKnownStatuses.clear();
+    _completedInBatch.clear();
     ref.onDispose(() {
       _pollingTimer?.cancel();
     });
@@ -82,6 +89,7 @@ class TransferNotifier extends Notifier<TransferState> {
   Future<void> loadTransfers() async {
     try {
       final jobs = await _rclone.getAllTransfers();
+      _recordTransitions(jobs);
       state = state.copyWith(transfers: jobs);
       _checkPollingStatus();
     } catch (_) {
@@ -96,6 +104,10 @@ class TransferNotifier extends Notifier<TransferState> {
     required String dstPath,
     bool isMove = false,
   }) async {
+    try {
+      unawaited(ref.read(appNotificationServiceProvider).requestPermissionsIfNeeded());
+    } catch (_) {}
+
     final job = await _rclone.startTransfer(
       srcRemote: srcRemote,
       srcPath: srcPath,
@@ -104,6 +116,7 @@ class TransferNotifier extends Notifier<TransferState> {
       isMove: isMove,
     );
 
+    _lastKnownStatuses[job.id] = job.status;
     state = state.copyWith(
       transfers: [job, ...state.transfers.where((t) => t.id != job.id)],
     );
@@ -331,6 +344,50 @@ class TransferNotifier extends Notifier<TransferState> {
     return jobs;
   }
 
+  void _recordTransitions(List<TransferJob> jobs) {
+    final settings = ref.read(settingsProvider);
+    final l10n = resolveAppLocalizations(settings.locale);
+
+    for (final job in jobs) {
+      final previous = _lastKnownStatuses[job.id];
+      if (previous != job.status) {
+        if (job.status == TransferStatus.completed &&
+            previous != null &&
+            previous != TransferStatus.completed) {
+          _completedInBatch.add(job);
+        } else if (job.status == TransferStatus.failed &&
+            previous != TransferStatus.failed &&
+            settings.errorNotificationsEnabled) {
+          final errorText = job.error ?? l10n.transferFailedFallback;
+          if (CloudErrorType.fromError(errorText) == CloudErrorType.authExpired) {
+            final remoteName = job.srcRemote.isNotEmpty
+                ? job.srcRemote
+                : (job.dstRemote.isNotEmpty ? job.dstRemote : 'Cloud');
+            unawaited(
+              ref.read(appNotificationServiceProvider).notifyAuthExpired(
+                    remoteName: remoteName,
+                    locale: settings.locale,
+                  ),
+            );
+          } else {
+            final source = job.isUpload
+                ? 'Upload'
+                : (job.isDownload ? 'Download' : 'CloudTransfer');
+            unawaited(
+              ref.read(appNotificationServiceProvider).notifyError(
+                    title: l10n.transferFailedNotificationTitle(job.fileName),
+                    error: errorText,
+                    source: source,
+                    locale: settings.locale,
+                  ),
+            );
+          }
+        }
+        _lastKnownStatuses[job.id] = job.status;
+      }
+    }
+  }
+
   void _checkPollingStatus() {
     _updateBackgroundMetrics();
     if (state.activeTransfers.isNotEmpty) {
@@ -342,21 +399,55 @@ class TransferNotifier extends Notifier<TransferState> {
 
   void _updateBackgroundMetrics() {
     try {
-      final locale = ref.read(settingsProvider).locale;
-      if (state.activeTransfers.isNotEmpty) {
+      final settings = ref.read(settingsProvider);
+      final locale = settings.locale;
+      final notifService = ref.read(appNotificationServiceProvider);
+      final active = state.activeTransfers;
+
+      if (active.isNotEmpty) {
+        final pct = (state.averageProgress * 100).round();
+        final l10n = resolveAppLocalizations(locale);
+        final stableTitle = AppNotificationService.buildTransferProgressTitle(
+          state.activeCount,
+          l10n,
+        );
         ref.read(appBackgroundServiceProvider).notifyTransferProgress(
           activeCount: state.activeCount,
           totalSpeed: state.totalSpeed,
-          averagePercentage: (state.averageProgress * 100).round(),
+          averagePercentage: pct,
           formattedSpeed: state.formattedTotalSpeed,
+          customTitle: stableTitle,
           locale: locale,
         );
+        if (settings.transferNotificationsEnabled) {
+          unawaited(
+            notifService.showTransferProgress(
+              activeJobs: active,
+              formattedSpeed: state.formattedTotalSpeed,
+              averagePercentage: pct,
+              locale: locale,
+            ),
+          );
+        }
         ref.read(trayServiceProvider).updateTransferStatus(
           activeTransfers: state.activeCount,
           formattedSpeed: state.formattedTotalSpeed,
         );
       } else {
         ref.read(appBackgroundServiceProvider).notifyTransfersIdle(locale: locale);
+        unawaited(notifService.cancelTransferProgress());
+        if (_completedInBatch.isNotEmpty) {
+          final completed = List<TransferJob>.from(_completedInBatch);
+          _completedInBatch.clear();
+          if (settings.transferNotificationsEnabled) {
+            unawaited(
+              notifService.showTransferCompleted(
+                completedJobs: completed,
+                locale: locale,
+              ),
+            );
+          }
+        }
         ref.read(trayServiceProvider).updateTransferStatus(
           activeTransfers: 0,
         );
@@ -374,6 +465,7 @@ class TransferNotifier extends Notifier<TransferState> {
       (_) async {
         try {
           final jobs = await _rclone.getAllTransfers();
+          _recordTransitions(jobs);
           state = state.copyWith(transfers: jobs);
           _updateBackgroundMetrics();
           if (state.activeTransfers.isEmpty) {
