@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../l10n/l10n_extension.dart';
 import '../../models/transfer_models.dart';
 import '../../providers/transfer_provider.dart';
+import '../../services/bug_report_service.dart';
 import 'file_type_icon.dart';
 
 /// Floating banner shown when transfers are active.
@@ -332,6 +333,24 @@ class _TransferCard extends ConsumerWidget {
                         visualDensity: VisualDensity.compact,
                         padding: const EdgeInsets.symmetric(horizontal: 8),
                       ),
+                    ),
+                  if (BugReportService.isBigError(job.error))
+                    IconButton(
+                      tooltip: l10n.reportIssue,
+                      icon: const Icon(Icons.bug_report_outlined, size: 16),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () {
+                        final report = BugReportPayload(
+                          id: 'transfer_${job.id}',
+                          title: l10n.transferFailedNotificationTitle(job.fileName),
+                          details: job.error ?? l10n.transferFailedFallback,
+                          source: job.isUpload
+                              ? 'Upload'
+                              : (job.isDownload ? 'Download' : 'CloudTransfer'),
+                          timestamp: DateTime.now(),
+                        );
+                        BugReportService.showGitLabIssueDialog(context, report);
+                      },
                     ),
                 ],
               ),

@@ -141,6 +141,15 @@ void main() {
       await tester.drag(find.byType(SingleChildScrollView), const Offset(0, -120));
       await tester.pumpAndSettle();
       expect(controller.offset, greaterThan(0.0));
+
+      // Report Issue button opens GitLab preview dialog
+      expect(find.text('Report Issue'), findsOneWidget);
+      await tester.tap(find.text('Report Issue'));
+      await tester.pumpAndSettle();
+      expect(find.text('Report Issue on GitLab'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('Report Issue on GitLab'), findsNothing);
     });
   });
 }

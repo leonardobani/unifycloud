@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/l10n_extension.dart';
+import '../../services/bug_report_service.dart';
 
 /// An interactive, expandable error box that displays an error snippet when collapsed
 /// and expands on click to show the full, selectable, and scrollable error message
@@ -16,11 +17,13 @@ class ExpandableErrorBox extends StatefulWidget {
     this.accentColor,
     this.initiallyExpanded = false,
     this.maxWidth = 480,
+    this.reportSource = 'ErrorBox',
   });
   final String error;
   final Color? accentColor;
   final bool initiallyExpanded;
   final double maxWidth;
+  final String reportSource;
 
   @override
   State<ExpandableErrorBox> createState() => _ExpandableErrorBoxState();
@@ -179,9 +182,44 @@ class _ExpandableErrorBoxState extends State<ExpandableErrorBox> {
                       ),
                     ),
                     const SizedBox(height: 8),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
+                    Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 4,
                       children: [
+                        TextButton.icon(
+                          onPressed: () {
+                            final payload = BugReportPayload(
+                              id: 'inline_${DateTime.now().millisecondsSinceEpoch}',
+                              title: widget.error.split('\n').first,
+                              details: widget.error,
+                              source: widget.reportSource,
+                              timestamp: DateTime.now(),
+                            );
+                            BugReportService.showGitLabIssueDialog(
+                              context,
+                              payload,
+                            );
+                          },
+                          icon: Icon(
+                            Icons.open_in_new,
+                            size: 14,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                          label: Text(
+                            l10n.reportIssue,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Theme.of(context).colorScheme.primary,
+                            ),
+                          ),
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                          ),
+                        ),
                         TextButton.icon(
                           onPressed: _copyToClipboard,
                           icon: Icon(
