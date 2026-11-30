@@ -2263,4 +2263,158 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get openAction => 'Open';
+
+  @override
+  String get notifChannelTransfersName => 'Active Transfers';
+
+  @override
+  String get notifChannelTransfersDesc =>
+      'Persistent progress notifications while uploading or downloading files.';
+
+  @override
+  String get notifChannelResultsName => 'Completed Transfers';
+
+  @override
+  String get notifChannelResultsDesc =>
+      'Summary alerts when file transfers finish.';
+
+  @override
+  String get notifChannelErrorsName => 'Errors & Bug Reports';
+
+  @override
+  String get notifChannelErrorsDesc =>
+      'Alerts for failed transfers and unexpected errors.';
+
+  @override
+  String notifDownloadingSingle(String fileName) {
+    return 'Downloading $fileName';
+  }
+
+  @override
+  String notifDownloadingMultiple(int count) {
+    return 'Downloading $count files';
+  }
+
+  @override
+  String notifUploadingSingle(String fileName) {
+    return 'Uploading $fileName';
+  }
+
+  @override
+  String notifUploadingMultiple(int count) {
+    return 'Uploading $count files';
+  }
+
+  @override
+  String notifDownloadCompletedSingle(String fileName) {
+    return 'Downloaded $fileName';
+  }
+
+  @override
+  String notifDownloadCompletedMultiple(int count) {
+    return 'Downloaded $count files';
+  }
+
+  @override
+  String notifUploadCompletedSingle(String fileName) {
+    return 'Uploaded $fileName';
+  }
+
+  @override
+  String notifUploadCompletedMultiple(int count) {
+    return 'Uploaded $count files';
+  }
+
+  @override
+  String notifTransfersCompletedSummary(int count) {
+    return '$count transfers completed';
+  }
+
+  @override
+  String transferFailedNotificationTitle(String fileName) {
+    return 'Transfer failed: $fileName';
+  }
+
+  @override
+  String get criticalErrorNotificationTitle => 'Unexpected UnifyCloud error';
+
+  @override
+  String get notifTapToReportIssue => 'Tap to report on GitLab';
+
+  @override
+  String get reportIssue => 'Report Issue';
+
+  @override
+  String get reportIssueTitle => 'Report Issue on GitLab';
+
+  @override
+  String get reportIssuePrivacyNote =>
+      'Review the redacted diagnostics below before opening GitLab. Tokens, passwords, and salts are stripped automatically.';
+
+  @override
+  String get openGitLabIssue => 'Open GitLab Issue';
+
+  @override
+  String get notificationsTitle => 'Notifications';
+
+  @override
+  String get transferNotificationsTitle => 'Transfer notifications';
+
+  @override
+  String get transferNotificationsSubtitle =>
+      'Show completion summaries for uploads and downloads';
+
+  @override
+  String get errorNotificationsTitle => 'Error & bug report alerts';
+
+  @override
+  String get errorNotificationsSubtitle =>
+      'Notify on transfer failures and unexpected crashes with GitLab reporting';
+
+  @override
+  String get syncNotificationsTitle => 'Sync & backup notifications';
+
+  @override
+  String get syncNotificationsSubtitle =>
+      'Show ongoing progress and summaries for manual and scheduled syncs';
+
+  @override
+  String get notifChannelSyncName => 'Sync & Backup';
+
+  @override
+  String get notifChannelSyncDesc =>
+      'Shows ongoing progress and results for scheduled and manual sync rules';
+
+  @override
+  String notifSyncInProgressTitle(String ruleName) {
+    return 'Syncing: $ruleName';
+  }
+
+  @override
+  String notifSyncCompletedTitle(String ruleName) {
+    return 'Sync completed: $ruleName';
+  }
+
+  @override
+  String notifSyncFailedTitle(String ruleName) {
+    return 'Sync failed: $ruleName';
+  }
+
+  @override
+  String notifAuthExpiredTitle(String remoteName) {
+    return 'Sign-in expired: $remoteName';
+  }
+
+  @override
+  String get notifAuthExpiredBody =>
+      'Cloud session expired or access was revoked. Tap to review connected clouds.';
+
+  @override
+  String get explorerBatchDeleteErrorTitle => 'Batch delete failed';
+
+  @override
+  String get explorerRenameErrorTitle => 'Rename failed';
+
+  @override
+  String get startupErrorNotificationTitle => 'Startup backend error';
 }

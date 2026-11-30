@@ -3969,6 +3969,240 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Open'**
   String get openAction;
+
+  /// Notification channel name for ongoing uploads and downloads.
+  ///
+  /// In en, this message translates to:
+  /// **'Active Transfers'**
+  String get notifChannelTransfersName;
+
+  /// Notification channel description for ongoing transfers.
+  ///
+  /// In en, this message translates to:
+  /// **'Persistent progress notifications while uploading or downloading files.'**
+  String get notifChannelTransfersDesc;
+
+  /// Notification channel name for finished uploads and downloads.
+  ///
+  /// In en, this message translates to:
+  /// **'Completed Transfers'**
+  String get notifChannelResultsName;
+
+  /// Notification channel description for completed transfers.
+  ///
+  /// In en, this message translates to:
+  /// **'Summary alerts when file transfers finish.'**
+  String get notifChannelResultsDesc;
+
+  /// Notification channel name for transfer or runtime failures.
+  ///
+  /// In en, this message translates to:
+  /// **'Errors & Bug Reports'**
+  String get notifChannelErrorsName;
+
+  /// Notification channel description for errors.
+  ///
+  /// In en, this message translates to:
+  /// **'Alerts for failed transfers and unexpected errors.'**
+  String get notifChannelErrorsDesc;
+
+  /// Progress notification title for a single download.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading {fileName}'**
+  String notifDownloadingSingle(String fileName);
+
+  /// Progress notification title for multiple downloads.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading {count} files'**
+  String notifDownloadingMultiple(int count);
+
+  /// Progress notification title for a single upload.
+  ///
+  /// In en, this message translates to:
+  /// **'Uploading {fileName}'**
+  String notifUploadingSingle(String fileName);
+
+  /// Progress notification title for multiple uploads.
+  ///
+  /// In en, this message translates to:
+  /// **'Uploading {count} files'**
+  String notifUploadingMultiple(int count);
+
+  /// Completion notification title for a single downloaded file.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloaded {fileName}'**
+  String notifDownloadCompletedSingle(String fileName);
+
+  /// Completion notification title for multiple downloaded files.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloaded {count} files'**
+  String notifDownloadCompletedMultiple(int count);
+
+  /// Completion notification title for a single uploaded file.
+  ///
+  /// In en, this message translates to:
+  /// **'Uploaded {fileName}'**
+  String notifUploadCompletedSingle(String fileName);
+
+  /// Completion notification title for multiple uploaded files.
+  ///
+  /// In en, this message translates to:
+  /// **'Uploaded {count} files'**
+  String notifUploadCompletedMultiple(int count);
+
+  /// Completion notification title for mixed transfers.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} transfers completed'**
+  String notifTransfersCompletedSummary(int count);
+
+  /// Notification title when a transfer fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer failed: {fileName}'**
+  String transferFailedNotificationTitle(String fileName);
+
+  /// Notification title for critical uncaught exceptions.
+  ///
+  /// In en, this message translates to:
+  /// **'Unexpected UnifyCloud error'**
+  String get criticalErrorNotificationTitle;
+
+  /// Prefix shown inside error notification body prompting user to open a GitLab issue.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to report on GitLab'**
+  String get notifTapToReportIssue;
+
+  /// Short button label to report an error on GitLab.
+  ///
+  /// In en, this message translates to:
+  /// **'Report Issue'**
+  String get reportIssue;
+
+  /// Title of the bug report preview dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Report Issue on GitLab'**
+  String get reportIssueTitle;
+
+  /// Privacy explanation inside the GitLab bug report preview dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Review the redacted diagnostics below before opening GitLab. Tokens, passwords, and salts are stripped automatically.'**
+  String get reportIssuePrivacyNote;
+
+  /// Primary action button opening GitLab new issue page.
+  ///
+  /// In en, this message translates to:
+  /// **'Open GitLab Issue'**
+  String get openGitLabIssue;
+
+  /// Settings section title for notification preferences.
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications'**
+  String get notificationsTitle;
+
+  /// Settings switch title for upload/download notifications.
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer notifications'**
+  String get transferNotificationsTitle;
+
+  /// Settings switch subtitle for upload/download notifications.
+  ///
+  /// In en, this message translates to:
+  /// **'Show completion summaries for uploads and downloads'**
+  String get transferNotificationsSubtitle;
+
+  /// Settings switch title for critical error notifications.
+  ///
+  /// In en, this message translates to:
+  /// **'Error & bug report alerts'**
+  String get errorNotificationsTitle;
+
+  /// Settings switch subtitle for error notifications.
+  ///
+  /// In en, this message translates to:
+  /// **'Notify on transfer failures and unexpected crashes with GitLab reporting'**
+  String get errorNotificationsSubtitle;
+
+  /// Settings switch title for folder sync progress and completion notifications.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync & backup notifications'**
+  String get syncNotificationsTitle;
+
+  /// Settings switch subtitle for sync notifications.
+  ///
+  /// In en, this message translates to:
+  /// **'Show ongoing progress and summaries for manual and scheduled syncs'**
+  String get syncNotificationsSubtitle;
+
+  /// Notification channel name for folder synchronization tasks.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync & Backup'**
+  String get notifChannelSyncName;
+
+  /// Notification channel description for folder synchronization tasks.
+  ///
+  /// In en, this message translates to:
+  /// **'Shows ongoing progress and results for scheduled and manual sync rules'**
+  String get notifChannelSyncDesc;
+
+  /// Progress notification title when a sync rule is running.
+  ///
+  /// In en, this message translates to:
+  /// **'Syncing: {ruleName}'**
+  String notifSyncInProgressTitle(String ruleName);
+
+  /// Completion notification title when a sync rule finishes cleanly.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync completed: {ruleName}'**
+  String notifSyncCompletedTitle(String ruleName);
+
+  /// Notification title when a sync rule fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync failed: {ruleName}'**
+  String notifSyncFailedTitle(String ruleName);
+
+  /// Notification title when a cloud remote OAuth session expires or fails authentication.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign-in expired: {remoteName}'**
+  String notifAuthExpiredTitle(String remoteName);
+
+  /// Notification body shown when a cloud account needs re-authentication.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloud session expired or access was revoked. Tap to review connected clouds.'**
+  String get notifAuthExpiredBody;
+
+  /// Error notification title when multi-file deletion fails unexpectedly.
+  ///
+  /// In en, this message translates to:
+  /// **'Batch delete failed'**
+  String get explorerBatchDeleteErrorTitle;
+
+  /// Error notification title when renaming a cloud item fails unexpectedly.
+  ///
+  /// In en, this message translates to:
+  /// **'Rename failed'**
+  String get explorerRenameErrorTitle;
+
+  /// Error notification title when the rclone engine or config storage fails during launch.
+  ///
+  /// In en, this message translates to:
+  /// **'Startup backend error'**
+  String get startupErrorNotificationTitle;
 }
 
 class _AppLocalizationsDelegate

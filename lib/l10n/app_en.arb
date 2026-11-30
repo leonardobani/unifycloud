@@ -3175,5 +3175,231 @@
   "openAction": "Open",
   "@openAction": {
     "description": "Action label to open a file or folder."
+  },
+  "notifChannelTransfersName": "Active Transfers",
+  "@notifChannelTransfersName": {
+    "description": "Notification channel name for ongoing uploads and downloads."
+  },
+  "notifChannelTransfersDesc": "Persistent progress notifications while uploading or downloading files.",
+  "@notifChannelTransfersDesc": {
+    "description": "Notification channel description for ongoing transfers."
+  },
+  "notifChannelResultsName": "Completed Transfers",
+  "@notifChannelResultsName": {
+    "description": "Notification channel name for finished uploads and downloads."
+  },
+  "notifChannelResultsDesc": "Summary alerts when file transfers finish.",
+  "@notifChannelResultsDesc": {
+    "description": "Notification channel description for completed transfers."
+  },
+  "notifChannelErrorsName": "Errors & Bug Reports",
+  "@notifChannelErrorsName": {
+    "description": "Notification channel name for transfer or runtime failures."
+  },
+  "notifChannelErrorsDesc": "Alerts for failed transfers and unexpected errors.",
+  "@notifChannelErrorsDesc": {
+    "description": "Notification channel description for errors."
+  },
+  "notifDownloadingSingle": "Downloading {fileName}",
+  "@notifDownloadingSingle": {
+    "description": "Progress notification title for a single download.",
+    "placeholders": {
+      "fileName": {
+        "type": "String"
+      }
+    }
+  },
+  "notifDownloadingMultiple": "Downloading {count} files",
+  "@notifDownloadingMultiple": {
+    "description": "Progress notification title for multiple downloads.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "notifUploadingSingle": "Uploading {fileName}",
+  "@notifUploadingSingle": {
+    "description": "Progress notification title for a single upload.",
+    "placeholders": {
+      "fileName": {
+        "type": "String"
+      }
+    }
+  },
+  "notifUploadingMultiple": "Uploading {count} files",
+  "@notifUploadingMultiple": {
+    "description": "Progress notification title for multiple uploads.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "notifDownloadCompletedSingle": "Downloaded {fileName}",
+  "@notifDownloadCompletedSingle": {
+    "description": "Completion notification title for a single downloaded file.",
+    "placeholders": {
+      "fileName": {
+        "type": "String"
+      }
+    }
+  },
+  "notifDownloadCompletedMultiple": "Downloaded {count} files",
+  "@notifDownloadCompletedMultiple": {
+    "description": "Completion notification title for multiple downloaded files.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "notifUploadCompletedSingle": "Uploaded {fileName}",
+  "@notifUploadCompletedSingle": {
+    "description": "Completion notification title for a single uploaded file.",
+    "placeholders": {
+      "fileName": {
+        "type": "String"
+      }
+    }
+  },
+  "notifUploadCompletedMultiple": "Uploaded {count} files",
+  "@notifUploadCompletedMultiple": {
+    "description": "Completion notification title for multiple uploaded files.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "notifTransfersCompletedSummary": "{count} transfers completed",
+  "@notifTransfersCompletedSummary": {
+    "description": "Completion notification title for mixed transfers.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "transferFailedNotificationTitle": "Transfer failed: {fileName}",
+  "@transferFailedNotificationTitle": {
+    "description": "Notification title when a transfer fails.",
+    "placeholders": {
+      "fileName": {
+        "type": "String"
+      }
+    }
+  },
+  "criticalErrorNotificationTitle": "Unexpected UnifyCloud error",
+  "@criticalErrorNotificationTitle": {
+    "description": "Notification title for critical uncaught exceptions."
+  },
+  "notifTapToReportIssue": "Tap to report on GitLab",
+  "@notifTapToReportIssue": {
+    "description": "Prefix shown inside error notification body prompting user to open a GitLab issue."
+  },
+  "reportIssue": "Report Issue",
+  "@reportIssue": {
+    "description": "Short button label to report an error on GitLab."
+  },
+  "reportIssueTitle": "Report Issue on GitLab",
+  "@reportIssueTitle": {
+    "description": "Title of the bug report preview dialog."
+  },
+  "reportIssuePrivacyNote": "Review the redacted diagnostics below before opening GitLab. Tokens, passwords, and salts are stripped automatically.",
+  "@reportIssuePrivacyNote": {
+    "description": "Privacy explanation inside the GitLab bug report preview dialog."
+  },
+  "openGitLabIssue": "Open GitLab Issue",
+  "@openGitLabIssue": {
+    "description": "Primary action button opening GitLab new issue page."
+  },
+  "notificationsTitle": "Notifications",
+  "@notificationsTitle": {
+    "description": "Settings section title for notification preferences."
+  },
+  "transferNotificationsTitle": "Transfer notifications",
+  "@transferNotificationsTitle": {
+    "description": "Settings switch title for upload/download notifications."
+  },
+  "transferNotificationsSubtitle": "Show completion summaries for uploads and downloads",
+  "@transferNotificationsSubtitle": {
+    "description": "Settings switch subtitle for upload/download notifications."
+  },
+  "errorNotificationsTitle": "Error & bug report alerts",
+  "@errorNotificationsTitle": {
+    "description": "Settings switch title for critical error notifications."
+  },
+  "errorNotificationsSubtitle": "Notify on transfer failures and unexpected crashes with GitLab reporting",
+  "@errorNotificationsSubtitle": {
+    "description": "Settings switch subtitle for error notifications."
+  },
+  "syncNotificationsTitle": "Sync & backup notifications",
+  "@syncNotificationsTitle": {
+    "description": "Settings switch title for folder sync progress and completion notifications."
+  },
+  "syncNotificationsSubtitle": "Show ongoing progress and summaries for manual and scheduled syncs",
+  "@syncNotificationsSubtitle": {
+    "description": "Settings switch subtitle for sync notifications."
+  },
+  "notifChannelSyncName": "Sync & Backup",
+  "@notifChannelSyncName": {
+    "description": "Notification channel name for folder synchronization tasks."
+  },
+  "notifChannelSyncDesc": "Shows ongoing progress and results for scheduled and manual sync rules",
+  "@notifChannelSyncDesc": {
+    "description": "Notification channel description for folder synchronization tasks."
+  },
+  "notifSyncInProgressTitle": "Syncing: {ruleName}",
+  "@notifSyncInProgressTitle": {
+    "description": "Progress notification title when a sync rule is running.",
+    "placeholders": {
+      "ruleName": {
+        "type": "String"
+      }
+    }
+  },
+  "notifSyncCompletedTitle": "Sync completed: {ruleName}",
+  "@notifSyncCompletedTitle": {
+    "description": "Completion notification title when a sync rule finishes cleanly.",
+    "placeholders": {
+      "ruleName": {
+        "type": "String"
+      }
+    }
+  },
+  "notifSyncFailedTitle": "Sync failed: {ruleName}",
+  "@notifSyncFailedTitle": {
+    "description": "Notification title when a sync rule fails.",
+    "placeholders": {
+      "ruleName": {
+        "type": "String"
+      }
+    }
+  },
+  "notifAuthExpiredTitle": "Sign-in expired: {remoteName}",
+  "@notifAuthExpiredTitle": {
+    "description": "Notification title when a cloud remote OAuth session expires or fails authentication.",
+    "placeholders": {
+      "remoteName": {
+        "type": "String"
+      }
+    }
+  },
+  "notifAuthExpiredBody": "Cloud session expired or access was revoked. Tap to review connected clouds.",
+  "@notifAuthExpiredBody": {
+    "description": "Notification body shown when a cloud account needs re-authentication."
+  },
+  "explorerBatchDeleteErrorTitle": "Batch delete failed",
+  "@explorerBatchDeleteErrorTitle": {
+    "description": "Error notification title when multi-file deletion fails unexpectedly."
+  },
+  "explorerRenameErrorTitle": "Rename failed",
+  "@explorerRenameErrorTitle": {
+    "description": "Error notification title when renaming a cloud item fails unexpectedly."
+  },
+  "startupErrorNotificationTitle": "Startup backend error",
+  "@startupErrorNotificationTitle": {
+    "description": "Error notification title when the rclone engine or config storage fails during launch."
   }
 }

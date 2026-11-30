@@ -2262,4 +2262,157 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get openAction => 'فتح';
+
+  @override
+  String get notifChannelTransfersName => 'التحويلات النشطة';
+
+  @override
+  String get notifChannelTransfersDesc =>
+      'إشعارات مستمرة أثناء رفع وتنزيل الملفات.';
+
+  @override
+  String get notifChannelResultsName => 'التحويلات المكتملة';
+
+  @override
+  String get notifChannelResultsDesc => 'ملخصات عند انتهاء عمليات نقل الملفات.';
+
+  @override
+  String get notifChannelErrorsName => 'الأخطاء وتقارير الأعطال';
+
+  @override
+  String get notifChannelErrorsDesc =>
+      'تنبيهات لفشل النقل والأخطاء غير المتوقعة.';
+
+  @override
+  String notifDownloadingSingle(String fileName) {
+    return 'جارٍ تنزيل $fileName';
+  }
+
+  @override
+  String notifDownloadingMultiple(int count) {
+    return 'جارٍ تنزيل $count ملفات';
+  }
+
+  @override
+  String notifUploadingSingle(String fileName) {
+    return 'جارٍ رفع $fileName';
+  }
+
+  @override
+  String notifUploadingMultiple(int count) {
+    return 'جارٍ رفع $count ملفات';
+  }
+
+  @override
+  String notifDownloadCompletedSingle(String fileName) {
+    return 'تم تنزيل $fileName';
+  }
+
+  @override
+  String notifDownloadCompletedMultiple(int count) {
+    return 'تم تنزيل $count ملفات';
+  }
+
+  @override
+  String notifUploadCompletedSingle(String fileName) {
+    return 'تم رفع $fileName';
+  }
+
+  @override
+  String notifUploadCompletedMultiple(int count) {
+    return 'تم رفع $count ملفات';
+  }
+
+  @override
+  String notifTransfersCompletedSummary(int count) {
+    return 'اكتملت $count عمليات نقل';
+  }
+
+  @override
+  String transferFailedNotificationTitle(String fileName) {
+    return 'فشل النقل: $fileName';
+  }
+
+  @override
+  String get criticalErrorNotificationTitle => 'خطأ غير متوقع في UnifyCloud';
+
+  @override
+  String get notifTapToReportIssue => 'انقر للإبلاغ على GitLab';
+
+  @override
+  String get reportIssue => 'الإبلاغ عن خطأ';
+
+  @override
+  String get reportIssueTitle => 'الإبلاغ عن مشكلة على GitLab';
+
+  @override
+  String get reportIssuePrivacyNote =>
+      'راجع تفاصيل التشخيص المنقّحة أدناه قبل فتح GitLab. يتم إخفاء الرموز وكلمات المرور تلقائياً.';
+
+  @override
+  String get openGitLabIssue => 'فتح تذكرة على GitLab';
+
+  @override
+  String get notificationsTitle => 'الإشعارات';
+
+  @override
+  String get transferNotificationsTitle => 'إشعارات النقل';
+
+  @override
+  String get transferNotificationsSubtitle =>
+      'إظهار ملخصات اكتمال الرفع والتنزيل';
+
+  @override
+  String get errorNotificationsTitle => 'تنبيهات الأخطاء الحرجة';
+
+  @override
+  String get errorNotificationsSubtitle =>
+      'التنبيه عند فشل النقل والأعطال مع خيار الإبلاغ عبر GitLab';
+
+  @override
+  String get syncNotificationsTitle => 'إشعارات المزامنة والنسخ الاحتياطي';
+
+  @override
+  String get syncNotificationsSubtitle =>
+      'إظهار التقدم والملخصات للمزامنة اليدوية والمجدولة';
+
+  @override
+  String get notifChannelSyncName => 'المزامنة والنسخ الاحتياطي';
+
+  @override
+  String get notifChannelSyncDesc =>
+      'يعرض التقدم والنتائج لقواعد المزامنة اليدوية والمجدولة';
+
+  @override
+  String notifSyncInProgressTitle(String ruleName) {
+    return 'جاري المزامنة: $ruleName';
+  }
+
+  @override
+  String notifSyncCompletedTitle(String ruleName) {
+    return 'اكتملت المزامنة: $ruleName';
+  }
+
+  @override
+  String notifSyncFailedTitle(String ruleName) {
+    return 'فشلت المزامنة: $ruleName';
+  }
+
+  @override
+  String notifAuthExpiredTitle(String remoteName) {
+    return 'انتهت صلاحية الجلسة: $remoteName';
+  }
+
+  @override
+  String get notifAuthExpiredBody =>
+      'انتهت جلسة السحابة أو تم إلغاء الوصول. انقر لمراجعة الحسابات.';
+
+  @override
+  String get explorerBatchDeleteErrorTitle => 'فشل الحذف الجماعي';
+
+  @override
+  String get explorerRenameErrorTitle => 'فشلت إعادة التسمية';
+
+  @override
+  String get startupErrorNotificationTitle => 'خطأ في تشغيل المحرك';
 }

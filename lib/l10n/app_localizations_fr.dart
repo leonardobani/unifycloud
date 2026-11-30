@@ -2303,4 +2303,159 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get openAction => 'Ouvrir';
+
+  @override
+  String get notifChannelTransfersName => 'Transferts actifs';
+
+  @override
+  String get notifChannelTransfersDesc =>
+      'Notifications persistantes pendant les envois et téléchargements.';
+
+  @override
+  String get notifChannelResultsName => 'Transferts terminés';
+
+  @override
+  String get notifChannelResultsDesc =>
+      'Résumés à la fin des transferts de fichiers.';
+
+  @override
+  String get notifChannelErrorsName => 'Erreurs et rapports';
+
+  @override
+  String get notifChannelErrorsDesc =>
+      'Alertes en cas d\'échec ou d\'erreur critique.';
+
+  @override
+  String notifDownloadingSingle(String fileName) {
+    return 'Téléchargement de $fileName';
+  }
+
+  @override
+  String notifDownloadingMultiple(int count) {
+    return 'Téléchargement de $count fichiers';
+  }
+
+  @override
+  String notifUploadingSingle(String fileName) {
+    return 'Envoi de $fileName';
+  }
+
+  @override
+  String notifUploadingMultiple(int count) {
+    return 'Envoi de $count fichiers';
+  }
+
+  @override
+  String notifDownloadCompletedSingle(String fileName) {
+    return '$fileName téléchargé';
+  }
+
+  @override
+  String notifDownloadCompletedMultiple(int count) {
+    return '$count fichiers téléchargés';
+  }
+
+  @override
+  String notifUploadCompletedSingle(String fileName) {
+    return '$fileName envoyé';
+  }
+
+  @override
+  String notifUploadCompletedMultiple(int count) {
+    return '$count fichiers envoyés';
+  }
+
+  @override
+  String notifTransfersCompletedSummary(int count) {
+    return '$count transferts terminés';
+  }
+
+  @override
+  String transferFailedNotificationTitle(String fileName) {
+    return 'Échec du transfert : $fileName';
+  }
+
+  @override
+  String get criticalErrorNotificationTitle =>
+      'Erreur inattendue d\'UnifyCloud';
+
+  @override
+  String get notifTapToReportIssue => 'Appuyez pour signaler sur GitLab';
+
+  @override
+  String get reportIssue => 'Signaler';
+
+  @override
+  String get reportIssueTitle => 'Signaler un problème sur GitLab';
+
+  @override
+  String get reportIssuePrivacyNote =>
+      'Vérifiez les diagnostics ci-dessous avant d\'ouvrir GitLab. Les jetons, mots de passe et sels sont masqués automatiquement.';
+
+  @override
+  String get openGitLabIssue => 'Ouvrir un ticket GitLab';
+
+  @override
+  String get notificationsTitle => 'Notifications';
+
+  @override
+  String get transferNotificationsTitle => 'Notifications de transfert';
+
+  @override
+  String get transferNotificationsSubtitle =>
+      'Afficher les résumés de fin d\'envoi et de téléchargement';
+
+  @override
+  String get errorNotificationsTitle => 'Alertes d\'erreurs critiques';
+
+  @override
+  String get errorNotificationsSubtitle =>
+      'Alerter en cas d\'échec ou de plantage avec lien vers GitLab';
+
+  @override
+  String get syncNotificationsTitle => 'Notifications de synchronisation';
+
+  @override
+  String get syncNotificationsSubtitle =>
+      'Afficher la progression et les résumés des synchronisations manuelles et planifiées';
+
+  @override
+  String get notifChannelSyncName => 'Synchronisation et Sauvegarde';
+
+  @override
+  String get notifChannelSyncDesc =>
+      'Affiche la progression et les résultats des règles de synchronisation';
+
+  @override
+  String notifSyncInProgressTitle(String ruleName) {
+    return 'Synchronisation : $ruleName';
+  }
+
+  @override
+  String notifSyncCompletedTitle(String ruleName) {
+    return 'Synchronisation terminée : $ruleName';
+  }
+
+  @override
+  String notifSyncFailedTitle(String ruleName) {
+    return 'Échec de synchronisation : $ruleName';
+  }
+
+  @override
+  String notifAuthExpiredTitle(String remoteName) {
+    return 'Session expirée : $remoteName';
+  }
+
+  @override
+  String get notifAuthExpiredBody =>
+      'Session cloud expirée ou révoquée. Appuyez pour vérifier vos comptes.';
+
+  @override
+  String get explorerBatchDeleteErrorTitle => 'Échec de la suppression par lot';
+
+  @override
+  String get explorerRenameErrorTitle => 'Échec du renommage';
+
+  @override
+  String get startupErrorNotificationTitle => 'Erreur au démarrage du moteur';
 }

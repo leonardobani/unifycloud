@@ -2290,4 +2290,158 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get openAction => 'Abrir';
+
+  @override
+  String get notifChannelTransfersName => 'Transferencias activas';
+
+  @override
+  String get notifChannelTransfersDesc =>
+      'Notificaciones persistentes durante subidas y descargas.';
+
+  @override
+  String get notifChannelResultsName => 'Transferencias completadas';
+
+  @override
+  String get notifChannelResultsDesc =>
+      'Resúmenes al finalizar las transferencias.';
+
+  @override
+  String get notifChannelErrorsName => 'Errores y reportes';
+
+  @override
+  String get notifChannelErrorsDesc =>
+      'Alertas ante fallos de transferencia y errores inesperados.';
+
+  @override
+  String notifDownloadingSingle(String fileName) {
+    return 'Descargando $fileName';
+  }
+
+  @override
+  String notifDownloadingMultiple(int count) {
+    return 'Descargando $count archivos';
+  }
+
+  @override
+  String notifUploadingSingle(String fileName) {
+    return 'Subiendo $fileName';
+  }
+
+  @override
+  String notifUploadingMultiple(int count) {
+    return 'Subiendo $count archivos';
+  }
+
+  @override
+  String notifDownloadCompletedSingle(String fileName) {
+    return '$fileName descargado';
+  }
+
+  @override
+  String notifDownloadCompletedMultiple(int count) {
+    return '$count archivos descargados';
+  }
+
+  @override
+  String notifUploadCompletedSingle(String fileName) {
+    return '$fileName subido';
+  }
+
+  @override
+  String notifUploadCompletedMultiple(int count) {
+    return '$count archivos subidos';
+  }
+
+  @override
+  String notifTransfersCompletedSummary(int count) {
+    return '$count transferencias completadas';
+  }
+
+  @override
+  String transferFailedNotificationTitle(String fileName) {
+    return 'Error en transferencia: $fileName';
+  }
+
+  @override
+  String get criticalErrorNotificationTitle => 'Error inesperado de UnifyCloud';
+
+  @override
+  String get notifTapToReportIssue => 'Toca para reportar en GitLab';
+
+  @override
+  String get reportIssue => 'Reportar error';
+
+  @override
+  String get reportIssueTitle => 'Reportar problema en GitLab';
+
+  @override
+  String get reportIssuePrivacyNote =>
+      'Revisa los detalles redactados antes de abrir GitLab. Tokens, contraseñas y sales se ocultan automáticamente.';
+
+  @override
+  String get openGitLabIssue => 'Abrir incidencia en GitLab';
+
+  @override
+  String get notificationsTitle => 'Notificaciones';
+
+  @override
+  String get transferNotificationsTitle => 'Notificaciones de transferencia';
+
+  @override
+  String get transferNotificationsSubtitle =>
+      'Mostrar avisos al completar subidas y descargas';
+
+  @override
+  String get errorNotificationsTitle => 'Alertas de errores críticos';
+
+  @override
+  String get errorNotificationsSubtitle =>
+      'Notificar fallos y errores graves con reporte en GitLab';
+
+  @override
+  String get syncNotificationsTitle => 'Notificaciones de sincronización';
+
+  @override
+  String get syncNotificationsSubtitle =>
+      'Mostrar progreso y resúmenes de sincronizaciones manuales y programadas';
+
+  @override
+  String get notifChannelSyncName => 'Sincronización y Respaldo';
+
+  @override
+  String get notifChannelSyncDesc =>
+      'Muestra el progreso y los resultados de las reglas de sincronización';
+
+  @override
+  String notifSyncInProgressTitle(String ruleName) {
+    return 'Sincronizando: $ruleName';
+  }
+
+  @override
+  String notifSyncCompletedTitle(String ruleName) {
+    return 'Sincronización completada: $ruleName';
+  }
+
+  @override
+  String notifSyncFailedTitle(String ruleName) {
+    return 'Error de sincronización: $ruleName';
+  }
+
+  @override
+  String notifAuthExpiredTitle(String remoteName) {
+    return 'Sesión caducada: $remoteName';
+  }
+
+  @override
+  String get notifAuthExpiredBody =>
+      'La sesión en la nube caducó o fue revocada. Toca para revisar las cuentas.';
+
+  @override
+  String get explorerBatchDeleteErrorTitle => 'Error al eliminar en lote';
+
+  @override
+  String get explorerRenameErrorTitle => 'Error al renombrar';
+
+  @override
+  String get startupErrorNotificationTitle => 'Error de inicio del motor';
 }
