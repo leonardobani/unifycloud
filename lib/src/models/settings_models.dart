@@ -30,6 +30,7 @@ class AppSettings {
     this.themeMode = ThemeMode.system,
     this.themePreset = AppThemePreset.logo,
     this.showHiddenFiles = false,
+    this.showAllDeviceMounts = false,
     this.confirmDelete = true,
     this.customDownloadPath,
     this.maxConcurrentTransfers = 4,
@@ -77,6 +78,7 @@ class AppSettings {
       themeMode: mode,
       themePreset: preset,
       showHiddenFiles: json['show_hidden_files'] as bool? ?? false,
+      showAllDeviceMounts: json['show_all_device_mounts'] as bool? ?? false,
       confirmDelete: json['confirm_delete'] as bool? ?? true,
       customDownloadPath: json['custom_download_path'] as String?,
       maxConcurrentTransfers:
@@ -101,6 +103,7 @@ class AppSettings {
   final ThemeMode themeMode;
   final AppThemePreset themePreset;
   final bool showHiddenFiles;
+  final bool showAllDeviceMounts;
   final bool confirmDelete;
   final String? customDownloadPath;
   final int maxConcurrentTransfers;
@@ -146,6 +149,7 @@ class AppSettings {
     ThemeMode? themeMode,
     AppThemePreset? themePreset,
     bool? showHiddenFiles,
+    bool? showAllDeviceMounts,
     bool? confirmDelete,
     String? Function()? customDownloadPath,
     int? maxConcurrentTransfers,
@@ -165,6 +169,7 @@ class AppSettings {
       themeMode: themeMode ?? this.themeMode,
       themePreset: themePreset ?? this.themePreset,
       showHiddenFiles: showHiddenFiles ?? this.showHiddenFiles,
+      showAllDeviceMounts: showAllDeviceMounts ?? this.showAllDeviceMounts,
       confirmDelete: confirmDelete ?? this.confirmDelete,
       customDownloadPath: customDownloadPath != null
           ? customDownloadPath()
@@ -194,6 +199,7 @@ class AppSettings {
       'theme_mode': themeMode.name,
       'theme_style': themePreset.name,
       'show_hidden_files': showHiddenFiles,
+      'show_all_device_mounts': showAllDeviceMounts,
       'confirm_delete': confirmDelete,
       'custom_download_path': customDownloadPath,
       'max_concurrent_transfers': maxConcurrentTransfers,
@@ -218,6 +224,7 @@ class AppSettings {
         other.themeMode == themeMode &&
         other.themePreset == themePreset &&
         other.showHiddenFiles == showHiddenFiles &&
+        other.showAllDeviceMounts == showAllDeviceMounts &&
         other.confirmDelete == confirmDelete &&
         other.customDownloadPath == customDownloadPath &&
         other.maxConcurrentTransfers == maxConcurrentTransfers &&
@@ -239,6 +246,7 @@ class AppSettings {
         themeMode,
         themePreset,
         showHiddenFiles,
+        showAllDeviceMounts,
         confirmDelete,
         customDownloadPath,
         maxConcurrentTransfers,

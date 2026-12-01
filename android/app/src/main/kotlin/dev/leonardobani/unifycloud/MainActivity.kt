@@ -150,6 +150,7 @@ class MainActivity : FlutterActivity() {
                         "mountPath" to root.absolutePath,
                         "isPrimary" to true,
                         "isRemovable" to false,
+                        "isReadOnly" to false,
                         "totalBytes" to stats.first,
                         "freeBytes" to stats.second
                     )
@@ -193,6 +194,7 @@ class MainActivity : FlutterActivity() {
             }
 
             val stats = readStatFs(path)
+            val isReadOnly = volume.state == Environment.MEDIA_MOUNTED_READ_ONLY
             val label = volume.getDescription(this) ?: if (volume.isPrimary) "Internal Storage" else "External Drive"
             volumes.add(
                 mapOf(
@@ -200,6 +202,7 @@ class MainActivity : FlutterActivity() {
                     "mountPath" to path,
                     "isPrimary" to volume.isPrimary,
                     "isRemovable" to volume.isRemovable,
+                    "isReadOnly" to isReadOnly,
                     "totalBytes" to stats.first,
                     "freeBytes" to stats.second
                 )

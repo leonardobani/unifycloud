@@ -123,6 +123,11 @@ class SettingsNotifier extends Notifier<AppSettings> {
     await _persist(state.copyWith(showHiddenFiles: show));
   }
 
+  /// Toggles showing read-only, non-editable, and system device partitions.
+  Future<void> setShowAllDeviceMounts(bool showAll) async {
+    await _persist(state.copyWith(showAllDeviceMounts: showAll));
+  }
+
   /// Toggles confirmation prompt before deleting files.
   Future<void> setConfirmDelete(bool confirm) async {
     await _persist(state.copyWith(confirmDelete: confirm));

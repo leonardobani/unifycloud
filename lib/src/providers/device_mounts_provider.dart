@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/device_mount.dart';
 import '../services/device_mounts_service.dart';
 import '../services/rclone_service.dart';
+import 'settings_provider.dart';
 
 /// State for auto-discovered device storage mounts (USB, SD, HDD, SSD, internal).
 class DeviceMountsState {
@@ -59,6 +60,14 @@ class DeviceMountsNotifier extends Notifier<DeviceMountsState>
   @override
   DeviceMountsState build() {
     _disposed = false;
+    ref.listen<bool>(
+      settingsProvider.select((s) => s.showAllDeviceMounts),
+      (previous, next) {
+        if (previous != next) {
+          unawaited(refresh());
+        }
+      },
+    );
     try {
       final binding = WidgetsBinding.instance;
       binding.addObserver(this);
@@ -89,7 +98,13 @@ class DeviceMountsNotifier extends Notifier<DeviceMountsState>
     if (_disposed) return;
     state = state.copyWith(isLoading: true);
     try {
-      final discovered = await _service.discoverMounts();
+      var includeAll = false;
+      try {
+        includeAll = ref.read(settingsProvider).showAllDeviceMounts;
+      } catch (_) {}
+      final discovered = await _service.discoverMounts(
+        includeReadOnlyAndSystem: includeAll,
+      );
       if (_disposed) return;
 
       final activeNames = discovered.map((m) => m.remoteName).toSet();

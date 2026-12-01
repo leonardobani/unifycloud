@@ -630,6 +630,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(container.read(settingsProvider).showHiddenFiles, isTrue);
 
+      await tester.tap(find.byKey(const ValueKey('settings_show_all_mounts_switch')));
+      await tester.pumpAndSettle();
+      expect(container.read(settingsProvider).showAllDeviceMounts, isTrue);
+
       await tester.tap(find.text(l10n.confirmBeforeDelete));
       await tester.pumpAndSettle();
       expect(container.read(settingsProvider).confirmDelete, isFalse);

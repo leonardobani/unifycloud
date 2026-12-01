@@ -699,6 +699,15 @@ class SettingsScreen extends ConsumerWidget {
           ),
           const Divider(height: 1),
           SwitchListTile(
+            key: const ValueKey('settings_show_all_mounts_switch'),
+            title: Text(l10n.showAllDeviceMountsTitle),
+            subtitle: Text(l10n.showAllDeviceMountsSubtitle),
+            secondary: const Icon(Icons.storage_outlined),
+            value: settings.showAllDeviceMounts,
+            onChanged: (val) => notifier.setShowAllDeviceMounts(val),
+          ),
+          const Divider(height: 1),
+          SwitchListTile(
             title: Text(l10n.confirmBeforeDelete),
             subtitle: Text(l10n.confirmBeforeDeleteSubtitle),
             secondary: const Icon(Icons.delete_sweep_outlined),

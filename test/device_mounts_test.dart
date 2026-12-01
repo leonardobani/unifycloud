@@ -104,9 +104,15 @@ class _MemoryStorage extends Fake implements FlutterSecureStorage {
 class _StubMountsService extends DeviceMountsService {
   _StubMountsService(this.nextMounts);
   List<DeviceMount> nextMounts;
+  bool? lastIncludeReadOnlyAndSystem;
 
   @override
-  Future<List<DeviceMount>> discoverMounts() async => nextMounts;
+  Future<List<DeviceMount>> discoverMounts({
+    bool includeReadOnlyAndSystem = false,
+  }) async {
+    lastIncludeReadOnlyAndSystem = includeReadOnlyAndSystem;
+    return nextMounts;
+  }
 }
 
 void main() {
@@ -140,8 +146,11 @@ overlay /var/lib/docker/overlay2 overlay rw 0 0
 
       final service = DeviceMountsService(
         platformOverride: 'linux',
+        readLinuxMountInfo: () async => '',
         readLinuxMounts: () async => procMounts,
         readSysfsFile: (path) async => sysfs[path],
+        isDirectory: (_) => true,
+        isWritable: (_) async => true,
       );
 
       final mounts = await service.discoverMounts();
@@ -159,6 +168,64 @@ overlay /var/lib/docker/overlay2 overlay rw 0 0
       expect(mounts[2].kind, DeviceMountKind.sdCard);
       expect(mounts[3].kind, DeviceMountKind.ssd);
       expect(mounts[4].kind, DeviceMountKind.hdd);
+    });
+
+    test(
+        'deduplicates Bazzite/Distrobox mountinfo to Home + SSD500 by default and reveals read-only when enabled',
+        () async {
+      const mountInfo = '''
+101 1 0:30 /root / ro,relatime shared:1 - btrfs /dev/nvme0n1p3 rw,compress=zstd:1
+102 101 0:30 /home/chronus /var/home/chronus rw,relatime shared:2 - btrfs /dev/nvme0n1p3 rw
+103 101 0:30 /home/chronus /home/chronus rw,relatime shared:3 - btrfs /dev/nvme0n1p3 rw
+104 101 0:30 /var/mnt /var/mnt rw,relatime shared:4 - btrfs /dev/nvme0n1p3 rw
+105 101 0:30 /etc/host.conf /etc/host.conf rw,relatime shared:5 - btrfs /dev/nvme0n1p3 rw
+106 101 0:30 /etc/machine-id /etc/machine-id ro,relatime shared:6 - btrfs /dev/nvme0n1p3 rw
+107 101 0:30 /var/log/journal /var/log/journal rw,relatime shared:7 - btrfs /dev/nvme0n1p3 rw
+108 101 0:30 /var/lib/systemd/coredump /var/lib/systemd/coredump rw,relatime shared:8 - btrfs /dev/nvme0n1p3 rw
+109 101 0:30 /overlay /var/home/chronus/.local/share/containers/storage/overlay rw,relatime - btrfs /dev/nvme0n1p3 rw
+110 101 8:1 / /run/media/system/SSD500 rw,nosuid,nodev - ext4 /dev/sda1 rw
+111 101 8:1 / /run/host/run/media/system/SSD500 rw,nosuid,nodev - ext4 /dev/sda1 rw
+112 101 8:17 / /mnt/ReadOnlyBackup ro,nosuid,nodev - ext4 /dev/sdd1 ro
+''';
+
+      const nonDirs = {'/etc/host.conf', '/etc/machine-id'};
+      const writablePaths = {'/home/chronus', '/var/home/chronus', '/run/media/system/SSD500'};
+      final sysfs = <String, String>{
+        '/sys/block/sda/removable': '0',
+        '/sys/block/sda/queue/rotational': '0',
+        '/sys/block/sdd/removable': '0',
+        '/sys/block/sdd/queue/rotational': '1',
+      };
+
+      final service = DeviceMountsService(
+        platformOverride: 'linux',
+        homeDirOverride: '/home/chronus',
+        readLinuxMountInfo: () async => mountInfo,
+        readSysfsFile: (path) async => sysfs[path],
+        isDirectory: (path) => !nonDirs.contains(path),
+        isWritable: (path) async => writablePaths.contains(path),
+      );
+
+      // Default: only deduplicated actual editable disks (Home + SSD500)
+      final editableMounts = await service.discoverMounts();
+      expect(editableMounts.map((m) => m.mountPath).toList(), [
+        '/home/chronus',
+        '/run/media/system/SSD500',
+      ]);
+      expect(editableMounts[0].label, 'Home');
+      expect(editableMounts[0].kind, DeviceMountKind.internal);
+      expect(editableMounts[1].label, 'SSD500');
+      expect(editableMounts[1].kind, DeviceMountKind.ssd);
+
+      // Opt-in: includes read-only partitions, still dropping file binds and /run/host mirrors
+      final allMounts = await service.discoverMounts(includeReadOnlyAndSystem: true);
+      expect(allMounts.map((m) => m.mountPath).toList(), [
+        '/home/chronus',
+        '/run/media/system/SSD500',
+        '/mnt/ReadOnlyBackup',
+      ]);
+      expect(allMounts[2].isReadOnly, isTrue);
+      expect(allMounts[2].isEditable, isFalse);
     });
 
     test('parses Android listStorageVolumes MethodChannel results', () async {
@@ -255,6 +322,11 @@ overlay /var/lib/docker/overlay2 overlay rw 0 0
         rclone.deletedRemotes,
         contains('${kDeviceMountRemotePrefix}usb'),
       );
+
+      // Toggling showAllDeviceMounts in Settings propagates to discoverMounts
+      await container.read(settingsProvider.notifier).setShowAllDeviceMounts(true);
+      await Future<void>.delayed(Duration.zero);
+      expect(stubMounts.lastIncludeReadOnlyAndSystem, isTrue);
     });
 
     test('FileOpenerService opens files on mounted disks directly in-place', () async {

@@ -23,6 +23,8 @@ class DeviceMount {
     required this.kind,
     this.isRemovable = false,
     this.isReadOnly = false,
+    this.isEditable = true,
+    this.isSystemMount = false,
     this.filesystem,
     this.quota,
   });
@@ -34,6 +36,8 @@ class DeviceMount {
   final DeviceMountKind kind;
   final bool isRemovable;
   final bool isReadOnly;
+  final bool isEditable;
+  final bool isSystemMount;
   final String? filesystem;
   final StorageQuota? quota;
 
@@ -45,6 +49,8 @@ class DeviceMount {
     DeviceMountKind? kind,
     bool? isRemovable,
     bool? isReadOnly,
+    bool? isEditable,
+    bool? isSystemMount,
     String? filesystem,
     StorageQuota? quota,
   }) {
@@ -56,6 +62,8 @@ class DeviceMount {
       kind: kind ?? this.kind,
       isRemovable: isRemovable ?? this.isRemovable,
       isReadOnly: isReadOnly ?? this.isReadOnly,
+      isEditable: isEditable ?? this.isEditable,
+      isSystemMount: isSystemMount ?? this.isSystemMount,
       filesystem: filesystem ?? this.filesystem,
       quota: quota ?? this.quota,
     );
@@ -88,6 +96,8 @@ class DeviceMount {
         other.kind == kind &&
         other.isRemovable == isRemovable &&
         other.isReadOnly == isReadOnly &&
+        other.isEditable == isEditable &&
+        other.isSystemMount == isSystemMount &&
         other.filesystem == filesystem &&
         other.quota?.total == quota?.total &&
         other.quota?.used == quota?.used &&
@@ -103,6 +113,8 @@ class DeviceMount {
         kind,
         isRemovable,
         isReadOnly,
+        isEditable,
+        isSystemMount,
         filesystem,
         quota?.total,
         quota?.used,
