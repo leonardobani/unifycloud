@@ -9,6 +9,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.StatFs
+import android.os.storage.StorageManager
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -51,6 +53,7 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "hasAllFilesAccess" -> result.success(hasAllFilesAccess())
                     "requestAllFilesAccess" -> handleRequestAllFilesAccess(result)
+                    "listStorageVolumes" -> result.success(listStorageVolumes())
                     else -> result.notImplemented()
                 }
             }
@@ -132,6 +135,85 @@ class MainActivity : FlutterActivity() {
             val pending = pendingPermissionResult
             pendingPermissionResult = null
             pending?.success(hasAllFilesAccess())
+        }
+    }
+
+    private fun listStorageVolumes(): List<Map<String, Any>> {
+        val volumes = mutableListOf<Map<String, Any>>()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+            val root = Environment.getExternalStorageDirectory()
+            if (root != null && root.exists()) {
+                val stats = readStatFs(root.absolutePath)
+                volumes.add(
+                    mapOf(
+                        "label" to "Internal Storage",
+                        "mountPath" to root.absolutePath,
+                        "isPrimary" to true,
+                        "isRemovable" to false,
+                        "totalBytes" to stats.first,
+                        "freeBytes" to stats.second
+                    )
+                )
+            }
+            return volumes
+        }
+
+        val storageManager = getSystemService(StorageManager::class.java) ?: return volumes
+        val externalDirs = getExternalFilesDirs(null)
+        val seenPaths = mutableSetOf<String>()
+
+        for ((index, volume) in storageManager.storageVolumes.withIndex()) {
+            if (volume.state != Environment.MEDIA_MOUNTED &&
+                volume.state != Environment.MEDIA_MOUNTED_READ_ONLY
+            ) {
+                continue
+            }
+
+            var path: String? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                volume.directory?.absolutePath
+            } else {
+                null
+            }
+
+            if (path.isNullOrEmpty()) {
+                if (volume.isPrimary) {
+                    path = Environment.getExternalStorageDirectory()?.absolutePath
+                } else if (index < externalDirs.size && externalDirs[index] != null) {
+                    val appPath = externalDirs[index]!!.absolutePath
+                    val marker = "/Android/data/"
+                    val markerIdx = appPath.indexOf(marker)
+                    if (markerIdx > 0) {
+                        path = appPath.substring(0, markerIdx)
+                    }
+                }
+            }
+
+            if (path.isNullOrEmpty() || !seenPaths.add(path)) {
+                continue
+            }
+
+            val stats = readStatFs(path)
+            val label = volume.getDescription(this) ?: if (volume.isPrimary) "Internal Storage" else "External Drive"
+            volumes.add(
+                mapOf(
+                    "label" to label,
+                    "mountPath" to path,
+                    "isPrimary" to volume.isPrimary,
+                    "isRemovable" to volume.isRemovable,
+                    "totalBytes" to stats.first,
+                    "freeBytes" to stats.second
+                )
+            )
+        }
+        return volumes
+    }
+
+    private fun readStatFs(path: String): Pair<Long, Long> {
+        return try {
+            val stat = StatFs(path)
+            Pair(stat.totalBytes, stat.availableBytes)
+        } catch (_: Exception) {
+            Pair(-1L, -1L)
         }
     }
 }

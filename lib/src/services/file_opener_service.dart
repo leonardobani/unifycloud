@@ -10,8 +10,10 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../l10n/l10n_extension.dart';
 import '../models/cloud_models.dart';
+import '../models/device_mount.dart';
 import '../models/transfer_models.dart';
 import '../providers/cloud_accounts_provider.dart';
+import '../providers/device_mounts_provider.dart';
 import '../providers/file_explorer_provider.dart';
 import 'rclone_service.dart';
 
@@ -226,6 +228,7 @@ class FileOpenerService {
   bool _isLocalRemote(String remote) {
     final trimmed = remote.trim();
     if (trimmed.isEmpty ||
+        DeviceMount.isDeviceMountRemoteName(trimmed) ||
         trimmed.toLowerCase() == 'local' ||
         trimmed.toLowerCase() == 'localdisk' ||
         trimmed.toLowerCase() == 'local disk' ||
@@ -235,6 +238,9 @@ class FileOpenerService {
     }
     if (ref != null) {
       try {
+        if (ref!.read(deviceMountsProvider).findByRemoteName(trimmed) != null) {
+          return true;
+        }
         final remotes = ref!.read(cloudAccountsProvider).remotes;
         final match = remotes.where((r) => r.name == trimmed).firstOrNull;
         if (match != null && match.type.toLowerCase() == 'local') {
@@ -243,6 +249,23 @@ class FileOpenerService {
       } catch (_) {}
     }
     return false;
+  }
+
+  String? _resolveLocalMountRoot(String remote) {
+    if (ref == null || remote.trim().isEmpty) return null;
+    try {
+      final mount = ref!.read(deviceMountsProvider).findByRemoteName(remote);
+      if (mount != null) return mount.mountPath;
+      final remotes = ref!.read(cloudAccountsProvider).remotes;
+      final match = remotes.where((r) => r.name == remote).firstOrNull;
+      if (match != null &&
+          match.type.toLowerCase() == 'local' &&
+          match.remote != null &&
+          match.remote!.trim().isNotEmpty) {
+        return match.remote!.trim();
+      }
+    } catch (_) {}
+    return null;
   }
 
   void _handleOpenResult(BuildContext? context, CloudItem item, OpenResult result) {
@@ -468,12 +491,20 @@ class FileOpenerService {
     final effectiveRemote = remote ?? ref?.read(fileExplorerProvider).currentRemote ?? '';
     final isLocal = _isLocalRemote(effectiveRemote);
 
-    // 1. Check if item exists directly on local disk
+    // 1. Check if item exists directly on local disk (including mounted roots)
     String? localPath;
     if (isLocal) {
-      if (File(item.path).existsSync()) {
+      final mountRoot = _resolveLocalMountRoot(effectiveRemote);
+      if (mountRoot != null) {
+        final rel = item.path.replaceAll(RegExp('^/+'), '');
+        final mountedCandidate = p.join(mountRoot, rel);
+        if (File(mountedCandidate).existsSync()) {
+          localPath = mountedCandidate;
+        }
+      }
+      if (localPath == null && File(item.path).existsSync()) {
         localPath = item.path;
-      } else if (Platform.isLinux || Platform.isMacOS) {
+      } else if (localPath == null && (Platform.isLinux || Platform.isMacOS)) {
         if (File('/${item.path}').existsSync()) {
           localPath = '/${item.path}';
         }
