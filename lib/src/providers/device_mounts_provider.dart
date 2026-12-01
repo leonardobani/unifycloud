@@ -1,0 +1,137 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../models/device_mount.dart';
+import '../services/device_mounts_service.dart';
+import '../services/rclone_service.dart';
+
+/// State for auto-discovered device storage mounts (USB, SD, HDD, SSD, internal).
+class DeviceMountsState {
+  const DeviceMountsState({
+    this.isLoading = false,
+    this.mounts = const [],
+    this.error,
+  });
+
+  final bool isLoading;
+  final List<DeviceMount> mounts;
+  final String? error;
+
+  DeviceMount? findByRemoteName(String? remoteName) {
+    if (remoteName == null || remoteName.isEmpty) return null;
+    for (final m in mounts) {
+      if (m.remoteName == remoteName) return m;
+    }
+    return null;
+  }
+
+  DeviceMountsState copyWith({
+    bool? isLoading,
+    List<DeviceMount>? mounts,
+    String? error,
+  }) {
+    return DeviceMountsState(
+      isLoading: isLoading ?? this.isLoading,
+      mounts: mounts ?? this.mounts,
+      error: error,
+    );
+  }
+}
+
+/// Provider exposing currently mounted device disks.
+final deviceMountsProvider =
+    NotifierProvider<DeviceMountsNotifier, DeviceMountsState>(
+  DeviceMountsNotifier.new,
+);
+
+/// Discovers mounted disks, registers ephemeral in-memory rclone `local` remotes
+/// for each mount, and cleans up unplugged volumes on resume or refresh.
+class DeviceMountsNotifier extends Notifier<DeviceMountsState>
+    with WidgetsBindingObserver {
+  bool _disposed = false;
+  final Set<String> _registeredRemotes = {};
+
+  DeviceMountsService get _service => ref.read(deviceMountsServiceProvider);
+  RcloneService get _rclone => ref.read(rcloneServiceProvider);
+
+  @override
+  DeviceMountsState build() {
+    _disposed = false;
+    try {
+      final binding = WidgetsBinding.instance;
+      binding.addObserver(this);
+      ref.onDispose(() {
+        _disposed = true;
+        binding.removeObserver(this);
+      });
+    } catch (_) {
+      ref.onDispose(() {
+        _disposed = true;
+      });
+    }
+
+    scheduleMicrotask(refresh);
+    return const DeviceMountsState(isLoading: true);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_disposed) return;
+    if (state == AppLifecycleState.resumed) {
+      unawaited(refresh());
+    }
+  }
+
+  /// Re-scans OS storage mounts and syncs ephemeral in-memory rclone remotes.
+  Future<void> refresh() async {
+    if (_disposed) return;
+    state = state.copyWith(isLoading: true);
+    try {
+      final discovered = await _service.discoverMounts();
+      if (_disposed) return;
+
+      final activeNames = discovered.map((m) => m.remoteName).toSet();
+      final staleNames = _registeredRemotes.difference(activeNames).toList();
+      for (final stale in staleNames) {
+        try {
+          await _rclone.deleteRemote(stale);
+        } catch (_) {}
+        _registeredRemotes.remove(stale);
+      }
+
+      final enriched = await Future.wait(
+        discovered.map((mount) async {
+          try {
+            await _rclone.setRemoteConfig(
+              remoteName: mount.remoteName,
+              remoteType: 'local',
+              options: {
+                'root': mount.mountPath,
+                'copy_links': 'true',
+              },
+            );
+            _registeredRemotes.add(mount.remoteName);
+          } catch (_) {}
+
+          if (mount.quota != null && mount.quota!.hasData) {
+            return mount;
+          }
+          try {
+            final quota = await _rclone.getRemoteAbout(mount.remoteName);
+            return mount.copyWith(quota: quota);
+          } catch (_) {
+            return mount;
+          }
+        }),
+      );
+
+      if (_disposed) return;
+      state = state.copyWith(isLoading: false, mounts: enriched);
+    } catch (e) {
+      if (_disposed) return;
+      state = state.copyWith(isLoading: false, error: e.toString());
+    }
+  }
+}
