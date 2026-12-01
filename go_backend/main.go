@@ -320,6 +320,14 @@ func makeFsTarget(remote, p string) string {
 
 	if isLocalRemote(remote) {
 		base := getLocalBaseDir(remote)
+		// Normalize Windows drive-letter roots (e.g. "C:\" or "D:/")
+		if len(base) >= 2 && base[1] == ':' {
+			normBase := strings.TrimRight(strings.ReplaceAll(base, `\`, "/"), "/")
+			if cleanPath == "" {
+				return remote + ":" + normBase + "/"
+			}
+			return remote + ":" + normBase + "/" + cleanPath
+		}
 		if cleanPath == "" {
 			if base == "/" {
 				return remote + ":/"
@@ -497,6 +505,10 @@ func ListRemotesInternal() Response {
 		if currentMemStorage != nil {
 			if val, ok := currentMemStorage.GetValue(r.Name, "remote"); ok {
 				remoteTarget = val
+			} else if strings.EqualFold(r.Type, "local") {
+				if rootVal, ok := currentMemStorage.GetValue(r.Name, "root"); ok {
+					remoteTarget = rootVal
+				}
 			}
 		}
 		list = append(list, RemoteInfo{
