@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/cloud_models.dart';
 import '../models/search_models.dart';
 import '../services/rclone_service.dart';
+import 'cloud_accounts_provider.dart';
+import 'device_mounts_provider.dart';
 import 'settings_provider.dart';
 
 /// Preset file categories for quick global search filtering.
@@ -124,7 +126,7 @@ enum SearchSizePreset {
 class GlobalSearchState {
   const GlobalSearchState({
     this.query = '',
-    this.selectedRemote,
+    this.selectedRemotes = const {},
     this.basePath = '',
     this.fileTypePreset = SearchFileTypePreset.all,
     this.customExtensions = const [],
@@ -146,8 +148,11 @@ class GlobalSearchState {
   });
 
   final String query;
-  final String? selectedRemote; // null = all configured remotes
+  final Set<String> selectedRemotes; // empty = all configured clouds & visible disks
   final String basePath;
+
+  String? get selectedRemote =>
+      selectedRemotes.length == 1 ? selectedRemotes.first : null;
   final SearchFileTypePreset fileTypePreset;
   final List<String> customExtensions;
   final SearchSizePreset sizePreset;
@@ -172,7 +177,7 @@ class GlobalSearchState {
   bool get isSearching => isStarting || status == SearchStatus.running;
 
   bool get hasActiveFilters =>
-      selectedRemote != null ||
+      selectedRemotes.isNotEmpty ||
       fileTypePreset != SearchFileTypePreset.all ||
       sizePreset != SearchSizePreset.any ||
       maxDepth > 0 ||
@@ -192,7 +197,7 @@ class GlobalSearchState {
 
   GlobalSearchState copyWith({
     String? query,
-    String? Function()? selectedRemote,
+    Set<String>? selectedRemotes,
     String? basePath,
     SearchFileTypePreset? fileTypePreset,
     List<String>? customExtensions,
@@ -214,8 +219,7 @@ class GlobalSearchState {
   }) {
     return GlobalSearchState(
       query: query ?? this.query,
-      selectedRemote:
-          selectedRemote != null ? selectedRemote() : this.selectedRemote,
+      selectedRemotes: selectedRemotes ?? this.selectedRemotes,
       basePath: basePath ?? this.basePath,
       fileTypePreset: fileTypePreset ?? this.fileTypePreset,
       customExtensions: customExtensions ?? this.customExtensions,
@@ -282,7 +286,7 @@ class SearchNotifier extends Notifier<GlobalSearchState> {
   /// Signals the File Explorer to switch directly into Global Search mode.
   void requestOpenGlobalSearch({String? remote}) {
     state = state.copyWith(
-      selectedRemote: remote != null ? () => remote : null,
+      selectedRemotes: remote != null ? {remote} : null,
       pendingGlobalSearchOpen: true,
     );
   }
@@ -299,9 +303,27 @@ class SearchNotifier extends Notifier<GlobalSearchState> {
 
   void setSelectedRemote(String? remote, {String basePath = ''}) {
     state = state.copyWith(
-      selectedRemote: () => remote,
+      selectedRemotes: remote == null ? const {} : {remote},
       basePath: remote == null ? '' : basePath,
     );
+  }
+
+  /// Sets one or more drives (clouds and/or device disks) to search. Empty means All drives.
+  void setSelectedRemotes(Set<String> remotes) {
+    final cleaned = remotes.where((r) => r.trim().isNotEmpty).toSet();
+    state = state.copyWith(
+      selectedRemotes: cleaned,
+      basePath: cleaned.length == 1 ? state.basePath : '',
+    );
+  }
+
+  /// Toggles membership of a single drive in the Global Search scope.
+  void toggleSelectedRemote(String remote) {
+    final next = Set<String>.from(state.selectedRemotes);
+    if (!next.remove(remote)) {
+      next.add(remote);
+    }
+    setSelectedRemotes(next);
   }
 
   void setFileTypePreset(
@@ -389,9 +411,27 @@ class SearchNotifier extends Notifier<GlobalSearchState> {
       error: () => null,
     );
 
+    final List<String> targetRemotes;
+    if (current.selectedRemotes.isNotEmpty) {
+      targetRemotes = current.selectedRemotes.toList();
+    } else {
+      final combined = <String>{};
+      try {
+        for (final r in ref.read(cloudAccountsProvider).remotes) {
+          combined.add(r.name);
+        }
+      } catch (_) {}
+      try {
+        for (final m in ref.read(deviceMountsProvider).mounts) {
+          combined.add(m.remoteName);
+        }
+      } catch (_) {}
+      targetRemotes = combined.toList();
+    }
+
     final request = SearchRequest(
-      remotes: current.selectedRemote != null ? [current.selectedRemote!] : const [],
-      basePath: current.selectedRemote != null ? current.basePath : '',
+      remotes: targetRemotes,
+      basePath: current.selectedRemotes.length == 1 ? current.basePath : '',
       query: trimmedQuery,
       extensions: extensions,
       minSize: current.sizePreset.minBytes,

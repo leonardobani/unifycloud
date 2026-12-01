@@ -6,9 +6,11 @@ import 'package:path/path.dart' as p;
 
 import '../../../l10n/l10n_extension.dart';
 import '../../models/cloud_models.dart';
+import '../../models/device_mount.dart';
 import '../../models/search_models.dart';
 import '../../providers/clipboard_provider.dart';
 import '../../providers/cloud_accounts_provider.dart';
+import '../../providers/device_mounts_provider.dart';
 import '../../providers/file_explorer_provider.dart';
 import '../../providers/search_provider.dart';
 import '../../providers/settings_provider.dart';
@@ -35,8 +37,159 @@ class GlobalSearchView extends ConsumerStatefulWidget {
 }
 
 class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
-  static const String _allCloudsSentinel = '__all_clouds__';
   String? _openingItemKey;
+
+  String _displayRemoteLabel(String remoteName, List<DeviceMount> mounts) {
+    for (final m in mounts) {
+      if (m.remoteName == remoteName) return m.label;
+    }
+    return remoteName;
+  }
+
+  Future<void> _showDriveScopeDialog(
+    BuildContext context,
+    WidgetRef ref,
+    GlobalSearchState searchState,
+    List<CloudRemote> remotes,
+    List<DeviceMount> mounts,
+  ) async {
+    final l10n = context.l10n;
+    final draft = Set<String>.from(searchState.selectedRemotes);
+
+    final confirmed = await showDialog<Set<String>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final colorScheme = Theme.of(ctx).colorScheme;
+          return AlertDialog(
+            title: Text(l10n.selectDrivesToSearchTitle),
+            content: SizedBox(
+              width: 380,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 420),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      CheckboxListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          l10n.allDrives,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        value: draft.isEmpty,
+                        onChanged: (_) {
+                          setDialogState(draft.clear);
+                        },
+                      ),
+                      if (remotes.isNotEmpty) ...[
+                        const Divider(height: 12),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Text(
+                            l10n.cloudAccountsSection,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: colorScheme.primary,
+                            ),
+                          ),
+                        ),
+                        ...remotes.map(
+                          (r) => CheckboxListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            secondary: Icon(
+                              r.isCrypt
+                                  ? Icons.lock_rounded
+                                  : AppTheme.getProviderIcon(r.type),
+                              size: 20,
+                              color: r.isCrypt
+                                  ? const Color(0xFF00BFA5)
+                                  : AppTheme.getProviderColor(r.type),
+                            ),
+                            title: Text(r.name),
+                            value: draft.contains(r.name),
+                            onChanged: (checked) {
+                              setDialogState(() {
+                                if (checked == true) {
+                                  draft.add(r.name);
+                                } else {
+                                  draft.remove(r.name);
+                                }
+                              });
+                            },
+                          ),
+                        ),
+                      ],
+                      if (mounts.isNotEmpty) ...[
+                        const Divider(height: 12),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Text(
+                            l10n.deviceDisksSection,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: colorScheme.primary,
+                            ),
+                          ),
+                        ),
+                        ...mounts.map(
+                          (m) => CheckboxListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            secondary: Icon(
+                              AppTheme.getMountIcon(m.kind),
+                              size: 20,
+                              color: AppTheme.getMountColor(m.kind),
+                            ),
+                            title: Text(m.label),
+                            subtitle: Text(
+                              m.mountPath,
+                              style: const TextStyle(fontSize: 11),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            value: draft.contains(m.remoteName),
+                            onChanged: (checked) {
+                              setDialogState(() {
+                                if (checked == true) {
+                                  draft.add(m.remoteName);
+                                } else {
+                                  draft.remove(m.remoteName);
+                                }
+                              });
+                            },
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: Text(l10n.cancel),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(draft),
+                child: Text(l10n.apply),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (confirmed != null && mounted) {
+      ref.read(searchProvider.notifier).setSelectedRemotes(confirmed);
+      _maybeRerunSearch(ref);
+    }
+  }
 
   String _formatBytes(int bytes) {
     if (bytes <= 0) return '--';
@@ -253,9 +406,16 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
     final l10n = context.l10n;
     final searchState = ref.watch(searchProvider);
     final remotes = ref.watch(cloudAccountsProvider).remotes;
+    final mounts = ref.watch(deviceMountsProvider).mounts;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final results = searchState.visibleResults;
+    final selectedCount = searchState.selectedRemotes.length;
+    final scopeLabel = selectedCount == 0
+        ? l10n.allDrives
+        : (selectedCount == 1
+            ? _displayRemoteLabel(searchState.selectedRemotes.first, mounts)
+            : l10n.selectedDrivesCount(selectedCount));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -274,61 +434,26 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                // Cloud scope selector
-                PopupMenuButton<String>(
-                  key: const ValueKey('global_search_cloud_filter'),
-                  tooltip: l10n.selectCloud,
-                  onSelected: (value) {
-                    final remote = value == _allCloudsSentinel ? null : value;
-                    ref.read(searchProvider.notifier).setSelectedRemote(remote);
-                    _maybeRerunSearch(ref);
-                  },
-                  itemBuilder: (ctx) => [
-                    PopupMenuItem(
-                      value: _allCloudsSentinel,
-                      child: Row(
-                        children: [
-                          Icon(
-                            searchState.selectedRemote == null
-                                ? Icons.check
-                                : Icons.cloud_done_outlined,
-                            size: 18,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(l10n.allClouds),
-                        ],
-                      ),
+                // Multi-select cloud & device disk scope selector
+                Tooltip(
+                  message: l10n.selectDrivesToSearchTitle,
+                  child: InkWell(
+                    key: const ValueKey('global_search_cloud_filter'),
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => _showDriveScopeDialog(
+                      context,
+                      ref,
+                      searchState,
+                      remotes,
+                      mounts,
                     ),
-                    const PopupMenuDivider(),
-                    ...remotes.map(
-                      (r) => PopupMenuItem(
-                        value: r.name,
-                        child: Row(
-                          children: [
-                            Icon(
-                              searchState.selectedRemote == r.name
-                                  ? Icons.check
-                                  : (r.isCrypt
-                                      ? Icons.lock_rounded
-                                      : AppTheme.getProviderIcon(r.type)),
-                              size: 18,
-                              color: r.isCrypt
-                                  ? const Color(0xFF00BFA5)
-                                  : AppTheme.getProviderColor(r.type),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(r.name),
-                          ],
-                        ),
-                      ),
+                    child: Chip(
+                      avatar: const Icon(Icons.storage_outlined, size: 16),
+                      label: Text(scopeLabel),
+                      backgroundColor: selectedCount > 0
+                          ? colorScheme.primaryContainer
+                          : null,
                     ),
-                  ],
-                  child: Chip(
-                    avatar: const Icon(Icons.cloud_outlined, size: 16),
-                    label: Text(searchState.selectedRemote ?? l10n.allClouds),
-                    backgroundColor: searchState.selectedRemote != null
-                        ? colorScheme.primaryContainer
-                        : null,
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -468,7 +593,7 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
                   child: Text(
                     searchState.currentRemote.isNotEmpty
                         ? l10n.scanningProgress(
-                            searchState.currentRemote,
+                            _displayRemoteLabel(searchState.currentRemote, mounts),
                             searchState.scannedFiles,
                             searchState.scannedDirs,
                           )
@@ -574,7 +699,14 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
 
         // Main Results Area
         Expanded(
-          child: _buildResultsBody(context, ref, searchState, results, remotes),
+          child: _buildResultsBody(
+            context,
+            ref,
+            searchState,
+            results,
+            remotes,
+            mounts,
+          ),
         ),
       ],
     );
@@ -586,6 +718,7 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
     GlobalSearchState searchState,
     List<CloudItem> results,
     List<CloudRemote> remotes,
+    List<DeviceMount> mounts,
   ) {
     final l10n = context.l10n;
     final colorScheme = Theme.of(context).colorScheme;
@@ -674,9 +807,13 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
         final item = results[index];
         final remoteName = item.remote ?? '';
         final remoteObj = remotes.where((r) => r.name == remoteName).firstOrNull;
-        final badgeColor = remoteObj != null
-            ? AppTheme.getProviderColor(remoteObj.type)
-            : colorScheme.primary;
+        final mountObj = mounts.where((m) => m.remoteName == remoteName).firstOrNull;
+        final displaySource = mountObj?.label ?? remoteName;
+        final badgeColor = mountObj != null
+            ? AppTheme.getMountColor(mountObj.kind)
+            : (remoteObj != null
+                ? AppTheme.getProviderColor(remoteObj.type)
+                : colorScheme.primary);
         final isCrypt = remoteObj?.isCrypt ?? false;
 
         return ListTile(
@@ -722,9 +859,16 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
                               color: Color(0xFF00BFA5),
                             ),
                             const SizedBox(width: 3),
+                          ] else if (mountObj != null) ...[
+                            Icon(
+                              AppTheme.getMountIcon(mountObj.kind),
+                              size: 10,
+                              color: badgeColor,
+                            ),
+                            const SizedBox(width: 3),
                           ],
                           Text(
-                            remoteName,
+                            displaySource,
                             style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.bold,

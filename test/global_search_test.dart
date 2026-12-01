@@ -6,11 +6,13 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:unifycloud/l10n/l10n_extension.dart';
 import 'package:unifycloud/src/models/cloud_models.dart';
+import 'package:unifycloud/src/models/device_mount.dart';
 import 'package:unifycloud/src/models/search_models.dart';
 import 'package:unifycloud/src/models/settings_models.dart';
 import 'package:unifycloud/src/models/transfer_models.dart';
 import 'package:unifycloud/src/providers/clipboard_provider.dart';
 import 'package:unifycloud/src/providers/cloud_accounts_provider.dart';
+import 'package:unifycloud/src/providers/device_mounts_provider.dart';
 import 'package:unifycloud/src/providers/favorites_provider.dart';
 import 'package:unifycloud/src/providers/file_explorer_provider.dart';
 import 'package:unifycloud/src/providers/search_provider.dart';
@@ -703,9 +705,11 @@ void main() {
           await tester.pumpAndSettle();
         }
 
-        // Select cloud scope -> size -> depth -> custom extensions dialog
+        // Select cloud scope via multi-select dialog -> size -> depth -> custom extensions dialog
         await tapFilterChip(const ValueKey('global_search_cloud_filter'));
         await tester.tap(find.text('GoogleDrive').last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, l10n.apply));
         await tester.pumpAndSettle();
 
         await tapFilterChip(const ValueKey('global_search_size_filter'));
@@ -970,5 +974,119 @@ void main() {
         expect(dialogSpinner, findsNothing);
       },
     );
+
+    testWidgets(
+      'GlobalSearchView supports multi-select drives including Device Disks and shows friendly labels',
+      (tester) async {
+        final fakeService = _FakeSearchRcloneService();
+        const ssdMount = DeviceMount(
+          id: '/run/media/system/SSD500',
+          remoteName: '${kDeviceMountRemotePrefix}ssd500',
+          label: 'SSD500',
+          mountPath: '/run/media/system/SSD500',
+          kind: DeviceMountKind.ssd,
+        );
+        fakeService.scriptedPolls = const [
+          SearchJobSnapshot(
+            jobId: 'search_multi',
+            status: SearchStatus.completed,
+            scannedFiles: 12,
+            scannedDirs: 3,
+            results: [
+              CloudItem(
+                name: 'project.zip',
+                path: 'Backups/project.zip',
+                isDir: false,
+                size: 4096,
+                remote: '${kDeviceMountRemotePrefix}ssd500',
+              ),
+            ],
+          ),
+        ];
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              rcloneServiceProvider.overrideWithValue(fakeService),
+              cloudAccountsProvider.overrideWith(
+                () => _FakeCloudAccountsNotifier(
+                  const CloudAccountsState(
+                    remotes: [
+                      CloudRemote(name: 'GoogleDrive', type: 'drive'),
+                    ],
+                  ),
+                ),
+              ),
+              deviceMountsProvider.overrideWith(
+                () => _FakeDeviceMountsNotifier([ssdMount]),
+              ),
+            ],
+            child: const MaterialApp(
+              supportedLocales: AppLocalizations.supportedLocales,
+              localizationsDelegates: appLocalizationsDelegates,
+              home: FileExplorerScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final l10n = AppLocalizations.of(tester.element(find.byType(FileExplorerScreen)))!;
+
+        // Open Search -> switch to Global Search
+        await tester.tap(find.byIcon(Icons.search).first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('search_scope_global')));
+        await tester.pumpAndSettle();
+
+        // Open drive selector dialog and select BOTH GoogleDrive and SSD500
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(const ValueKey('global_search_cloud_filter')),
+            matching: find.byType(Chip),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text(l10n.deviceDisksSection), findsOneWidget);
+        await tester.tap(find.text('GoogleDrive').last);
+        await tester.tap(find.text('SSD500').last);
+        await tester.tap(find.widgetWithText(FilledButton, l10n.apply));
+        await tester.pumpAndSettle();
+
+        // Chip reflects multi-selection count ("2 drives")
+        expect(find.text(l10n.selectedDrivesCount(2)), findsOneWidget);
+
+        // Submit search and verify both cloud & mount IDs are sent
+        await tester.enterText(
+          find.byKey(const ValueKey('explorer_search_field')),
+          'project',
+        );
+        await tester.tap(find.byKey(const ValueKey('global_search_submit_button')));
+        await tester.pumpAndSettle();
+
+        expect(
+          fakeService.startedRequests.last.remotes,
+          containsAll(['GoogleDrive', '${kDeviceMountRemotePrefix}ssd500']),
+        );
+        // Result badge displays friendly "SSD500" label instead of raw mount ID
+        expect(find.text('SSD500'), findsOneWidget);
+        expect(find.text('${kDeviceMountRemotePrefix}ssd500'), findsNothing);
+      },
+    );
   });
+}
+
+class _FakeDeviceMountsNotifier extends Notifier<DeviceMountsState>
+    implements DeviceMountsNotifier {
+  _FakeDeviceMountsNotifier(this._mounts);
+  final List<DeviceMount> _mounts;
+
+  @override
+  DeviceMountsState build() => DeviceMountsState(mounts: _mounts);
+
+  @override
+  Future<void> refresh() async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
