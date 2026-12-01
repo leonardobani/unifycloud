@@ -8,18 +8,24 @@ import '../widgets/unify_cloud_logo.dart';
 /// Root scaffold providing an adaptive responsive layout:
 /// - Desktop (> 768px): NavigationRail (side rail)
 /// - Mobile (<= 768px): NavigationBar (bottom bar)
-class MainScaffold extends StatelessWidget {
-
+class MainScaffold extends StatefulWidget {
   const MainScaffold({
     super.key,
     required this.navigationShell,
   });
   final StatefulNavigationShell navigationShell;
 
+  @override
+  State<MainScaffold> createState() => _MainScaffoldState();
+}
+
+class _MainScaffoldState extends State<MainScaffold> {
+  bool? _isRailExtendedOverride;
+
   void _onDestinationSelected(int index) {
-    navigationShell.goBranch(
+    widget.navigationShell.goBranch(
       index,
-      initialLocation: index == navigationShell.currentIndex,
+      initialLocation: index == widget.navigationShell.currentIndex,
     );
   }
 
@@ -31,9 +37,9 @@ class MainScaffold extends StatelessWidget {
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
-        if (navigationShell.currentIndex == 2) {
+        if (widget.navigationShell.currentIndex == 2) {
           // Pressing Back on Sync navigates back to Home instead of exiting.
-          navigationShell.goBranch(0);
+          widget.navigationShell.goBranch(0);
         }
       },
       child: LayoutBuilder(
@@ -41,16 +47,39 @@ class MainScaffold extends StatelessWidget {
           final isDesktop = constraints.maxWidth > 768;
 
           if (isDesktop) {
+            final isExtended =
+                _isRailExtendedOverride ?? (constraints.maxWidth > 1000);
+
             return Scaffold(
               body: Row(
                 children: [
                   NavigationRail(
-                    selectedIndex: navigationShell.currentIndex,
+                    selectedIndex: widget.navigationShell.currentIndex,
                     onDestinationSelected: _onDestinationSelected,
-                    extended: constraints.maxWidth > 1000,
+                    extended: isExtended,
                     leading: const Padding(
                       padding: EdgeInsets.symmetric(vertical: 20.0),
                       child: UnifyCloudLogo(size: 32),
+                    ),
+                    trailing: Padding(
+                      padding: const EdgeInsets.only(top: 8.0),
+                      child: IconButton(
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(
+                          isExtended
+                              ? Icons.chevron_left_rounded
+                              : Icons.chevron_right_rounded,
+                          size: 20,
+                        ),
+                        tooltip: isExtended
+                            ? l10n.collapseSidebar
+                            : l10n.expandSidebar,
+                        onPressed: () {
+                          setState(() {
+                            _isRailExtendedOverride = !isExtended;
+                          });
+                        },
+                      ),
                     ),
                     destinations: [
                       NavigationRailDestination(
@@ -74,7 +103,7 @@ class MainScaffold extends StatelessWidget {
                   Expanded(
                     child: Stack(
                       children: [
-                        Positioned.fill(child: navigationShell),
+                        Positioned.fill(child: widget.navigationShell),
                         const Positioned(
                           left: 0,
                           right: 0,
@@ -93,7 +122,7 @@ class MainScaffold extends StatelessWidget {
           return Scaffold(
             body: Stack(
               children: [
-                Positioned.fill(child: navigationShell),
+                Positioned.fill(child: widget.navigationShell),
                 const Positioned(
                   left: 0,
                   right: 0,
@@ -103,7 +132,7 @@ class MainScaffold extends StatelessWidget {
               ],
             ),
             bottomNavigationBar: NavigationBar(
-              selectedIndex: navigationShell.currentIndex,
+              selectedIndex: widget.navigationShell.currentIndex,
               onDestinationSelected: _onDestinationSelected,
               destinations: [
                 NavigationDestination(

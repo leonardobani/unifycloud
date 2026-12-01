@@ -173,6 +173,18 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(tester.widget<NavigationRail>(find.byType(NavigationRail)).extended, isTrue);
 
+      // Collapse button compresses sidebar to icons-only
+      await tester.tap(find.byIcon(Icons.chevron_left_rounded));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.widget<NavigationRail>(find.byType(NavigationRail)).extended, isFalse);
+
+      // Expand button restores extended sidebar
+      await tester.tap(find.byIcon(Icons.chevron_right_rounded));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.widget<NavigationRail>(find.byType(NavigationRail)).extended, isTrue);
+
       // Switch tab via NavigationRail
       await tester.tap(find.byIcon(Icons.sync_outlined));
       await tester.pump();
