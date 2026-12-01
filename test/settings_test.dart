@@ -806,7 +806,8 @@ void main() {
       expect(find.text('Settings'), findsOneWidget);
     });
 
-    testWidgets('Support dialog opens donation options and closes cleanly',
+    testWidgets(
+        'About card includes minimalistic Liberapay support, GitLab, Wiki, and Website links',
         (tester) async {
       await tester.binding.setSurfaceSize(const Size(800, 2400));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -815,19 +816,19 @@ void main() {
       await tester.pumpAndSettle();
 
       final l10n = AppLocalizations.of(tester.element(find.byType(SettingsScreen)))!;
-      final supportBtn = find.text(l10n.supportDeveloper);
-      await tester.ensureVisible(supportBtn);
-      await tester.tap(supportBtn);
-      await tester.pumpAndSettle();
+      final aboutHeader = find.text(l10n.aboutUnifyCloud);
+      await tester.ensureVisible(aboutHeader);
 
-      expect(find.text(l10n.supportDialogTitle), findsOneWidget);
-      expect(find.text(l10n.supportKofiTitle), findsOneWidget);
+      expect(aboutHeader, findsOneWidget);
+      expect(find.text(l10n.websiteLink), findsOneWidget);
+      expect(find.text(l10n.wikiLink), findsOneWidget);
+      expect(find.text(l10n.viewSourceOnGitLab), findsOneWidget);
       expect(find.text(l10n.supportLiberapayTitle), findsOneWidget);
-      expect(find.text(l10n.supportPaypalTitle), findsOneWidget);
 
-      await tester.tap(find.text(l10n.close));
-      await tester.pumpAndSettle();
-      expect(find.text(l10n.supportDialogTitle), findsNothing);
+      // Old standalone support card and Ko-fi/PayPal options are removed
+      expect(find.text(l10n.communityAndSupport), findsNothing);
+      expect(find.text(l10n.supportKofiTitle), findsNothing);
+      expect(find.text(l10n.supportPaypalTitle), findsNothing);
     });
 
     testWidgets('Sync Cloud Accounts and Clear All Credentials execute backend & config actions',

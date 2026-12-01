@@ -24,9 +24,11 @@ class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
   static const String gitlabRepoUrl = 'https://gitlab.com/leonardobani/unifycloud';
-  static const String kofiUrl = 'https://ko-fi.com/leonardobani';
+  static const String wikiUrl =
+      'https://gitlab.com/leonardobani/unifycloud/-/wikis/home';
+  static const String websiteUrl =
+      'https://unifycloud.leonardobani.dev/index.html';
   static const String liberapayUrl = 'https://liberapay.com/leonardobani/';
-  static const String paypalUrl = 'https://paypal.me/leonardobani';
 
   /// Returns a human-friendly display label for any supported language code or 'system'.
   static String getLanguageDisplayName(String code, AppLocalizations l10n) {
@@ -117,15 +119,11 @@ class SettingsScreen extends ConsumerWidget {
             const SizedBox(height: 16),
           ],
 
-          // Section 4: Sviluppo & Open Source (GitLab & Donazioni)
-          _buildCommunityAndSupportCard(context, l10n),
-          const SizedBox(height: 16),
-
           // Section 4: Sicurezza & Storage Cifrato
           _buildSecurityCard(context, ref, settings, settingsNotifier, l10n),
           const SizedBox(height: 16),
 
-          // Section 5: Informazioni sull'Applicazione
+          // Section 5: Informazioni sull'Applicazione & Supporto
           _buildAboutCard(context, l10n),
           const SizedBox(height: 24),
         ],
@@ -908,230 +906,51 @@ class SettingsScreen extends ConsumerWidget {
     );
   }
 
-  /// Developer support and GitLab repository card.
-  Widget _buildCommunityAndSupportCard(
+  /// Opens an external URL and shows a snackbar if launching fails.
+  Future<void> _openExternalUrl(
     BuildContext context,
     AppLocalizations l10n,
-  ) {
-    return Card(
-      elevation: 1,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(
-          color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.3),
-          width: 1.2,
+    String url,
+  ) async {
+    final success = await UrlUtils.openWebUrl(Uri.parse(url));
+    if (!success && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(l10n.errorOpenBrowser(url)),
         ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(
-                  Icons.favorite_rounded,
-                  color: Colors.pinkAccent,
-                  size: 24,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    l10n.communityAndSupport,
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: Colors.pinkAccent.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Text(
-                    'Open Source',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.pinkAccent,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Text(
-              l10n.openSourceDescription,
-              style: const TextStyle(fontSize: 13, height: 1.4),
-            ),
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 12,
-              runSpacing: 10,
-              children: [
-                // Pulsante Sostieni lo Sviluppatore
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Colors.pink.shade600,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  ),
-                  icon: const Icon(Icons.coffee_rounded, size: 20),
-                  label: Text(l10n.supportDeveloper),
-                  onPressed: () => _showSupportDialog(context, l10n),
-                ),
-
-                // Pulsante Vedi Codice su GitLab
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  ),
-                  icon: const Icon(Icons.code_rounded, size: 20),
-                  label: Text(l10n.viewSourceOnGitLab),
-                  onPressed: () async {
-                    final success = await UrlUtils.openWebUrl(
-                      Uri.parse(gitlabRepoUrl),
-                    );
-                    if (!success && context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            l10n.errorOpenBrowser(gitlabRepoUrl),
-                          ),
-                        ),
-                      );
-                    }
-                  },
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
+      );
+    }
   }
 
-  /// Interactive dialog with support and donation links.
-  void _showSupportDialog(BuildContext context, AppLocalizations l10n) {
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Row(
-          children: [
-            const Icon(Icons.favorite, color: Colors.pinkAccent),
-            const SizedBox(width: 10),
-            Text(
-              l10n.supportDialogTitle,
-            ),
-          ],
-        ),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                l10n.supportDialogDescription1,
-                style: const TextStyle(fontSize: 14, height: 1.4),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                l10n.supportDialogDescription2,
-                style: TextStyle(
-                  fontSize: 13,
-                  height: 1.4,
-                  color: Theme.of(ctx).colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 20),
-              _buildDonationTile(
-                context: ctx,
-                icon: Icons.coffee,
-                color: Colors.orange,
-                title: l10n.supportKofiTitle,
-                subtitle: 'ko-fi.com/leonardobani',
-                url: kofiUrl,
-              ),
-              const SizedBox(height: 8),
-              _buildDonationTile(
-                context: ctx,
-                icon: Icons.volunteer_activism_outlined,
-                color: Colors.amber.shade800,
-                title: l10n.supportLiberapayTitle,
-                subtitle: 'liberapay.com/leonardobani',
-                url: liberapayUrl,
-              ),
-              const SizedBox(height: 8),
-              _buildDonationTile(
-                context: ctx,
-                icon: Icons.payment,
-                color: Colors.blue,
-                title: l10n.supportPaypalTitle,
-                subtitle: 'paypal.me/leonardobani',
-                url: paypalUrl,
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(l10n.close),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDonationTile({
+  /// Minimalistic action chip/button for external project & support links.
+  Widget _buildAboutLinkButton({
     required BuildContext context,
+    required AppLocalizations l10n,
     required IconData icon,
-    required Color color,
-    required String title,
-    required String subtitle,
+    required String label,
     required String url,
+    bool tonal = false,
   }) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(8),
-      onTap: () async {
-        Navigator.of(context).pop();
-        await UrlUtils.openWebUrl(Uri.parse(url));
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.1),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: color.withValues(alpha: 0.3)),
+    final style = OutlinedButton.styleFrom(
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    );
+    if (tonal) {
+      return FilledButton.tonalIcon(
+        style: FilledButton.styleFrom(
+          visualDensity: VisualDensity.compact,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         ),
-        child: Row(
-          children: [
-            Icon(icon, color: color, size: 22),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                  ),
-                  Text(
-                    subtitle,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Icon(Icons.open_in_new, size: 16, color: color),
-          ],
-        ),
-      ),
+        icon: Icon(icon, size: 18),
+        label: Text(label),
+        onPressed: () => _openExternalUrl(context, l10n, url),
+      );
+    }
+    return OutlinedButton.icon(
+      style: style,
+      icon: Icon(icon, size: 18),
+      label: Text(label),
+      onPressed: () => _openExternalUrl(context, l10n, url),
     );
   }
 
@@ -1395,7 +1214,7 @@ class SettingsScreen extends ConsumerWidget {
     );
   }
 
-  /// App and technology information card.
+  /// App, technology information, links, and minimalistic Liberapay support card.
   Widget _buildAboutCard(BuildContext context, AppLocalizations l10n) {
     return Card(
       child: Padding(
@@ -1423,6 +1242,42 @@ class SettingsScreen extends ConsumerWidget {
             Text(l10n.licenseInfo),
             const SizedBox(height: 4),
             Text(l10n.copyrightInfo),
+            const Divider(height: 24),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _buildAboutLinkButton(
+                  context: context,
+                  l10n: l10n,
+                  icon: Icons.language_rounded,
+                  label: l10n.websiteLink,
+                  url: websiteUrl,
+                ),
+                _buildAboutLinkButton(
+                  context: context,
+                  l10n: l10n,
+                  icon: Icons.menu_book_rounded,
+                  label: l10n.wikiLink,
+                  url: wikiUrl,
+                ),
+                _buildAboutLinkButton(
+                  context: context,
+                  l10n: l10n,
+                  icon: Icons.code_rounded,
+                  label: l10n.viewSourceOnGitLab,
+                  url: gitlabRepoUrl,
+                ),
+                _buildAboutLinkButton(
+                  context: context,
+                  l10n: l10n,
+                  icon: Icons.volunteer_activism_outlined,
+                  label: l10n.supportLiberapayTitle,
+                  url: liberapayUrl,
+                  tonal: true,
+                ),
+              ],
+            ),
           ],
         ),
       ),
