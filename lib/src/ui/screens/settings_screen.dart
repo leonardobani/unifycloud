@@ -146,18 +146,12 @@ class SettingsScreen extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Icon(
-                  Icons.palette_outlined,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  l10n.appearanceAndTheme,
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-              ],
+            _buildSectionHeader(
+              icon: Icon(
+                Icons.palette_outlined,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              title: l10n.appearanceAndTheme,
             ),
             const SizedBox(height: 6),
             Text(
@@ -214,18 +208,12 @@ class SettingsScreen extends ConsumerWidget {
               padding: EdgeInsets.symmetric(vertical: 16.0),
               child: Divider(height: 1),
             ),
-            Row(
-              children: [
-                Icon(
-                  Icons.language_outlined,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  l10n.language,
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-              ],
+            _buildSectionHeader(
+              icon: Icon(
+                Icons.language_outlined,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              title: l10n.language,
             ),
             const SizedBox(height: 6),
             Text(
@@ -508,6 +496,107 @@ class SettingsScreen extends ConsumerWidget {
     }
   }
 
+  Widget _buildSectionHeader({
+    required Widget icon,
+    required String title,
+  }) {
+    return Row(
+      children: [
+        icon,
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            title,
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Renders a setting row side-by-side on wide screens and stacks [controlBuilder]
+  /// cleanly beneath the text on narrow viewports so long labels/paths aren't squished.
+  Widget _buildResponsiveSettingRow({
+    required BuildContext context,
+    required IconData leadingIcon,
+    required String title,
+    required Widget subtitle,
+    required Widget Function(bool isCompact) controlBuilder,
+    VoidCallback? onTap,
+  }) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isCompact = constraints.maxWidth < 520;
+        if (!isCompact) {
+          return ListTile(
+            leading: Icon(leadingIcon),
+            title: Text(title),
+            subtitle: subtitle,
+            onTap: onTap,
+            trailing: controlBuilder(false),
+          );
+        }
+
+        final theme = Theme.of(context);
+        final colorScheme = theme.colorScheme;
+        return InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Icon(
+                    leadingIcon,
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: theme.textTheme.bodyLarge),
+                      const SizedBox(height: 2),
+                      DefaultTextStyle.merge(
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                        child: subtitle,
+                      ),
+                      const SizedBox(height: 10),
+                      controlBuilder(true),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _wrapCompactDropdown(
+    BuildContext context, {
+    required bool isCompact,
+    required Widget child,
+  }) {
+    if (!isCompact) return child;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+      decoration: BoxDecoration(
+        border: Border.all(
+          color: Theme.of(context).colorScheme.outlineVariant,
+        ),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: DropdownButtonHideUnderline(child: child),
+    );
+  }
+
   /// Notification and bug-report alert preferences card.
   Widget _buildNotificationsCard(
     BuildContext context,
@@ -522,18 +611,12 @@ class SettingsScreen extends ConsumerWidget {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.notifications_outlined,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  l10n.notificationsTitle,
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-              ],
+            child: _buildSectionHeader(
+              icon: Icon(
+                Icons.notifications_outlined,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              title: l10n.notificationsTitle,
             ),
           ),
           SwitchListTile(
@@ -601,18 +684,12 @@ class SettingsScreen extends ConsumerWidget {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.folder_outlined,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  l10n.filesAndExploration,
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-              ],
+            child: _buildSectionHeader(
+              icon: Icon(
+                Icons.folder_outlined,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              title: l10n.filesAndExploration,
             ),
           ),
           SwitchListTile(
@@ -639,34 +716,44 @@ class SettingsScreen extends ConsumerWidget {
             onChanged: (val) => notifier.setDualPaneEnabled(val),
           ),
           const Divider(height: 1),
-          ListTile(
-            leading: const Icon(Icons.touch_app_outlined),
-            title: Text(l10n.longPressActionTitle),
+          _buildResponsiveSettingRow(
+            context: context,
+            leadingIcon: Icons.touch_app_outlined,
+            title: l10n.longPressActionTitle,
             subtitle: Text(
               _longPressActionDesc(settings.longPressAction, l10n),
               style: const TextStyle(fontSize: 12),
             ),
-            trailing: DropdownButton<LongPressAction>(
-              key: const ValueKey('settings_long_press_dropdown'),
-              value: settings.longPressAction,
-              underline: const SizedBox.shrink(),
-              items: LongPressAction.values.map((action) {
-                return DropdownMenuItem<LongPressAction>(
-                  value: action,
-                  child: Text(_longPressActionLabel(action, l10n)),
-                );
-              }).toList(),
-              onChanged: (val) {
-                if (val != null) {
-                  notifier.setLongPressAction(val);
-                }
-              },
+            controlBuilder: (isCompact) => _wrapCompactDropdown(
+              context,
+              isCompact: isCompact,
+              child: DropdownButton<LongPressAction>(
+                key: const ValueKey('settings_long_press_dropdown'),
+                value: settings.longPressAction,
+                isExpanded: isCompact,
+                underline: const SizedBox.shrink(),
+                items: LongPressAction.values.map((action) {
+                  return DropdownMenuItem<LongPressAction>(
+                    value: action,
+                    child: Text(
+                      _longPressActionLabel(action, l10n),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  );
+                }).toList(),
+                onChanged: (val) {
+                  if (val != null) {
+                    notifier.setLongPressAction(val);
+                  }
+                },
+              ),
             ),
           ),
           const Divider(height: 1),
-          ListTile(
-            leading: const Icon(Icons.downloading_outlined),
-            title: Text(l10n.defaultDownloadFolder),
+          _buildResponsiveSettingRow(
+            context: context,
+            leadingIcon: Icons.downloading_outlined,
+            title: l10n.defaultDownloadFolder,
             subtitle: Text(
               settings.customDownloadPath != null &&
                       settings.customDownloadPath!.isNotEmpty
@@ -685,8 +772,10 @@ class SettingsScreen extends ConsumerWidget {
               notifier,
               l10n,
             ),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
+            controlBuilder: (isCompact) => Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 if (settings.customDownloadPath != null)
                   IconButton(
@@ -846,11 +935,14 @@ class SettingsScreen extends ConsumerWidget {
                   size: 24,
                 ),
                 const SizedBox(width: 12),
-                Text(
-                  l10n.communityAndSupport,
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                Expanded(
+                  child: Text(
+                    l10n.communityAndSupport,
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-                const Spacer(),
+                const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
@@ -1060,15 +1152,9 @@ class SettingsScreen extends ConsumerWidget {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: Row(
-              children: [
-                const Icon(Icons.security, color: Colors.green),
-                const SizedBox(width: 12),
-                Text(
-                  l10n.securityAndEncryption,
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-              ],
+            child: _buildSectionHeader(
+              icon: const Icon(Icons.security, color: Colors.green),
+              title: l10n.securityAndEncryption,
             ),
           ),
           Padding(
@@ -1191,42 +1277,46 @@ class SettingsScreen extends ConsumerWidget {
                   : null,
             ),
             const Divider(height: 1),
-            ListTile(
-              leading: const Icon(Icons.timer_outlined),
-              title: Text(l10n.autoLock),
-              subtitle: Text(
-                l10n.autoLockSubtitle,
-              ),
-              trailing: DropdownButton<int>(
-                value: settings.autoLockTimeoutMinutes,
-                underline: const SizedBox.shrink(),
-                items: [
-                  DropdownMenuItem(
-                    value: 0,
-                    child: Text(l10n.lockImmediately),
-                  ),
-                  DropdownMenuItem(
-                    value: 1,
-                    child: Text(l10n.lockAfter1Minute),
-                  ),
-                  DropdownMenuItem(
-                    value: 5,
-                    child: Text(l10n.lockAfter5Minutes),
-                  ),
-                  DropdownMenuItem(
-                    value: 15,
-                    child: Text(l10n.lockAfter15Minutes),
-                  ),
-                  DropdownMenuItem(
-                    value: 30,
-                    child: Text(l10n.lockAfter30Minutes),
-                  ),
-                ],
-                onChanged: (val) {
-                  if (val != null) {
-                    notifier.setAutoLockTimeoutMinutes(val);
-                  }
-                },
+            _buildResponsiveSettingRow(
+              context: context,
+              leadingIcon: Icons.timer_outlined,
+              title: l10n.autoLock,
+              subtitle: Text(l10n.autoLockSubtitle),
+              controlBuilder: (isCompact) => _wrapCompactDropdown(
+                context,
+                isCompact: isCompact,
+                child: DropdownButton<int>(
+                  value: settings.autoLockTimeoutMinutes,
+                  isExpanded: isCompact,
+                  underline: const SizedBox.shrink(),
+                  items: [
+                    DropdownMenuItem(
+                      value: 0,
+                      child: Text(l10n.lockImmediately),
+                    ),
+                    DropdownMenuItem(
+                      value: 1,
+                      child: Text(l10n.lockAfter1Minute),
+                    ),
+                    DropdownMenuItem(
+                      value: 5,
+                      child: Text(l10n.lockAfter5Minutes),
+                    ),
+                    DropdownMenuItem(
+                      value: 15,
+                      child: Text(l10n.lockAfter15Minutes),
+                    ),
+                    DropdownMenuItem(
+                      value: 30,
+                      child: Text(l10n.lockAfter30Minutes),
+                    ),
+                  ],
+                  onChanged: (val) {
+                    if (val != null) {
+                      notifier.setAutoLockTimeoutMinutes(val);
+                    }
+                  },
+                ),
               ),
             ),
           ],
@@ -1313,15 +1403,9 @@ class SettingsScreen extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                const UnifyCloudLogo(size: 32),
-                const SizedBox(width: 12),
-                Text(
-                  l10n.aboutUnifyCloud,
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-              ],
+            _buildSectionHeader(
+              icon: const UnifyCloudLogo(size: 32),
+              title: l10n.aboutUnifyCloud,
             ),
             const SizedBox(height: 12),
             Text(l10n.appVersion),
@@ -1358,18 +1442,12 @@ class SettingsScreen extends ConsumerWidget {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.desktop_windows_rounded,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  l10n.desktopAndSystem,
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-              ],
+            child: _buildSectionHeader(
+              icon: Icon(
+                Icons.desktop_windows_rounded,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              title: l10n.desktopAndSystem,
             ),
           ),
           Padding(

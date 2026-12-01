@@ -875,5 +875,60 @@ void main() {
       expect(rclone.loadedConfigs, ['']);
       expect(rclone.listRemotesCalls, callsAfterFirstSync + 2);
     });
+
+    testWidgets(
+        'Narrow viewport stacks download folder button and long-press dropdown below text cleanly',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 1800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        createSettingsApp(
+          initialSettings: const AppSettings(
+            language: 'es',
+            customDownloadPath: '/storage/emulated/0/Download/Unifycloud_Download',
+            appLockEnabled: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final l10n = AppLocalizations.of(tester.element(find.byType(SettingsScreen)))!;
+
+      final longPressTitle = find.text(l10n.longPressActionTitle);
+      final longPressDropdown =
+          find.byKey(const ValueKey('settings_long_press_dropdown'));
+      await tester.ensureVisible(longPressDropdown);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(longPressDropdown).dy,
+        greaterThan(tester.getBottomLeft(longPressTitle).dy),
+      );
+
+      final downloadTitle = find.text(l10n.defaultDownloadFolder);
+      final downloadPath = find.text('/storage/emulated/0/Download/Unifycloud_Download');
+      final changeBtn = find.text(l10n.change);
+      await tester.ensureVisible(changeBtn);
+      await tester.pumpAndSettle();
+      expect(downloadTitle, findsOneWidget);
+      expect(downloadPath, findsOneWidget);
+      expect(
+        tester.getTopLeft(changeBtn).dy,
+        greaterThan(tester.getBottomLeft(downloadPath).dy),
+      );
+
+      final autoLockDropdown = find.text(l10n.lockImmediately);
+      await tester.scrollUntilVisible(
+        autoLockDropdown,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      final autoLockTitle = find.text(l10n.autoLock);
+      expect(
+        tester.getTopLeft(autoLockDropdown).dy,
+        greaterThan(tester.getBottomLeft(autoLockTitle).dy),
+      );
+    });
   });
 }
