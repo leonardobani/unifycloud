@@ -387,6 +387,12 @@ class AppLocalizationsAr extends AppLocalizations {
   String get wikiLink => 'الويكي';
 
   @override
+  String get collapseSidebar => 'طي الشريط الجانبي';
+
+  @override
+  String get expandSidebar => 'توسيع الشريط الجانبي';
+
+  @override
   String get storageOverview => 'نظرة عامة على التخزين';
 
   @override
@@ -2465,4 +2471,28 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get deviceDisksSection => 'أقراص الجهاز';
+
+  @override
+  String get showAllDeviceMountsTitle => 'إظهار أقراص النظام وللقراءة فقط';
+
+  @override
+  String get showAllDeviceMountsSubtitle =>
+      'تضمين أقسام النظام والأقراص غير القابلة للتعديل وللقراءة فقط ضمن أقراص الجهاز';
+
+  @override
+  String get readOnlyBadge => 'للقراءة فقط';
+
+  @override
+  String get selectDrivesToSearchTitle => 'اختر الأقراص للبحث فيها';
+
+  @override
+  String get allDrives => 'كل الأقراص';
+
+  @override
+  String selectedDrivesCount(int count) {
+    return '$count أقراص';
+  }
+
+  @override
+  String get apply => 'تطبيق';
 }

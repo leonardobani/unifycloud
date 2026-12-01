@@ -119,6 +119,8 @@
   "copyrightInfo": "حقوق النشر: © 2026 Leonardo Bani",
   "websiteLink": "الموقع الإلكتروني",
   "wikiLink": "الويكي",
+  "collapseSidebar": "طي الشريط الجانبي",
+  "expandSidebar": "توسيع الشريط الجانبي",
   "storageOverview": "نظرة عامة على التخزين",
   "connectedClouds": "السحب المتصلة",
   "noCloudsConfigured": "لا توجد حسابات سحابية مهيأة",
@@ -698,5 +700,12 @@
   "localMountRootLabel": "مسار التثبيت / المجلد",
   "chooseMountOrFolder": "اختر قرصاً مكتشفاً أو مجلداً مخصصاً",
   "cloudAccountsSection": "الحسابات السحابية",
-  "deviceDisksSection": "أقراص الجهاز"
+  "deviceDisksSection": "أقراص الجهاز",
+  "showAllDeviceMountsTitle": "إظهار أقراص النظام وللقراءة فقط",
+  "showAllDeviceMountsSubtitle": "تضمين أقسام النظام والأقراص غير القابلة للتعديل وللقراءة فقط ضمن أقراص الجهاز",
+  "readOnlyBadge": "للقراءة فقط",
+  "selectDrivesToSearchTitle": "اختر الأقراص للبحث فيها",
+  "allDrives": "كل الأقراص",
+  "selectedDrivesCount": "{count} أقراص",
+  "apply": "تطبيق"
 }

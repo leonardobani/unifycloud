@@ -820,6 +820,18 @@ abstract class AppLocalizations {
   /// **'Wiki'**
   String get wikiLink;
 
+  /// Tooltip for button that collapses the navigation sidebar to icons only.
+  ///
+  /// In en, this message translates to:
+  /// **'Collapse sidebar'**
+  String get collapseSidebar;
+
+  /// Tooltip for button that expands the navigation sidebar to show labels.
+  ///
+  /// In en, this message translates to:
+  /// **'Expand sidebar'**
+  String get expandSidebar;
+
   /// Localized message for storage overview.
   ///
   /// In en, this message translates to:
@@ -4299,6 +4311,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Device Disks'**
   String get deviceDisksSection;
+
+  /// Settings switch title for showing non-editable, read-only, and system partitions.
+  ///
+  /// In en, this message translates to:
+  /// **'Show read-only & system disks'**
+  String get showAllDeviceMountsTitle;
+
+  /// Settings switch subtitle for showing read-only and system mounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Include non-editable, read-only, and system partitions in Device Disks'**
+  String get showAllDeviceMountsSubtitle;
+
+  /// Badge shown on mounted disks that are read-only or non-editable.
+  ///
+  /// In en, this message translates to:
+  /// **'Read-only'**
+  String get readOnlyBadge;
+
+  /// Dialog title for choosing one or more cloud accounts or device disks to search.
+  ///
+  /// In en, this message translates to:
+  /// **'Select drives to search'**
+  String get selectDrivesToSearchTitle;
+
+  /// Label representing all connected cloud accounts and device disks in Global Search.
+  ///
+  /// In en, this message translates to:
+  /// **'All drives'**
+  String get allDrives;
+
+  /// Chip label showing number of selected drives in Global Search.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} drives'**
+  String selectedDrivesCount(int count);
+
+  /// Primary confirm button label for applying filter selections.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply'**
+  String get apply;
 }
 
 class _AppLocalizationsDelegate

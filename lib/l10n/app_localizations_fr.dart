@@ -399,6 +399,12 @@ class AppLocalizationsFr extends AppLocalizations {
   String get wikiLink => 'Wiki';
 
   @override
+  String get collapseSidebar => 'Réduire la barre latérale';
+
+  @override
+  String get expandSidebar => 'Développer la barre latérale';
+
+  @override
   String get storageOverview => 'Aperçu du stockage';
 
   @override
@@ -2509,4 +2515,30 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get deviceDisksSection => 'Disques de l\'appareil';
+
+  @override
+  String get showAllDeviceMountsTitle =>
+      'Afficher les disques système et en lecture seule';
+
+  @override
+  String get showAllDeviceMountsSubtitle =>
+      'Inclure les partitions système, non modifiables et en lecture seule dans Disques de l\'appareil';
+
+  @override
+  String get readOnlyBadge => 'Lecture seule';
+
+  @override
+  String get selectDrivesToSearchTitle =>
+      'Sélectionner les lecteurs à rechercher';
+
+  @override
+  String get allDrives => 'Tous les lecteurs';
+
+  @override
+  String selectedDrivesCount(int count) {
+    return '$count lecteurs';
+  }
+
+  @override
+  String get apply => 'Appliquer';
 }

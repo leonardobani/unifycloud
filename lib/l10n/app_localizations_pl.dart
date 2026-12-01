@@ -391,6 +391,12 @@ class AppLocalizationsPl extends AppLocalizations {
   String get wikiLink => 'Wiki';
 
   @override
+  String get collapseSidebar => 'Zwiń pasek boczny';
+
+  @override
+  String get expandSidebar => 'Rozwiń pasek boczny';
+
+  @override
   String get storageOverview => 'Przegląd pamięci';
 
   @override
@@ -2476,4 +2482,29 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get deviceDisksSection => 'Dyski urządzenia';
+
+  @override
+  String get showAllDeviceMountsTitle =>
+      'Pokaż dyski systemowe i tylko do odczytu';
+
+  @override
+  String get showAllDeviceMountsSubtitle =>
+      'Uwzględnij partycje systemowe, nieedytowalne i tylko do odczytu w Dyski urządzenia';
+
+  @override
+  String get readOnlyBadge => 'Tylko odczyt';
+
+  @override
+  String get selectDrivesToSearchTitle => 'Wybierz dyski do przeszukania';
+
+  @override
+  String get allDrives => 'Wszystkie dyski';
+
+  @override
+  String selectedDrivesCount(int count) {
+    return '$count dyski';
+  }
+
+  @override
+  String get apply => 'Zastosuj';
 }

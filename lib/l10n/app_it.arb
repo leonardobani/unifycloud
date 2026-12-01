@@ -119,6 +119,8 @@
   "copyrightInfo": "Copyright: © 2026 Leonardo Bani",
   "websiteLink": "Sito Web",
   "wikiLink": "Wiki",
+  "collapseSidebar": "Comprimi barra laterale",
+  "expandSidebar": "Espandi barra laterale",
   "storageOverview": "Panoramica Spazio",
   "connectedClouds": "Cloud Connessi",
   "noCloudsConfigured": "Nessun account cloud configurato",
@@ -698,5 +700,12 @@
   "localMountRootLabel": "Percorso mount / cartella",
   "chooseMountOrFolder": "Scegli un mount rilevato o una cartella personalizzata",
   "cloudAccountsSection": "Account Cloud",
-  "deviceDisksSection": "Dischi del dispositivo"
+  "deviceDisksSection": "Dischi del dispositivo",
+  "showAllDeviceMountsTitle": "Mostra dischi di sistema e in sola lettura",
+  "showAllDeviceMountsSubtitle": "Includi partizioni di sistema, non modificabili e in sola lettura nei Dischi del dispositivo",
+  "readOnlyBadge": "Sola lettura",
+  "selectDrivesToSearchTitle": "Seleziona i dischi in cui cercare",
+  "allDrives": "Tutti i dischi",
+  "selectedDrivesCount": "{count} dischi",
+  "apply": "Applica"
 }

@@ -486,6 +486,14 @@
   "@wikiLink": {
     "description": "Localized label for the project wiki link."
   },
+  "collapseSidebar": "Collapse sidebar",
+  "@collapseSidebar": {
+    "description": "Tooltip for button that collapses the navigation sidebar to icons only."
+  },
+  "expandSidebar": "Expand sidebar",
+  "@expandSidebar": {
+    "description": "Tooltip for button that expands the navigation sidebar to show labels."
+  },
   "storageOverview": "Storage Overview",
   "@storageOverview": {
     "description": "Localized message for storage overview."
@@ -3470,5 +3478,38 @@
   "deviceDisksSection": "Device Disks",
   "@deviceDisksSection": {
     "description": "Section header inside Explorer disk chooser for mounted device disks."
+  },
+  "showAllDeviceMountsTitle": "Show read-only & system disks",
+  "@showAllDeviceMountsTitle": {
+    "description": "Settings switch title for showing non-editable, read-only, and system partitions."
+  },
+  "showAllDeviceMountsSubtitle": "Include non-editable, read-only, and system partitions in Device Disks",
+  "@showAllDeviceMountsSubtitle": {
+    "description": "Settings switch subtitle for showing read-only and system mounts."
+  },
+  "readOnlyBadge": "Read-only",
+  "@readOnlyBadge": {
+    "description": "Badge shown on mounted disks that are read-only or non-editable."
+  },
+  "selectDrivesToSearchTitle": "Select drives to search",
+  "@selectDrivesToSearchTitle": {
+    "description": "Dialog title for choosing one or more cloud accounts or device disks to search."
+  },
+  "allDrives": "All drives",
+  "@allDrives": {
+    "description": "Label representing all connected cloud accounts and device disks in Global Search."
+  },
+  "selectedDrivesCount": "{count} drives",
+  "@selectedDrivesCount": {
+    "description": "Chip label showing number of selected drives in Global Search.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "apply": "Apply",
+  "@apply": {
+    "description": "Primary confirm button label for applying filter selections."
   }
 }

@@ -390,6 +390,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get wikiLink => 'Wiki';
 
   @override
+  String get collapseSidebar => 'Collapse sidebar';
+
+  @override
+  String get expandSidebar => 'Expand sidebar';
+
+  @override
   String get storageOverview => 'Storage Overview';
 
   @override
@@ -2467,4 +2473,28 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get deviceDisksSection => 'Device Disks';
+
+  @override
+  String get showAllDeviceMountsTitle => 'Show read-only & system disks';
+
+  @override
+  String get showAllDeviceMountsSubtitle =>
+      'Include non-editable, read-only, and system partitions in Device Disks';
+
+  @override
+  String get readOnlyBadge => 'Read-only';
+
+  @override
+  String get selectDrivesToSearchTitle => 'Select drives to search';
+
+  @override
+  String get allDrives => 'All drives';
+
+  @override
+  String selectedDrivesCount(int count) {
+    return '$count drives';
+  }
+
+  @override
+  String get apply => 'Apply';
 }

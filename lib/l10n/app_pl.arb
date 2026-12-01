@@ -119,6 +119,8 @@
   "copyrightInfo": "Prawa autorskie: © 2026 Leonardo Bani",
   "websiteLink": "Strona WWW",
   "wikiLink": "Wiki",
+  "collapseSidebar": "Zwiń pasek boczny",
+  "expandSidebar": "Rozwiń pasek boczny",
   "storageOverview": "Przegląd pamięci",
   "connectedClouds": "Połączone chmury",
   "noCloudsConfigured": "Brak skonfigurowanych chmur",
@@ -698,5 +700,12 @@
   "localMountRootLabel": "Ścieżka montowania / folderu",
   "chooseMountOrFolder": "Wybierz wykryty dysk lub własny folder",
   "cloudAccountsSection": "Konta chmurowe",
-  "deviceDisksSection": "Dyski urządzenia"
+  "deviceDisksSection": "Dyski urządzenia",
+  "showAllDeviceMountsTitle": "Pokaż dyski systemowe i tylko do odczytu",
+  "showAllDeviceMountsSubtitle": "Uwzględnij partycje systemowe, nieedytowalne i tylko do odczytu w Dyski urządzenia",
+  "readOnlyBadge": "Tylko odczyt",
+  "selectDrivesToSearchTitle": "Wybierz dyski do przeszukania",
+  "allDrives": "Wszystkie dyski",
+  "selectedDrivesCount": "{count} dyski",
+  "apply": "Zastosuj"
 }
