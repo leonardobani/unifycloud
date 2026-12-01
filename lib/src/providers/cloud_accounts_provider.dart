@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/cloud_models.dart';
+import '../models/device_mount.dart';
 import '../services/rclone_service.dart';
 import '../services/secure_config_service.dart';
 import '../utils/token_utils.dart';
@@ -97,7 +98,9 @@ class CloudAccountsNotifier extends Notifier<CloudAccountsState> {
         }
       } catch (_) {}
 
-      final list = await _rcloneService.listRemotes();
+      final list = (await _rcloneService.listRemotes())
+          .where((r) => !DeviceMount.isDeviceMountRemoteName(r.name))
+          .toList();
       final remotesWithQuota = await Future.wait(
         list.map((remote) async {
           try {
@@ -135,7 +138,10 @@ class CloudAccountsNotifier extends Notifier<CloudAccountsState> {
       );
 
       // Export updated configuration from RAM and save to secure storage
-      final exportedIni = await _rcloneService.exportConfigInMemory();
+      // (excluding ephemeral auto-discovered device mounts)
+      final exportedIni = _stripTransientMountSections(
+        await _rcloneService.exportConfigInMemory(),
+      );
       await _secureConfigService.saveEncryptedConfig(exportedIni);
 
       await loadRemotes();
@@ -150,7 +156,9 @@ class CloudAccountsNotifier extends Notifier<CloudAccountsState> {
     state = state.copyWith(isLoading: true);
     try {
       await _rcloneService.deleteRemote(name);
-      final exportedIni = await _rcloneService.exportConfigInMemory();
+      final exportedIni = _stripTransientMountSections(
+        await _rcloneService.exportConfigInMemory(),
+      );
       await _secureConfigService.saveEncryptedConfig(exportedIni);
 
       await loadRemotes();
@@ -158,6 +166,23 @@ class CloudAccountsNotifier extends Notifier<CloudAccountsState> {
       state = state.copyWith(isLoading: false, error: e.toString());
       rethrow;
     }
+  }
+
+  String _stripTransientMountSections(String ini) {
+    final lines = ini.split('\n');
+    final out = <String>[];
+    var skipping = false;
+    for (final line in lines) {
+      final trimmed = line.trim();
+      if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+        final sectionName = trimmed.substring(1, trimmed.length - 1).trim();
+        skipping = DeviceMount.isDeviceMountRemoteName(sectionName);
+      }
+      if (!skipping) {
+        out.add(line);
+      }
+    }
+    return out.join('\n').trim();
   }
 }
 

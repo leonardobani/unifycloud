@@ -5,8 +5,10 @@ import 'package:path/path.dart' as p;
 
 import '../../../l10n/l10n_extension.dart';
 import '../../models/cloud_models.dart';
+import '../../models/device_mount.dart';
 import '../../models/favorite_item.dart';
 import '../../providers/cloud_accounts_provider.dart';
+import '../../providers/device_mounts_provider.dart';
 import '../../providers/favorites_provider.dart';
 import '../../providers/file_explorer_provider.dart';
 import '../../providers/search_provider.dart';
@@ -76,6 +78,7 @@ class HomeScreen extends ConsumerWidget {
             tooltip: l10n.refreshCloudsTooltip,
             onPressed: () {
               ref.read(cloudAccountsProvider.notifier).loadRemotes();
+              ref.read(deviceMountsProvider.notifier).refresh();
             },
           ),
           IconButton(
@@ -564,8 +567,229 @@ class HomeScreen extends ConsumerWidget {
                   );
                 },
               ),
+            const SizedBox(height: 24),
+            _DeviceDisksSection(),
           ],
         ),
+    );
+  }
+}
+
+String _mountKindLabel(DeviceMountKind kind, AppLocalizations l10n) {
+  switch (kind) {
+    case DeviceMountKind.internal:
+      return l10n.mountKindInternal;
+    case DeviceMountKind.usb:
+      return l10n.mountKindUsb;
+    case DeviceMountKind.sdCard:
+      return l10n.mountKindSdCard;
+    case DeviceMountKind.ssd:
+      return l10n.mountKindSsd;
+    case DeviceMountKind.hdd:
+      return l10n.mountKindHdd;
+    case DeviceMountKind.external:
+      return l10n.mountKindExternal;
+  }
+}
+
+/// Section displaying auto-discovered local/external storage mounts as separate disks.
+class _DeviceDisksSection extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final mountsState = ref.watch(deviceMountsProvider);
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                l10n.deviceDisksCount(mountsState.mounts.length),
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.autorenew, size: 20),
+              tooltip: l10n.refreshDisksTooltip,
+              onPressed: () => ref.read(deviceMountsProvider.notifier).refresh(),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (mountsState.mounts.isEmpty && !mountsState.isLoading)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Row(
+                children: [
+                  Icon(Icons.storage_outlined, color: colorScheme.onSurfaceVariant),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      l10n.noDeviceDisksDetected,
+                      style: TextStyle(color: colorScheme.onSurfaceVariant),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          )
+        else
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 400,
+              crossAxisSpacing: 16,
+              mainAxisSpacing: 16,
+              mainAxisExtent: 175,
+            ),
+            itemCount: mountsState.mounts.length,
+            itemBuilder: (context, index) {
+              final mount = mountsState.mounts[index];
+              final color = AppTheme.getMountColor(mount.kind);
+              final icon = AppTheme.getMountIcon(mount.kind);
+              final quota = mount.quota;
+
+              return Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16.0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: color.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(icon, color: color, size: 22),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        mount.label,
+                                        style: const TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: color.withValues(alpha: 0.15),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        _mountKindLabel(mount.kind, l10n),
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                          color: color,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                Text(
+                                  mount.mountPath,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (quota != null && quota.hasData) ...[
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${StorageQuota.formatBytes(quota.effectiveUsed)} / ${StorageQuota.formatBytes(quota.effectiveTotal)}',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: colorScheme.onSurfaceVariant,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  l10n.availableSpace(StorageQuota.formatBytes(quota.effectiveFree)),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(4),
+                              child: LinearProgressIndicator(
+                                value: quota.usedPercentage,
+                                minHeight: 6,
+                                backgroundColor: colorScheme.surfaceContainerHighest,
+                                valueColor: AlwaysStoppedAnimation(
+                                  quota.usedPercentage > 0.9 ? Colors.orange : color,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.tonalIcon(
+                          onPressed: () {
+                            ref
+                                .read(fileExplorerProvider.notifier)
+                                .openRemote(mount.remoteName);
+                            context.go('/explorer');
+                          },
+                          icon: const Icon(Icons.folder_open, size: 18),
+                          label: Text(l10n.exploreFiles),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+      ],
     );
   }
 }

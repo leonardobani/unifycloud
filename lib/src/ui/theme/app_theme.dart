@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../models/device_mount.dart';
 import '../../models/settings_models.dart';
 
 class _ThemePalette {
@@ -498,6 +499,42 @@ class AppTheme {
         return Icons.lock_outline_rounded;
       default:
         return Icons.cloud_outlined;
+    }
+  }
+
+  /// Icon associated with each [DeviceMountKind].
+  static IconData getMountIcon(DeviceMountKind kind) {
+    switch (kind) {
+      case DeviceMountKind.internal:
+        return Icons.smartphone_outlined;
+      case DeviceMountKind.usb:
+        return Icons.usb_rounded;
+      case DeviceMountKind.sdCard:
+        return Icons.sd_storage_outlined;
+      case DeviceMountKind.ssd:
+        return Icons.memory_rounded;
+      case DeviceMountKind.hdd:
+        return Icons.storage_rounded;
+      case DeviceMountKind.external:
+        return Icons.disc_full_outlined;
+    }
+  }
+
+  /// Accent color associated with each [DeviceMountKind].
+  static Color getMountColor(DeviceMountKind kind) {
+    switch (kind) {
+      case DeviceMountKind.internal:
+        return const Color(0xFF607D8B);
+      case DeviceMountKind.usb:
+        return const Color(0xFFFF7043);
+      case DeviceMountKind.sdCard:
+        return const Color(0xFF26A69A);
+      case DeviceMountKind.ssd:
+        return const Color(0xFF5C6BC0);
+      case DeviceMountKind.hdd:
+        return const Color(0xFF78909C);
+      case DeviceMountKind.external:
+        return const Color(0xFF8D6E63);
     }
   }
 }

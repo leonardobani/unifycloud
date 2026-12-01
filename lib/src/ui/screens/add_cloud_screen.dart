@@ -1,11 +1,13 @@
 import 'dart:convert';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/l10n_extension.dart';
 import '../../providers/cloud_accounts_provider.dart';
+import '../../providers/device_mounts_provider.dart';
 import '../../services/oauth_service.dart';
 import '../../services/storage_permission_service.dart';
 import '../../utils/token_utils.dart';
@@ -43,6 +45,7 @@ class _AddCloudScreenState extends ConsumerState<AddCloudScreen> {
   final _userController = TextEditingController();
   final _passController = TextEditingController();
   final _pathController = TextEditingController();
+  final _localRootController = TextEditingController();
 
   // Crypt (E2E Encryption) controllers & state
   String? _cryptTargetRemote;
@@ -102,6 +105,7 @@ class _AddCloudScreenState extends ConsumerState<AddCloudScreen> {
     _userController.dispose();
     _passController.dispose();
     _pathController.dispose();
+    _localRootController.dispose();
     _cryptTargetPathController.dispose();
     _cryptPasswordController.dispose();
     _cryptConfirmPasswordController.dispose();
@@ -334,6 +338,9 @@ class _AddCloudScreenState extends ConsumerState<AddCloudScreen> {
         options['secret_access_key'] = _passController.text.trim();
       case 'local':
         options['copy_links'] = 'true';
+        if (_localRootController.text.trim().isNotEmpty) {
+          options['root'] = _localRootController.text.trim();
+        }
       case 'crypt':
         if (_cryptTargetRemote == null || _cryptTargetRemote!.isEmpty) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -891,6 +898,83 @@ class _AddCloudScreenState extends ConsumerState<AddCloudScreen> {
                             ],
                           ),
                         ),
+                      ),
+                      const SizedBox(height: 12),
+                      Consumer(
+                        builder: (context, ref, _) {
+                          final mounts = ref.watch(deviceMountsProvider).mounts;
+                          if (mounts.isEmpty) return const SizedBox.shrink();
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                l10n.chooseMountOrFolder,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                children: mounts.map((m) {
+                                  final selected =
+                                      _localRootController.text.trim() == m.mountPath;
+                                  return ChoiceChip(
+                                    selected: selected,
+                                    avatar: Icon(
+                                      AppTheme.getMountIcon(m.kind),
+                                      size: 16,
+                                      color: AppTheme.getMountColor(m.kind),
+                                    ),
+                                    label: Text(m.label),
+                                    onSelected: (_) {
+                                      setState(() {
+                                        _localRootController.text = m.mountPath;
+                                        final slug = m.label
+                                            .replaceAll(RegExp('[^a-zA-Z0-9_-]'), '');
+                                        if (slug.isNotEmpty) {
+                                          _nameController.text = slug;
+                                        }
+                                      });
+                                    },
+                                  );
+                                }).toList(),
+                              ),
+                              const SizedBox(height: 12),
+                            ],
+                          );
+                        },
+                      ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: _localRootController,
+                              decoration: InputDecoration(
+                                labelText: l10n.localMountRootLabel,
+                                hintText: '/mnt/usb',
+                                border: const OutlineInputBorder(),
+                                prefixIcon: const Icon(Icons.folder_open),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton.filledTonal(
+                            icon: const Icon(Icons.folder_outlined),
+                            tooltip: l10n.browseWithSystemPicker,
+                            onPressed: () async {
+                              try {
+                                // ignore: deprecated_member_use
+                                final dir = await FilePicker.getDirectoryPath();
+                                if (dir != null && dir.isNotEmpty) {
+                                  setState(() => _localRootController.text = dir);
+                                }
+                              } catch (_) {}
+                            },
+                          ),
+                        ],
                       ),
                     ] else if (_selectedProvider == 'crypt') ...[
                       Container(

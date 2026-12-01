@@ -8,10 +8,12 @@ import 'package:path/path.dart' as p;
 import '../../../l10n/l10n_extension.dart';
 import '../../models/cloud_error.dart';
 import '../../models/cloud_models.dart';
+import '../../models/device_mount.dart';
 import '../../models/pane_drag_data.dart';
 import '../../models/settings_models.dart';
 import '../../providers/clipboard_provider.dart';
 import '../../providers/cloud_accounts_provider.dart';
+import '../../providers/device_mounts_provider.dart';
 import '../../providers/favorites_provider.dart';
 import '../../providers/file_explorer_provider.dart';
 import '../../providers/search_provider.dart';
@@ -20,6 +22,7 @@ import '../../providers/transfer_provider.dart';
 import '../../services/file_opener_service.dart';
 import '../../services/rclone_service.dart';
 import '../../services/storage_permission_service.dart';
+import '../theme/app_theme.dart';
 import 'adaptive_draggable.dart';
 import 'breadcrumbs_bar.dart';
 import 'expandable_error_box.dart';
@@ -628,6 +631,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
     final l10n = context.l10n;
     final state = ref.watch(widget.provider);
     final remotesState = ref.watch(cloudAccountsProvider);
+    final mountsState = ref.watch(deviceMountsProvider);
     final longPressAction =
         ref.watch(settingsProvider.select((s) => s.longPressAction));
     final oppositeState = widget.oppositeProvider != null
@@ -638,11 +642,13 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
     final currentRemoteObj = remotesState.remotes
         .where((r) => r.name == state.currentRemote)
         .firstOrNull;
+    final currentMountObj = mountsState.findByRemoteName(state.currentRemote);
     final isCurrentCrypt = currentRemoteObj?.isCrypt ?? false;
     final isLocalBacked = _isLocalBackedRemote(
       currentRemoteObj,
       state.currentRemote,
       remotesState.remotes,
+      mountsState.mounts,
     );
     final hasStorageAccess = ref.watch(storageAccessProvider);
 
@@ -684,9 +690,11 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
       });
     }
 
-    // Auto-select remote if none selected yet (defer while global search is active)
+    // Auto-select remote or mount if none selected yet (defer while global search is active)
+    final hasAnyDiskOrRemote =
+        remotesState.remotes.isNotEmpty || mountsState.mounts.isNotEmpty;
     if (state.currentRemote == null &&
-        remotesState.remotes.isNotEmpty &&
+        hasAnyDiskOrRemote &&
         !pendingGlobalOpen &&
         !_isGlobalSearch &&
         !state.isSearching) {
@@ -701,10 +709,18 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
             ref.read(widget.provider.notifier).openRemote(alternative.name);
             return;
           }
+          final altMount = mountsState.mounts
+              .where((m) => m.remoteName != oppRemote)
+              .firstOrNull;
+          if (altMount != null) {
+            ref.read(widget.provider.notifier).openRemote(altMount.remoteName);
+            return;
+          }
         }
-        ref
-            .read(widget.provider.notifier)
-            .openRemote(remotesState.remotes.first.name);
+        final firstTarget = remotesState.remotes.isNotEmpty
+            ? remotesState.remotes.first.name
+            : mountsState.mounts.first.remoteName;
+        ref.read(widget.provider.notifier).openRemote(firstTarget);
       });
     }
 
@@ -904,47 +920,141 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                             child: PopupMenuButton<String>(
                               key: const ValueKey('disk_chooser_button'),
                               tooltip: l10n.selectCloud,
-                              enabled: remotesState.remotes.isNotEmpty,
+                              enabled: remotesState.remotes.isNotEmpty ||
+                                  mountsState.mounts.isNotEmpty,
                               initialValue: state.currentRemote,
                               onSelected: (val) {
                                 ref.read(widget.provider.notifier).openRemote(val);
                               },
-                              itemBuilder: (ctx) => remotesState.remotes.map((r) {
-                                final isSelected = r.name == state.currentRemote;
-                                return PopupMenuItem<String>(
-                                  value: r.name,
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        isSelected
-                                            ? Icons.check
-                                            : (r.isCrypt
-                                                ? Icons.lock_rounded
-                                                : Icons.cloud_outlined),
-                                        size: 18,
-                                        color: isSelected
-                                            ? Theme.of(ctx).colorScheme.primary
-                                            : (r.isCrypt
-                                                ? const Color(0xFF00BFA5)
-                                                : null),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Flexible(
+                              itemBuilder: (ctx) {
+                                final entries = <PopupMenuEntry<String>>[];
+                                if (remotesState.remotes.isNotEmpty) {
+                                  if (mountsState.mounts.isNotEmpty) {
+                                    entries.add(
+                                      PopupMenuItem<String>(
+                                        enabled: false,
+                                        height: 28,
                                         child: Text(
-                                          r.name,
+                                          l10n.cloudAccountsSection,
                                           style: TextStyle(
-                                            fontWeight: isSelected
-                                                ? FontWeight.bold
-                                                : FontWeight.normal,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.bold,
+                                            color: Theme.of(ctx).colorScheme.primary,
                                           ),
-                                          overflow: TextOverflow.ellipsis,
                                         ),
                                       ),
-                                    ],
-                                  ),
-                                );
-                              }).toList(),
+                                    );
+                                  }
+                                  for (final r in remotesState.remotes) {
+                                    final isSelected = r.name == state.currentRemote;
+                                    entries.add(
+                                      PopupMenuItem<String>(
+                                        value: r.name,
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              isSelected
+                                                  ? Icons.check
+                                                  : (r.isCrypt
+                                                      ? Icons.lock_rounded
+                                                      : Icons.cloud_outlined),
+                                              size: 18,
+                                              color: isSelected
+                                                  ? Theme.of(ctx).colorScheme.primary
+                                                  : (r.isCrypt
+                                                      ? const Color(0xFF00BFA5)
+                                                      : null),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Flexible(
+                                              child: Text(
+                                                r.name,
+                                                style: TextStyle(
+                                                  fontWeight: isSelected
+                                                      ? FontWeight.bold
+                                                      : FontWeight.normal,
+                                                ),
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                }
+                                if (mountsState.mounts.isNotEmpty) {
+                                  if (entries.isNotEmpty) {
+                                    entries.add(const PopupMenuDivider());
+                                  }
+                                  entries.add(
+                                    PopupMenuItem<String>(
+                                      enabled: false,
+                                      height: 28,
+                                      child: Text(
+                                        l10n.deviceDisksSection,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: Theme.of(ctx).colorScheme.primary,
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                  for (final m in mountsState.mounts) {
+                                    final isSelected = m.remoteName == state.currentRemote;
+                                    entries.add(
+                                      PopupMenuItem<String>(
+                                        value: m.remoteName,
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              isSelected
+                                                  ? Icons.check
+                                                  : AppTheme.getMountIcon(m.kind),
+                                              size: 18,
+                                              color: isSelected
+                                                  ? Theme.of(ctx).colorScheme.primary
+                                                  : AppTheme.getMountColor(m.kind),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Flexible(
+                                              child: Column(
+                                                crossAxisAlignment: CrossAxisAlignment.start,
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Text(
+                                                    m.label,
+                                                    style: TextStyle(
+                                                      fontWeight: isSelected
+                                                          ? FontWeight.bold
+                                                          : FontWeight.normal,
+                                                    ),
+                                                    overflow: TextOverflow.ellipsis,
+                                                  ),
+                                                  Text(
+                                                    m.mountPath,
+                                                    style: TextStyle(
+                                                      fontSize: 11,
+                                                      color: Theme.of(ctx)
+                                                          .colorScheme
+                                                          .onSurfaceVariant,
+                                                    ),
+                                                    overflow: TextOverflow.ellipsis,
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                }
+                                return entries;
+                              },
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 4,
@@ -960,10 +1070,19 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                                         color: Color(0xFF00BFA5),
                                       ),
                                       const SizedBox(width: 4),
+                                    ] else if (currentMountObj != null) ...[
+                                      Icon(
+                                        AppTheme.getMountIcon(currentMountObj.kind),
+                                        size: 15,
+                                        color: AppTheme.getMountColor(currentMountObj.kind),
+                                      ),
+                                      const SizedBox(width: 4),
                                     ],
                                     Flexible(
                                       child: Text(
-                                        state.currentRemote ?? l10n.selectCloud,
+                                        currentMountObj?.label ??
+                                            state.currentRemote ??
+                                            l10n.selectCloud,
                                         style: const TextStyle(
                                           fontWeight: FontWeight.bold,
                                           fontSize: 14,
@@ -1431,7 +1550,12 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
     CloudRemote? remoteObj,
     String? remoteName,
     List<CloudRemote> allRemotes,
+    List<DeviceMount> mounts,
   ) {
+    if (DeviceMount.isDeviceMountRemoteName(remoteName) ||
+        mounts.any((m) => m.remoteName == remoteName)) {
+      return true;
+    }
     if (remoteObj != null) {
       if (remoteObj.type.toLowerCase() == 'local') return true;
       if (remoteObj.isCrypt && remoteObj.remote != null) {
