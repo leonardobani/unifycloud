@@ -393,6 +393,12 @@ class AppLocalizationsFr extends AppLocalizations {
   String get copyrightInfo => 'Copyright : © 2026 Leonardo Bani';
 
   @override
+  String get websiteLink => 'Site Web';
+
+  @override
+  String get wikiLink => 'Wiki';
+
+  @override
   String get storageOverview => 'Aperçu du stockage';
 
   @override
@@ -2458,4 +2464,49 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get startupErrorNotificationTitle => 'Erreur au démarrage du moteur';
+
+  @override
+  String get deviceDisksTitle => 'Disques de l\'appareil';
+
+  @override
+  String deviceDisksCount(int count) {
+    return 'Disques de l\'appareil ($count)';
+  }
+
+  @override
+  String get noDeviceDisksDetected => 'Aucun disque détecté sur l\'appareil';
+
+  @override
+  String get refreshDisksTooltip => 'Actualiser les disques';
+
+  @override
+  String get mountKindInternal => 'Interne';
+
+  @override
+  String get mountKindUsb => 'USB';
+
+  @override
+  String get mountKindSdCard => 'Carte SD';
+
+  @override
+  String get mountKindSsd => 'SSD';
+
+  @override
+  String get mountKindHdd => 'HDD';
+
+  @override
+  String get mountKindExternal => 'Externe';
+
+  @override
+  String get localMountRootLabel => 'Chemin du montage / dossier';
+
+  @override
+  String get chooseMountOrFolder =>
+      'Choisir un volume détecté ou un dossier personnalisé';
+
+  @override
+  String get cloudAccountsSection => 'Comptes Cloud';
+
+  @override
+  String get deviceDisksSection => 'Disques de l\'appareil';
 }

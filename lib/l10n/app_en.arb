@@ -478,6 +478,14 @@
   "@copyrightInfo": {
     "description": "Localized message for copyright info."
   },
+  "websiteLink": "Website",
+  "@websiteLink": {
+    "description": "Localized label for the project website link."
+  },
+  "wikiLink": "Wiki",
+  "@wikiLink": {
+    "description": "Localized label for the project wiki link."
+  },
   "storageOverview": "Storage Overview",
   "@storageOverview": {
     "description": "Localized message for storage overview."
@@ -3401,5 +3409,66 @@
   "startupErrorNotificationTitle": "Startup backend error",
   "@startupErrorNotificationTitle": {
     "description": "Error notification title when the rclone engine or config storage fails during launch."
+  },
+  "deviceDisksTitle": "Device Disks",
+  "@deviceDisksTitle": {
+    "description": "Section title on Home for mounted device storage volumes."
+  },
+  "deviceDisksCount": "Device Disks ({count})",
+  "@deviceDisksCount": {
+    "description": "Section header showing count of mounted device disks.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "noDeviceDisksDetected": "No mounted device disks detected",
+  "@noDeviceDisksDetected": {
+    "description": "Empty state text when no local/external disks are detected."
+  },
+  "refreshDisksTooltip": "Refresh device disks",
+  "@refreshDisksTooltip": {
+    "description": "Tooltip for refreshing mounted device disks."
+  },
+  "mountKindInternal": "Internal",
+  "@mountKindInternal": {
+    "description": "Badge label for internal storage disk."
+  },
+  "mountKindUsb": "USB",
+  "@mountKindUsb": {
+    "description": "Badge label for USB removable drive."
+  },
+  "mountKindSdCard": "SD Card",
+  "@mountKindSdCard": {
+    "description": "Badge label for SD card storage."
+  },
+  "mountKindSsd": "SSD",
+  "@mountKindSsd": {
+    "description": "Badge label for solid-state drive."
+  },
+  "mountKindHdd": "HDD",
+  "@mountKindHdd": {
+    "description": "Badge label for hard disk drive."
+  },
+  "mountKindExternal": "External",
+  "@mountKindExternal": {
+    "description": "Badge label for generic external storage volume."
+  },
+  "localMountRootLabel": "Mount / Folder Path",
+  "@localMountRootLabel": {
+    "description": "Text field label for choosing a local mount or folder root in AddCloudScreen."
+  },
+  "chooseMountOrFolder": "Choose detected mount or custom folder",
+  "@chooseMountOrFolder": {
+    "description": "Helper label above mount quick-select chips in AddCloudScreen."
+  },
+  "cloudAccountsSection": "Cloud Accounts",
+  "@cloudAccountsSection": {
+    "description": "Section header inside Explorer disk chooser for cloud remotes."
+  },
+  "deviceDisksSection": "Device Disks",
+  "@deviceDisksSection": {
+    "description": "Section header inside Explorer disk chooser for mounted device disks."
   }
 }

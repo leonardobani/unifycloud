@@ -381,6 +381,12 @@ class AppLocalizationsAr extends AppLocalizations {
   String get copyrightInfo => 'حقوق النشر: © 2026 Leonardo Bani';
 
   @override
+  String get websiteLink => 'الموقع الإلكتروني';
+
+  @override
+  String get wikiLink => 'الويكي';
+
+  @override
   String get storageOverview => 'نظرة عامة على التخزين';
 
   @override
@@ -2415,4 +2421,48 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get startupErrorNotificationTitle => 'خطأ في تشغيل المحرك';
+
+  @override
+  String get deviceDisksTitle => 'أقراص الجهاز';
+
+  @override
+  String deviceDisksCount(int count) {
+    return 'أقراص الجهاز ($count)';
+  }
+
+  @override
+  String get noDeviceDisksDetected => 'لم يتم اكتشاف أقراص على الجهاز';
+
+  @override
+  String get refreshDisksTooltip => 'تحديث أقراص الجهاز';
+
+  @override
+  String get mountKindInternal => 'داخلي';
+
+  @override
+  String get mountKindUsb => 'USB';
+
+  @override
+  String get mountKindSdCard => 'بطاقة SD';
+
+  @override
+  String get mountKindSsd => 'SSD';
+
+  @override
+  String get mountKindHdd => 'HDD';
+
+  @override
+  String get mountKindExternal => 'خارجي';
+
+  @override
+  String get localMountRootLabel => 'مسار التثبيت / المجلد';
+
+  @override
+  String get chooseMountOrFolder => 'اختر قرصاً مكتشفاً أو مجلداً مخصصاً';
+
+  @override
+  String get cloudAccountsSection => 'الحسابات السحابية';
+
+  @override
+  String get deviceDisksSection => 'أقراص الجهاز';
 }

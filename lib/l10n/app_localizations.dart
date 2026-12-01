@@ -808,6 +808,18 @@ abstract class AppLocalizations {
   /// **'Copyright: © 2026 Leonardo Bani'**
   String get copyrightInfo;
 
+  /// Localized label for the project website link.
+  ///
+  /// In en, this message translates to:
+  /// **'Website'**
+  String get websiteLink;
+
+  /// Localized label for the project wiki link.
+  ///
+  /// In en, this message translates to:
+  /// **'Wiki'**
+  String get wikiLink;
+
   /// Localized message for storage overview.
   ///
   /// In en, this message translates to:
@@ -4203,6 +4215,90 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Startup backend error'**
   String get startupErrorNotificationTitle;
+
+  /// Section title on Home for mounted device storage volumes.
+  ///
+  /// In en, this message translates to:
+  /// **'Device Disks'**
+  String get deviceDisksTitle;
+
+  /// Section header showing count of mounted device disks.
+  ///
+  /// In en, this message translates to:
+  /// **'Device Disks ({count})'**
+  String deviceDisksCount(int count);
+
+  /// Empty state text when no local/external disks are detected.
+  ///
+  /// In en, this message translates to:
+  /// **'No mounted device disks detected'**
+  String get noDeviceDisksDetected;
+
+  /// Tooltip for refreshing mounted device disks.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh device disks'**
+  String get refreshDisksTooltip;
+
+  /// Badge label for internal storage disk.
+  ///
+  /// In en, this message translates to:
+  /// **'Internal'**
+  String get mountKindInternal;
+
+  /// Badge label for USB removable drive.
+  ///
+  /// In en, this message translates to:
+  /// **'USB'**
+  String get mountKindUsb;
+
+  /// Badge label for SD card storage.
+  ///
+  /// In en, this message translates to:
+  /// **'SD Card'**
+  String get mountKindSdCard;
+
+  /// Badge label for solid-state drive.
+  ///
+  /// In en, this message translates to:
+  /// **'SSD'**
+  String get mountKindSsd;
+
+  /// Badge label for hard disk drive.
+  ///
+  /// In en, this message translates to:
+  /// **'HDD'**
+  String get mountKindHdd;
+
+  /// Badge label for generic external storage volume.
+  ///
+  /// In en, this message translates to:
+  /// **'External'**
+  String get mountKindExternal;
+
+  /// Text field label for choosing a local mount or folder root in AddCloudScreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Mount / Folder Path'**
+  String get localMountRootLabel;
+
+  /// Helper label above mount quick-select chips in AddCloudScreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose detected mount or custom folder'**
+  String get chooseMountOrFolder;
+
+  /// Section header inside Explorer disk chooser for cloud remotes.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloud Accounts'**
+  String get cloudAccountsSection;
+
+  /// Section header inside Explorer disk chooser for mounted device disks.
+  ///
+  /// In en, this message translates to:
+  /// **'Device Disks'**
+  String get deviceDisksSection;
 }
 
 class _AppLocalizationsDelegate
