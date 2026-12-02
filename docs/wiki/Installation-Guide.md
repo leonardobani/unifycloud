@@ -124,19 +124,33 @@ If you prefer running UnifyCloud natively without Flatpak:
 
 ## 3. 🪟 Windows Desktop
 
-### Installation Steps:
-1. Download `unifycloud-windows-x64.zip` from [GitLab Releases](https://gitlab.com/leonardobani/unifycloud/-/releases).
-2. Right-click the `.zip` file and select **Extract All...** to a permanent location (e.g., `C:\Program Files\UnifyCloud` or `C:\Users\<YourUser>\AppData\Local\Programs\UnifyCloud`).
+### Option A: Windows Installer (`.exe`, Recommended)
+1. Download the latest installer directly from [GitLab Releases (`UnifyCloud-Setup-x64.exe`)](https://gitlab.com/leonardobani/unifycloud/-/releases/permalink/latest/downloads/UnifyCloud-Setup-x64.exe) (or browse [all releases](https://gitlab.com/leonardobani/unifycloud/-/releases)).
+2. Run the downloaded `UnifyCloud-Setup-<version>-x64.exe` wizard:
+   - Installs **per-user** by default (`%LOCALAPPDATA%\Programs\UnifyCloud`) with **no Administrator UAC prompt required** (you can optionally choose an all-users install).
+   - Creates a Start Menu shortcut (with Windows toast notification `AppUserModelID` integration) and offers optional **Desktop shortcut** and **Launch in background on Windows startup** checkboxes.
+   - Cleanly uninstallable anytime from **Settings ➔ Apps ➔ Installed apps**.
+
+### Option B: Portable Archive (`.zip`)
+1. Download the latest portable archive from [GitLab Releases (`unifycloud-windows-x64.zip`)](https://gitlab.com/leonardobani/unifycloud/-/releases/permalink/latest/downloads/unifycloud-windows-x64.zip).
+2. Right-click the `.zip` file and select **Extract All...** to a permanent location (e.g., `C:\Users\<YourUser>\AppData\Local\Programs\UnifyCloud`).
 3. Double-click `unifycloud.exe` to launch the application.
 4. *(Optional)* Right-click `unifycloud.exe` ➔ **Pin to Start** or **Pin to taskbar**.
 
-### Prerequisites:
-- **Visual C++ Redistributable**: Ensure the **Microsoft Visual C++ 2015–2022 Redistributable (x64)** is installed. Most Windows installations already have this. If missing, download it directly from [Microsoft Support](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+### Verify Download Integrity (SHA-256)
+Compare your downloaded file's hash against [`SHA256SUMS.txt`](https://gitlab.com/leonardobani/unifycloud/-/releases/permalink/latest/downloads/SHA256SUMS.txt) in PowerShell:
+```powershell
+Get-FileHash .\UnifyCloud-Setup-*.exe -Algorithm SHA256
+```
 
-### Windows Defender SmartScreen Note:
-If Windows SmartScreen displays *"Windows protected your PC"* on the first run (because the open-source binary is freshly released and not code-signed with an expensive EV certificate):
+### Runtime Prerequisites
+- Official Windows release packages bundle the required **Microsoft Visual C++ Runtime DLLs** (`msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll`). If you ever encounter a missing runtime error on a stripped Windows image, install the [Microsoft Visual C++ 2015–2022 Redistributable (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+
+### Windows Defender SmartScreen Note
+If Windows SmartScreen displays *"Windows protected your PC"* on the first run (because the free open-source binary is distributed without a paid code-signing certificate):
 1. Click **More info**.
-2. Click **Run anyway**.
+2. *(Optional)* Verify the SHA-256 hash against `SHA256SUMS.txt`.
+3. Click **Run anyway**.
 
 ---
 
@@ -225,10 +239,23 @@ scripts\build_go_android.bat
 ```
 This automatically compiles `librclone_wrapper.so` for each ABI and outputs them to `android/app/src/main/jniLibs/<abi>/`. You can also pass `--abi <abi>` to build a single ABI or `--check-env` to verify your NDK toolchain. During `flutter build apk`, Gradle's `buildGoAndroid` task also invokes this script automatically (and falls back to debug signing when `android/key.properties` is absent so local release builds work out of the box).
 
-#### C. For Windows Desktop:
-Using MinGW-w64 GCC or MSVC:
+#### C. For Windows Desktop (Installer & Portable Release):
+Building on Windows requires **Visual Studio 2022** (*Desktop development with C++* workload **plus the C++ ATL component** `atlstr.h` required by `flutter_secure_storage_windows`), **Go 1.26+**, **MinGW-w64 GCC** (for CGO), and **Inno Setup 6** (for the `.exe` installer).
+
+You can run the automated build and packaging script directly from PowerShell (see [`packaging/windows/README.md`](../../packaging/windows/README.md) for full Windows VM setup steps):
+```powershell
+# Verify all Windows build prerequisites
+.\packaging\windows\build_windows_release.ps1 -CheckEnv
+
+# Build librclone_wrapper.dll, Flutter Windows release, .exe installer, .zip portable, and SHA256SUMS.txt
+.\packaging\windows\build_windows_release.ps1
+```
+
+Or compile just the Go DLL manually with MinGW-w64 GCC:
 ```cmd
 cd go_backend
+set CGO_ENABLED=1
+set CC=gcc
 go build -ldflags="-s -w" -buildmode=c-shared -o librclone_wrapper.dll main.go
 cd ..
 ```

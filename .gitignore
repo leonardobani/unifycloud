@@ -55,7 +55,12 @@ app.*.map.json
 
 # Go backend build artifacts
 go_backend/*.so
+go_backend/*.dll
+go_backend/*.dylib
 go_backend/*.h
+
+# Release distribution outputs
+/dist/
 
 # Android signing keys
 android/key.properties

@@ -57,23 +57,25 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
-# Build Go Rclone shared library if Go is installed
-find_program(GO_EXECUTABLE go)
+# Build Go Rclone shared library if Go is installed (unless pre-built by release script)
 set(GO_BACKEND_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../go_backend")
 set(GO_LIB_NAME "librclone_wrapper.dll")
 set(GO_LIB_OUTPUT "${GO_BACKEND_DIR}/${GO_LIB_NAME}")
 
-if(GO_EXECUTABLE)
-  add_custom_command(
-    OUTPUT "${GO_LIB_OUTPUT}"
-    COMMAND ${GO_EXECUTABLE} build -buildmode=c-shared -o "${GO_LIB_OUTPUT}" main.go
-    WORKING_DIRECTORY "${GO_BACKEND_DIR}"
-    DEPENDS "${GO_BACKEND_DIR}/main.go"
-    COMMENT "Building Go Rclone shared library for Windows (${GO_LIB_OUTPUT})"
-    VERBATIM
-  )
-  add_custom_target(build_go_backend ALL DEPENDS "${GO_LIB_OUTPUT}")
-  add_dependencies(${BINARY_NAME} build_go_backend)
+if(NOT "$ENV{SKIP_GO_BACKEND_BUILD}" STREQUAL "1")
+  find_program(GO_EXECUTABLE go)
+  if(GO_EXECUTABLE)
+    add_custom_command(
+      OUTPUT "${GO_LIB_OUTPUT}"
+      COMMAND ${GO_EXECUTABLE} build "-ldflags=-s -w" -buildmode=c-shared -o "${GO_LIB_OUTPUT}" main.go
+      WORKING_DIRECTORY "${GO_BACKEND_DIR}"
+      DEPENDS "${GO_BACKEND_DIR}/main.go" "${GO_BACKEND_DIR}/go.mod"
+      COMMENT "Building Go Rclone shared library for Windows (${GO_LIB_OUTPUT})"
+      VERBATIM
+    )
+    add_custom_target(build_go_backend ALL DEPENDS "${GO_LIB_OUTPUT}")
+    add_dependencies(${BINARY_NAME} build_go_backend)
+  endif()
 endif()
 
 
@@ -106,11 +108,10 @@ if(PLUGIN_BUNDLED_LIBRARIES)
     COMPONENT Runtime)
 endif()
 
-# Install Go Rclone core DLL into bundle next to executable
+# Install Go Rclone core DLL into bundle next to executable (required)
 install(FILES "${GO_LIB_OUTPUT}"
   DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
-  COMPONENT Runtime
-  OPTIONAL)
+  COMPONENT Runtime)
 
 # Copy the native assets provided by the build.dart from all packages.
 set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/windows/")

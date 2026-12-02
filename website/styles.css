@@ -139,6 +139,8 @@
     p,
     a,
     button,
+    details,
+    summary,
     pre,
     code
   ) {
@@ -583,6 +585,168 @@
     text-decoration: underline;
   }
 
+  /* Download Section */
+  .download-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+    gap: 1rem;
+    margin-block-start: 1.5rem;
+  }
+
+  .download-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .download-card--featured {
+    grid-column: 1 / -1;
+    border-color: var(--color-brand);
+    background-image: linear-gradient(
+      135deg,
+      var(--color-brand-tint) 0%,
+      var(--color-surface) 42%
+    );
+  }
+
+  .download-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .download-card-head .card-title {
+    margin-block-end: 0;
+  }
+
+  .platform-tag {
+    font-size: 0.825rem;
+    font-weight: 600;
+    color: var(--color-text-muted);
+    background-color: var(--color-surface-alt);
+    border: 1px solid var(--color-border);
+    border-radius: 999px;
+    padding-block: 0.2rem;
+    padding-inline: 0.7rem;
+  }
+
+  .download-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-block-start: 0.25rem;
+  }
+
+  .download-meta {
+    font-size: 0.9rem;
+    color: var(--color-text-muted);
+    margin-block: 0.15rem 0;
+  }
+
+  .disclosure-group {
+    display: grid;
+    gap: 0.5rem;
+    margin-block-start: 0.5rem;
+  }
+
+  .disclosure {
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    padding-inline: 0.9rem;
+  }
+
+  .disclosure > summary {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    min-block-size: 44px;
+    padding-block: 0.55rem;
+    font-weight: 600;
+    font-size: 0.94rem;
+    color: var(--color-text);
+    cursor: pointer;
+  }
+
+  .disclosure > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .disclosure > summary::before {
+    content: "";
+    inline-size: 1em;
+    block-size: 1em;
+    flex-shrink: 0;
+    background-color: currentColor;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E")
+      no-repeat center / contain;
+    rotate: -90deg;
+  }
+
+  .disclosure[open] > summary::before {
+    rotate: 0deg;
+  }
+
+  .disclosure > summary:hover {
+    color: var(--color-brand);
+  }
+
+  .disclosure::details-content {
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    contain: layout;
+  }
+
+  .disclosure:not([open])::details-content {
+    block-size: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .disclosure > summary::before {
+      transition: rotate 0.2s ease;
+    }
+
+    .disclosure::details-content {
+      transition: block-size 0.25s ease, content-visibility 0.25s ease allow-discrete;
+    }
+  }
+
+  .disclosure-body {
+    padding-block: 0.15rem 0.9rem;
+    padding-inline-start: 1.55rem;
+    font-size: 0.94rem;
+    color: var(--color-text-muted);
+  }
+
+  .disclosure-body p:last-child,
+  .disclosure-body ol:last-child,
+  .disclosure-body pre:last-child {
+    margin-block-end: 0;
+  }
+
+  .disclosure-body ol {
+    padding-inline-start: 1.25rem;
+  }
+
+  .code-block {
+    margin: 0.5rem 0 0;
+    padding: 0.7rem 0.9rem;
+    background-color: var(--color-surface-alt);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+  }
+
+  .code-block code {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    color: var(--color-text);
+  }
+
   /* Prose pages (Privacy & Terms) */
   .prose {
     max-inline-size: 72ch;
@@ -728,11 +892,16 @@
 }
 
 @media (forced-colors: active) {
-  .hero {
+  .hero,
+  .download-card--featured {
     background-image: none;
   }
 
   .site-menu a[aria-current="page"] {
     outline: 2px solid Highlight;
+  }
+
+  .disclosure > summary::before {
+    background-color: ButtonText;
   }
 }

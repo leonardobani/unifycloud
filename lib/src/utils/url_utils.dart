@@ -97,14 +97,11 @@ class UrlUtils {
         final res = await Process.run('open', [urlStr]);
         if (res.exitCode == 0) return true;
       } catch (_) {}
-    } else if (Platform.isWindows) {
-      try {
-        final res = await Process.run('explorer.exe', [urlStr]);
-        if (res.exitCode == 0) return true;
-      } catch (_) {}
     }
 
-    // 2. Standard url_launcher across mobile (Android, iOS) and desktop fallback
+    // 2. Standard url_launcher across mobile (Android, iOS), Windows (Win32 ShellExecuteW),
+    //    and Linux/macOS fallback. Running launchUrl before explorer.exe on Windows avoids
+    //    duplicate browser tabs because explorer.exe often returns exit code 1 on success.
     try {
       if (await launchUrl(url, mode: LaunchMode.externalApplication)) {
         return true;
@@ -116,6 +113,14 @@ class UrlUtils {
         return true;
       }
     } catch (_) {}
+
+    // 3. Windows last-resort fallback if url_launcher did not succeed
+    if (Platform.isWindows) {
+      try {
+        await Process.start('explorer.exe', [urlStr]);
+        return true;
+      } catch (_) {}
+    }
 
     return false;
   }
