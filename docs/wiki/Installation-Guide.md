@@ -69,17 +69,33 @@ To ensure uninterrupted cloud synchronization and local file access:
 UnifyCloud supports all major Linux distributions (Fedora, Ubuntu, Debian, Arch Linux, openSUSE, Pop!_OS, Bazzite, SteamOS).
 
 ### Option A: Flatpak (Recommended)
-Flatpak provides a sandboxed, dependency-free container that works across every distribution.
+Flatpak provides a sandboxed, dependency-free container that works across every Linux distribution.
 
-#### Installing a Downloaded `.flatpak` Bundle:
+#### Installing a Downloaded `.flatpak` Bundle (Website / GitLab Releases):
+1. Ensure `flatpak` is installed on your system ([Flatpak Quick Setup](https://flatpak.org/setup/)).
+2. Enable the Flathub remote (required once so Flatpak can automatically fetch the `org.freedesktop.Platform//26.08` runtime):
+   ```bash
+   flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+   ```
+3. Download `unifycloud-x86_64.flatpak` from the UnifyCloud website or [GitLab Releases](https://gitlab.com/leonardobani/unifycloud/-/releases), then double-click it in **GNOME Software** / **KDE Discover** or install it from the terminal:
+   ```bash
+   flatpak install --user unifycloud-x86_64.flatpak
+   ```
+   *(If you already installed an earlier `.flatpak` bundle and want to reinstall or upgrade from a newer file, pass `--reinstall`: `flatpak install --user --reinstall unifycloud-x86_64.flatpak`.)*
+
+#### Installing from Flathub (Once Published):
 ```bash
-flatpak install unifycloud.flatpak
+flatpak install flathub dev.leonardobani.unifycloud
 ```
 
-#### Running the Flatpak Application:
-UnifyCloud will appear in your desktop application launcher (GNOME Dash, KDE Kickoff, etc.). You can also run it via terminal:
+#### Running & Uninstalling the Flatpak Application:
+UnifyCloud will appear in your desktop application launcher (GNOME Dash, KDE Kickoff, etc.). You can also run or uninstall it via terminal:
 ```bash
+# Run UnifyCloud:
 flatpak run dev.leonardobani.unifycloud
+
+# Uninstall UnifyCloud:
+flatpak uninstall dev.leonardobani.unifycloud
 ```
 
 #### Flatpak Security & Sandbox Permissions:
@@ -307,6 +323,11 @@ flutter build apk --release --split-per-abi
 
 # Linux Release Bundle:
 flutter build linux --release
+
+# Linux Standalone Flatpak Bundle (offline source build via org.flatpak.Builder):
+cd packaging/flatpak/flathub
+flatpak run org.flatpak.Builder --disable-rofiles-fuse --default-branch=stable --repo=repo --force-clean --sandbox build-dir dev.leonardobani.unifycloud.yml
+flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo repo ../unifycloud-x86_64.flatpak dev.leonardobani.unifycloud stable
 
 # Windows Release Bundle:
 flutter build windows --release
