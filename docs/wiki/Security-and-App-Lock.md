@@ -1,61 +1,60 @@
 # Security, Privacy & App Lock 🛡️
 
-Security and data privacy are the foundational design principles of UnifyCloud. This document outlines how your credentials, tokens, and files are protected across devices.
+Security and data privacy are the foundational design principles of UnifyCloud. This document explains how your credentials, tokens, decrypted vault previews, bug diagnostics, and files are protected across every supported operating system.
 
 ---
 
 ## 🔒 Zero-Plaintext In-RAM Architecture
 
-Many CLI-based cloud managers or multi-cloud tools write an unencrypted configuration file (such as `rclone.conf`, `.credentials`, or plain `.json` files) directly to your home directory or app sandbox. On rooted devices or shared computers, these plaintext files can be stolen by malicious software or exposed during unencrypted backups.
+Many CLI-based cloud managers write an unencrypted configuration file (such as `rclone.conf`, `.credentials`, or plain `.json` tokens) directly to your home directory or app sandbox. On shared laptops, compromised endpoints, or unencrypted backups, those plaintext files can expose every connected cloud account at once.
 
-**UnifyCloud utilizes a zero-plaintext in-memory storage model**:
+**UnifyCloud uses a zero-plaintext in-memory storage model**:
 
 ```mermaid
 flowchart TD
-    subgraph Storage["Persistent Secure Storage"]
-        A[Encrypted Vault<br>Android Keystore / Apple Keychain / Linux Secret Service]
+    subgraph Storage["Persistent Encrypted Storage"]
+        A["OS Hardware-Backed Vault<br>Android Keystore / Apple Keychain / Linux Secret Service / Windows DPAPI"]
     end
 
     subgraph AppStartup["Application Startup"]
-        B[Flutter / SecureConfigService<br>Decrypts credentials into RAM only]
+        B["Flutter / SecureConfigService<br>TokenUtils Sanitization & RAM-Only Decryption"]
     end
 
     subgraph Engine["Native Go Engine (CGO)"]
-        C[MemoryStorage<br>In-RAM Config Store]
-        D[Active Cloud Session<br>Google Drive, S3, Dropbox, etc.]
+        C["MemoryStorage<br>In-RAM Config Store (Zero Disk Writes)"]
+        D["Active Cloud Sessions<br>Path-Traversal Guarded Operations"]
     end
 
-    A -->|AES-256 Decryption| B
-    B -->|Passed via C-FFI String Memory| C
+    A -->|"AES-256 Decryption"| B
+    B -->|"Injected via C-FFI Memory"| C
     C --> D
-
-    style A fill:#e1f5fe,stroke:#0288d1
-    style C fill:#e8f5e9,stroke:#388e3c
 ```
 
-1. **Persistent Encryption**: All cloud configurations, OAuth refresh tokens, and passwords are saved using the platform's hardware-backed cryptographic storage via `flutter_secure_storage`.
-2. **Startup Token Sanitization & In-RAM Injection**: At application launch, `TokenUtils.sanitizeIniConfig()` normalizes any legacy/malformed token formatting and the decrypted configuration is transferred across the native Dart FFI boundary directly into a custom `MemoryStorage` structure in the Go engine.
-3. **Zero Plaintext on Disk**: The Go engine never calls `configfile.Save()` to disk. Tokens exist only in volatile RAM while the application is running and are completely wiped when the app closes, a remote is disconnected, or you trigger **Clear All Credentials** in **Settings ➔ Security**.
+1. **OS-Encrypted Persistence**: All cloud configurations, OAuth refresh tokens, passwords, and Crypt passphrases are stored encrypted using your platform's native cryptographic vault via `flutter_secure_storage`.
+2. **Startup Token Sanitization & RAM-Only Injection**: At startup, `TokenUtils.sanitizeIniConfig()` repairs any legacy or malformed token formatting, and the decrypted config is injected across Dart C-FFI directly into a custom `MemoryStorage` backend inside the Go engine.
+3. **Zero Plaintext Config on Disk**: The Go engine never writes `rclone.conf` to disk. Credentials live strictly in volatile RAM during the session and are cleared on exit or remote disconnection.
+4. **Hardened Engine Guards**: Native Go operations validate remote names, reject `..` path traversal segments on remote paths, and execute OAuth2 sign-ins with **PKCE S256**, cryptographically random `state` validation, and local `127.0.0.1` loopback binding.
+5. **Complete Wipe (`Clear All Credentials`)**: Triggering **Settings ➔ Security & Encryption ➔ Clear All Credentials** wipes the encrypted OS storage, clears Go's in-RAM config, purges the RAM directory cache, clears pinned favorites, clears active search results, resets both Explorer panes, and deletes **all** regular and Crypt vault preview caches from disk.
 
 ---
 
 ## 🔑 Operating System Keychain Integrations
 
-UnifyCloud integrates directly with the official security frameworks of each platform:
+UnifyCloud integrates directly with the official security framework of each platform:
 
 | Platform | Underlying Security Service | Encryption Standard |
 |---|---|---|
 | **Android** | Android Keystore Provider & EncryptedSharedPreferences | AES-256 GCM (Hardware-backed on supported devices) |
-| **Linux** | FreeDesktop Secret Service API (`libsecret`, GNOME Keyring, KWallet) | AES-256 (Protected by user session login password) |
+| **Linux** | FreeDesktop Secret Service API (`libsecret`, GNOME Keyring, KWallet) | AES-256 (Protected by user login keyring) |
 | **macOS** | Apple Keychain Services | AES-256 (Protected by Secure Enclave / login keychain) |
-| **iOS** | iOS Keychain | Hardware-backed Secure Enclave with `kSecAttrAccessibleWhenUnlocked` |
-| **Windows** | Windows Data Protection API (DPAPI) | Triple-DES / AES (Tied to user Windows credentials) |
+| **iOS** | iOS Keychain | Hardware-backed Secure Enclave (`kSecAttrAccessibleWhenUnlocked`) |
+| **Windows** | Windows Data Protection API (DPAPI) | AES / Triple-DES tied to user Windows credentials |
 
 ---
 
-## 🔐 App Lock: 6-Digit PIN & Biometrics
+## 🔐 App Lock: 6-Digit PIN, Biometrics & Hardening
 
-To protect your cloud accounts from unauthorized physical access when handing your unlocked phone or laptop to someone else, UnifyCloud includes a built-in **App Lock Gate**:
+Protect your connected cloud accounts and local disks against unauthorized physical access with UnifyCloud's built-in **App Lock Gate**:
 
 ```
 +-------------------------------------------------------------+
@@ -77,44 +76,68 @@ To protect your cloud accounts from unauthorized physical access when handing yo
 +-------------------------------------------------------------+
 ```
 
-### Features:
-- **6-Digit PIN Protection**: Set a 6-digit numeric PIN with desktop keyboard entry support and automatic submission on the 6th digit.
-- **Salted PBKDF2-HMAC-SHA256 Storage**: Your PIN is never stored in plaintext. `AppLockService` derives a cryptographic hash using **PBKDF2-HMAC-SHA256** (`100,000` iterations with a random 16-byte salt) and performs constant-time verification.
-- **Biometric Authentication**: Unlock effortlessly using Fingerprint, Touch ID, or Face Recognition via Android `BiometricPrompt` and Apple `LocalAuthentication`.
-- **Auto-Lock Timeout**: Configure when the application re-locks after leaving the foreground:
-  - **Immediately**: Locks the instant the app is minimized or switched to another app.
+### Security Controls:
+- **Salted PBKDF2-HMAC-SHA256 PIN Hashing**: Your 6-digit PIN is never stored in plaintext. `AppLockService` derives a 32-byte key in a background isolate using **PBKDF2-HMAC-SHA256** (`100,000` iterations with a cryptographically random 16-byte salt) and performs **constant-time comparison** during verification. Desktop keyboard entry is supported with automatic submission on the 6th digit.
+- **Persisted Brute-Force Lockout Backoff**: After **5 failed PIN attempts**, App Lock enforces an exponential cooldown (`30s` ➔ `60s` ➔ `120s` ➔ `240s` ➔ `480s` ➔ up to `15 minutes` / `900s`). Lockout counters and timestamps are persisted inside encrypted secure storage so restarting or force-closing the app cannot bypass rate limiting.
+- **Biometric Authentication**: Unlock using Fingerprint, Touch ID, or Face Recognition via Android `BiometricPrompt` and Apple `LocalAuthentication` (`biometricOnly: true`).
+- **Background & Foreground Inactivity Auto-Lock**: Configure when UnifyCloud automatically re-locks:
+  - **Immediately** *(locks the instant you switch apps or minimize)*
   - **After 1 minute**
   - **After 5 minutes**
   - **After 15 minutes**
   - **After 30 minutes**
-- **App Lock Gate**: While locked, all UI routes and data are completely shielded behind a full-screen gate (`PopScope` blocks back dismissal). No drive lists, file names, or cached folders can be viewed until authentication succeeds.
+  *(Timed options trigger both after backgrounding AND after foreground inactivity while idle.)*
+- **Android `FLAG_SECURE` Privacy Shield**: While App Lock is engaged on Android, UnifyCloud enables `WindowManager.LayoutParams.FLAG_SECURE` to block screenshots and prevent sensitive screens from appearing in the Android Recents task switcher.
+- **Full Gate & Notification Protection**: While locked, `AppLockGate` covers all routes (`PopScope` blocks back dismissal), tapping OS notifications cannot navigate or open dialogs, and ephemeral **Crypt vault previews are immediately wiped from disk**.
 
 ### Setting Up App Lock:
 1. Open **Settings** ➔ **Security & Encryption**.
-2. Toggle ON **App Lock**.
-3. Enter your desired 6-digit PIN, then confirm it.
-4. *(Optional)* Toggle ON **Biometric Authentication** to allow fingerprint or face unlock.
-5. Choose your preferred **Auto-Lock** timeout.
-6. Use **Change PIN** anytime (requires verifying your current PIN first), or toggle App Lock OFF after verifying your current PIN.
+2. Toggle ON **App Lock (PIN / Biometrics)**.
+3. Enter and confirm your 6-digit PIN.
+4. *(Optional)* Toggle ON **Biometric Authentication**.
+5. Select your preferred **Auto Lock** timeout.
+6. Use **Change PIN** anytime (verifies your current PIN first), or toggle App Lock OFF after verifying your current PIN.
 
 ---
 
-## 🛡️ Client-Side AES-256 Crypt Vaults
+## 🛡️ Client-Side AES-256 Crypt Vaults & Isolated Previews
 
-When using public cloud providers (such as Google Drive, OneDrive, or Dropbox), your files may be subject to automated scanning, indexing, or third-party subpoenas.
-
-UnifyCloud solves this by embedding Rclone's battle-tested **Crypt** backend:
+When storing files on third-party clouds (Google Drive, OneDrive, Dropbox), your data can be scanned, indexed, or exposed in provider breaches. UnifyCloud embeds Rclone's battle-tested **Crypt** backend so files are encrypted on your device before upload:
 
 ### Cryptographic Standards:
-- **File Content Encryption**: **AES-256-CTR** (Counter Mode) with **Poly1305** message authentication code (MAC) for authenticated data integrity.
-- **Filename Encryption**:
-  - `standard`: Encrypts filenames using AES-256 with base32 hex encoding. Directory names and file extensions are hidden.
-  - `obfuscate`: Obfuscates names with a lightweight substitution cipher.
-- **Key Derivation**: Password and salt pass through **Scrypt** key derivation to resist brute-force dictionary attacks.
-- **Universal Portability**: Vaults created in UnifyCloud use standard Rclone Crypt format. You can mount or decrypt your files on any computer running official Rclone CLI:
+- **Authenticated Content Encryption**: **AES-256-CTR** (Counter Mode) combined with **Poly1305** message authentication (MAC) to detect tampering.
+- **Filename & Directory Name Encryption**:
+  - `standard` *(Recommended)*: AES-256 filename encryption with base32hex encoding; hides extensions and directory names when enabled.
+  - `obfuscate`: Lightweight reversible substitution cipher.
+  - `off`: Encrypts file contents only while preserving filenames.
+- **Scrypt Key Derivation**: Your master password and optional salt pass through **Scrypt** key derivation to resist offline brute-force attacks.
+- **100% Standard Rclone Crypt Portability**: Vaults created in UnifyCloud are fully compatible with official Rclone CLI on any platform:
   ```bash
   rclone mount myremote:EncryptedVault /mnt/vault --crypt-password="your-password"
   ```
 
-> [!TIP]
-> Always keep a safe offline backup of your **Crypt Master Password** and **Salt**. Without these two strings, neither UnifyCloud nor the cloud provider can decrypt your data.
+### Zero-Leak Crypt Vault Preview Isolation:
+Opening a remote file in an external app requires writing a temporary copy so the OS viewer can read it. UnifyCloud strictly separates encrypted vault previews from regular cloud previews:
+- **Regular Cloud Previews**: Cached in `unifycloud_previews` and automatically pruned according to your **Settings ➔ Files & Exploration ➔ Preview Cache Policy** (**Cache size** LRU `25–10240 MB` or **Time period** TTL `1–720 hours`, plus manual **Clear cache**).
+- **Crypt Vault Previews**: Always isolated inside a dedicated ephemeral temp folder (`unifycloud_vault_previews`) restricted with POSIX `0700` owner-only permissions. Vault previews are **automatically wiped**:
+  1. Immediately whenever **App Lock** locks the app.
+  2. On **clean app exit** (including Desktop Tray **Quit**).
+  3. On **next app startup** (automatic recovery in case of a power loss or sudden crash).
+  4. Whenever you run **Clear All Credentials**.
+
+> [!CAUTION]
+> Always keep an offline backup of your **Crypt Master Password** and **Salt**. Without them, neither UnifyCloud nor your cloud provider can decrypt your files.
+
+---
+
+## 🐞 Privacy-First GitLab Bug Reporting
+
+UnifyCloud collects **zero analytics and zero telemetry**. When an unexpected error occurs (such as a failed transfer or runtime exception), UnifyCloud offers an optional **Report Issue** button that protects your privacy before anything ever leaves your device:
+
+1. **Automatic Secret & PII Redaction**: `BugReportService.sanitizeDiagnostics()` strips:
+   - OAuth `access_token`, `refresh_token`, `id_token`, `client_secret`, and authorization codes
+   - Passwords, Crypt passphrases, `password2` / salts, S3 access/secret keys, private keys, and cookies
+   - HTTP `Bearer` and `Basic` authorization headers
+   - Credentials embedded inside URLs (`https://user:pass@...`) or query parameters
+   - Local OS usernames in Unix (`/home/[USER]`, `/Users/[USER]`) and Windows (`C:\Users\[USER]`) file paths
+2. **Mandatory Preview Before Opening GitLab**: You always inspect the exact redacted diagnostics inside a preview dialog (with a **Copy Error** option) and explicitly click **Open GitLab Issue**—nothing is ever transmitted automatically in the background.

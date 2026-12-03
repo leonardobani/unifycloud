@@ -200,9 +200,9 @@ On **Linux**, **Windows**, and **macOS**, UnifyCloud integrates with your deskto
 
 - **System Tray & Minimize to Tray**:
   - When **Minimize to System Tray** is enabled in **Settings ➔ Desktop & System** (enabled by default), closing the window hides UnifyCloud to the system tray instead of exiting, allowing active transfers and scheduled sync rules to continue running.
-  - The tray icon tooltip and context menu display live active transfer counts and combined transfer speed, with quick actions to **Show Window**, **Hide Window**, or **Quit**.
+  - The tray icon tooltip and context menu display **live transfer counts & speeds AND live sync progress** (active rule name, percentage, and speed), with quick actions to **Show Window**, **Hide Window**, or **Quit** (which cleanly wipes any ephemeral Crypt vault previews before exit).
 - **Autostart on Boot (Linux)**:
-  - Enable **Autostart on Boot** in **Settings ➔ Desktop & System** to create an XDG autostart entry (`~/.config/autostart/dev.leonardobani.unifycloud.desktop`) that starts UnifyCloud automatically on login.
+  - Enable **Autostart on Boot** in **Settings ➔ Desktop & System** to create a FreeDesktop XDG autostart entry (`~/.config/autostart/dev.leonardobani.unifycloud.desktop` or `$XDG_CONFIG_HOME/autostart/...`) that launches UnifyCloud with `--background` on login.
 - **Hidden Startup Flags**:
   - Launch UnifyCloud minimized to the tray from a terminal or custom startup script using `--background` or `--minimized`.
 
@@ -336,4 +336,15 @@ flutter build windows --release
 flutter build macos --release
 ```
 
-The resulting executables and packages will be located under the `build/` directory!
+#### Automated Multi-Target Release Script (Android + Linux + Flatpak):
+For maintainers cutting official GitLab releases with SHA-256 checksums:
+```bash
+# Build Android universal & split-per-ABI APKs, Linux x64 .tar.gz, and Flatpak .flatpak locally:
+./scripts/release.sh --build-only
+
+# Bump version, tag, build, and publish to GitLab Releases:
+export GITLAB_TOKEN="glpat-..."
+./scripts/release.sh --bump patch
+```
+
+The resulting executables and packages will be located under `build/` (and `dist/` when using `scripts/release.sh` or `build_windows_release.ps1`).

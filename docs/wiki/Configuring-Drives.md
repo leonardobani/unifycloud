@@ -1,54 +1,53 @@
 # Configuring Drives & Storage Providers ☁️
 
-UnifyCloud connects to a wide variety of cloud and on-premise storage backends. This guide explains how to configure, connect, and manage each supported provider.
+UnifyCloud connects to cloud storage providers, self-hosted servers, encrypted vaults, and your device's physical storage volumes simultaneously. This guide explains how to connect and manage every supported provider as well as **auto-discovered Device Disks**.
 
 ---
 
-## 🧭 The "Add Cloud" Dialog
+## 🧭 The Full-Screen "Add Cloud" Setup
 
 To connect a new storage account:
-1. Open UnifyCloud and navigate to the **Home** screen.
-2. Tap the **"+ Add Cloud"** button (or Floating Action Button on mobile).
-3. The **Add Cloud Account** dialog will open.
-4. Select your provider type from the dropdown list.
-5. Provide a friendly name (e.g., `WorkDrive`, `PersonalDropbox`, `HomeNAS`).
-6. Complete the provider-specific credentials described below.
-7. Tap **Save & Connect**. UnifyCloud will test the connection, fetch storage quota, encrypt credentials in the platform Keyring, and add the drive card to your dashboard.
+1. Open UnifyCloud and go to the **Home** screen (or click the **Add Cloud** shortcut in the Desktop Sidebar).
+2. Tap **Connect New Cloud** (or **Add first cloud** when starting fresh).
+3. The full-screen **Connect New Cloud** setup screen opens.
+4. Select your provider type from the list.
+5. Enter an account alias (e.g., `WorkDrive`, `PersonalDropbox`, `HomeNAS`).
+6. Complete the provider-specific authentication or credentials below.
+7. Tap **Connect Account**. UnifyCloud verifies the setup, queries storage quota, encrypts credentials in your OS Keystore/Keychain, injects them strictly into Go RAM, and adds the drive card to your dashboard.
 
 ---
 
 ## 1. 📁 Google Drive
 
-Google Drive integration supports full file browsing, upload, download, streaming, and direct cloud-to-cloud transfers.
+Google Drive integration supports full file browsing, upload, download, Global Search, automated sync (including Two-Way Mirror), public share links, and direct cloud-to-cloud streaming transfers.
 
 ### Connection Steps:
-1. Select **Google Drive** in the provider selector.
+1. Select **Google Drive**.
 2. Choose your **Authentication Mode**:
-   - **UnifyCloud (Official / Recommended)**: Instant one-click login using verified UnifyCloud credentials.
-   - **Rclone (Fallback)**: Historical default keys.
-   - **Personal Client ID (Advanced)**: For power users with their own Google Cloud Console credentials. (See [OAuth Setup Guide](OAuth-Setup-Guide#1-google-drive-setup-google-cloud-console)).
-3. Tap **Launch Browser Sign-In**.
-4. UnifyCloud spins up an ephemeral local loopback server on port `53682` and opens your default browser (if automatic browser launch is unavailable on your system, a fallback box displays the authorization URL with **Copy Link** and **Reopen Auth** buttons).
-5. Log in with your Google account and grant permissions to access Drive files.
-6. Once authorized, the browser will automatically redirect back to `http://127.0.0.1:53682/` with a success page: *"UnifyCloud - Authentication Successful! You can close this tab."*
-7. UnifyCloud captures the OAuth token and saves the remote.
+   - **UnifyCloud (Official / Recommended)**: Instant one-click login using UnifyCloud's built-in Google Drive Desktop OAuth2 credentials secured with **PKCE S256** and local loopback binding.
+   - **Rclone (Fallback)**: Historical public Rclone keys.
+   - **Personal Client ID (Advanced)**: Use your own Google Cloud Console credentials for 100% dedicated API quota (see [OAuth 2.0 Setup Guide](OAuth-Setup-Guide#1-google-drive-setup-google-cloud-console)).
+3. Tap **Start Browser Login (OAuth2)**.
+4. UnifyCloud spins up an ephemeral local loopback server on port `53682` and opens your default browser (if automatic browser launch is unavailable, a fallback box displays the link with **Copy Link** and **Reopen Auth** buttons).
+5. Sign in with your Google account and grant Drive access.
+6. The browser redirects back to `http://127.0.0.1:53682/` showing *"Authentication successful!"*.
+7. Return to UnifyCloud and tap **Connect Account**.
 
 > [!TIP]
-> If you are using a **Personal Client ID**, Google may display a prompt saying *"Google hasn't verified this app"*. Click **Advanced** (bottom left) ➔ **Go to UnifyCloud (unsafe)** to complete authorization.
+> If you are using a **Personal Client ID**, Google may show *"Google hasn't verified this app"* while your project is in Testing mode. Click **Advanced** (bottom left) ➔ **Go to UnifyCloud (unsafe)** to finish authorization.
 
 ---
 
 ## 2. 🏢 Microsoft OneDrive
 
-Supports personal Microsoft accounts (`@outlook.com`, `@hotmail.com`) as well as business, university, and school tenants (**Microsoft 365 / SharePoint**).
+Supports personal Microsoft accounts (`@outlook.com`, `@hotmail.com`) as well as work, university, and school tenants (**Microsoft 365 / SharePoint**).
 
 ### Connection Steps:
 1. Select **Microsoft OneDrive**.
-2. Choose between **UnifyCloud Official** or **Personal Client ID** (see [OAuth Setup Guide](OAuth-Setup-Guide#2-microsoft-onedrive-setup-azure-portal-entra-id)).
-3. Tap **Launch Browser Sign-In**.
-4. Authorize the application on the Microsoft login page.
-5. **Intelligent Drive Discovery**: Once authenticated, UnifyCloud queries the Microsoft Graph API (`/v1.0/me/drive`) to automatically identify your `drive_id` and whether the account is `personal` or `business`.
-6. Tap **Save & Connect**.
+2. Choose between **UnifyCloud Official**, **Rclone Fallback**, or **Personal Client ID** (see [OAuth 2.0 Setup Guide](OAuth-Setup-Guide#2-microsoft-onedrive-setup-azure-portal-entra-id)).
+3. Tap **Start Browser Login (OAuth2)** and authorize on Microsoft's sign-in page.
+4. **Automatic Drive Discovery**: After sign-in, UnifyCloud queries the Microsoft Graph API (`/v1.0/me/drive`) to automatically detect your `drive_id` and whether the drive is `personal` or `business`.
+5. Tap **Connect Account**.
 
 ---
 
@@ -58,125 +57,126 @@ Supports individual Dropbox accounts and Dropbox Business folders.
 
 ### Connection Steps:
 1. Select **Dropbox**.
-2. Select your auth mode (Default or Personal App Key).
-3. Tap **Launch Browser Sign-In**.
-4. Log in to Dropbox and grant file read/write permissions.
-5. The local callback captures your access and refresh tokens.
-6. Tap **Save & Connect**.
+2. Select your authentication mode (Official, Rclone Fallback, or Personal App Key).
+3. Tap **Start Browser Login (OAuth2)** and grant file read/write permissions.
+4. Once the local loopback server captures your tokens, tap **Connect Account**.
 
 ---
 
 ## 4. 🌐 Nextcloud / WebDAV
 
-Nextcloud, ownCloud, and any generic WebDAV-compliant server (such as Box WebDAV, Koofr, or cPanel WebDAV) can be mounted seamlessly.
+Nextcloud, ownCloud, and any generic WebDAV-compliant server (such as Koofr, Box WebDAV, or cPanel WebDAV) connect seamlessly.
 
 ### Required Fields:
 | Field | Example / Description |
 |---|---|
-| **Remote Name** | `MyNextcloud` |
-| **Server URL** | `https://cloud.mycompany.com/remote.php/dav/files/myuser/` |
+| **Account Name / Alias** | `MyNextcloud` |
+| **WebDAV / Nextcloud URL** | `https://cloud.mycompany.com/remote.php/dav/files/myuser/` |
 | **Username** | Your Nextcloud username |
-| **Password** | Your Nextcloud account password or **App Password** *(Recommended)* |
-| **Vendor Type** | Auto-detected (or `nextcloud` / `owncloud` / `other`) |
+| **Password** | Your account password or **App Password** *(Recommended)* |
 
 > [!IMPORTANT]
 > **Nextcloud App Password Recommendation**:
-> If your Nextcloud instance has Two-Factor Authentication (2FA) enabled or you want enhanced security, do not use your main login password. Instead:
+> If your Nextcloud instance uses Two-Factor Authentication (2FA), create a dedicated App Password instead of using your main password:
 > 1. In Nextcloud Web, go to **Personal Settings** ➔ **Security**.
-> 2. Scroll to **Devices & client tokens**.
-> 3. Enter `UnifyCloud` and click **Create new app password**.
-> 4. Use the generated token in the Password field in UnifyCloud.
+> 2. Under **Devices & sessions**, enter `UnifyCloud` and click **Create new app password**.
+> 3. Paste the generated token into the **Password** field in UnifyCloud.
 
 ---
 
 ## 5. 🖥️ SSH / SFTP
 
-Connect directly to remote Linux servers, home lab machines, VPS instances, or NAS appliances via secure SSH File Transfer Protocol.
+Connect directly to remote Linux servers, homelab machines, VPS instances, or NAS appliances over encrypted SSH/SFTP.
 
 ### Required Fields:
 | Field | Example / Description |
 |---|---|
-| **Remote Name** | `HomeNAS` or `ProdServer` |
-| **Host** | `192.168.1.100` or `nas.local` or `vps.example.com` |
-| **Port** | `22` (default SSH port) |
-| **Username** | `root` or `ubuntu` or `admin` |
-| **Password** | Password for the remote user |
-| **Root Path** | Optional starting path (e.g. `/var/www` or `/home/user/storage`). Leave blank for user root. |
+| **Account Name / Alias** | `HomeNAS` or `ProdServer` |
+| **SFTP Host / Server** | `192.168.1.100`, `nas.local`, or `vps.example.com` (append `:port` if non-22) |
+| **Username** | `root`, `ubuntu`, or `admin` |
+| **Password** | Password for the remote SSH user |
 
 ---
 
 ## 6. 🪣 Amazon S3 & S3-Compatible (MinIO, Wasabi, Backblaze)
 
-Supports standard AWS S3 as well as all enterprise and open-source S3-compatible object stores (MinIO, Wasabi, Backblaze B2 S3 API, Cloudflare R2, Scaleway, DigitalOcean Spaces).
+Supports AWS S3 as well as S3-compatible object storage platforms (**MinIO**, **Wasabi**, **Backblaze B2 S3 API**, **Cloudflare R2**, **Scaleway**, **DigitalOcean Spaces**).
 
 ### Required Fields:
-| Field | Standard AWS S3 | S3-Compatible (e.g., MinIO / Backblaze) |
-|---|---|---|
-| **Endpoint URL** | *(Leave blank)* | `https://s3.us-west-002.backblazeb2.com` or `http://192.168.1.50:9000` |
-| **Access Key ID** | `AKIAIOSFODNN7EXAMPLE` | Access Key provided by your storage provider |
-| **Secret Access Key** | `wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY` | Secret Key provided by your storage provider |
-| **Bucket / Root Path** | *(Optional)* e.g. `my-backup-bucket` | Target bucket name |
-| **Region** | e.g. `us-east-1` or `eu-central-1` | S3 region specified by provider |
+| Field | Example / Description |
+|---|---|
+| **Account Name / Alias** | `BucketS3`, `BackblazeB2`, or `HomeMinIO` |
+| **S3 Endpoint** | `https://s3.us-west-002.backblazeb2.com` or `http://192.168.1.50:9000` |
+| **Access Key ID** | Access Key provided by AWS or your S3 provider |
+| **Secret Access Key** | Secret Key provided by AWS or your S3 provider |
 
 ---
 
-## 7. 💾 Local Filesystem
+## 7. 💾 Local Disk & Auto-Discovered Device Disks
 
-UnifyCloud treats your device's local drive as a first-class storage provider. This allows you to explore local files and initiate seamless transfers or synchronization between your physical device and any cloud service.
+UnifyCloud treats both **automatically discovered physical disks** and **custom local folder mounts** as first-class storage alongside your cloud accounts.
 
-### Default Local Paths:
-- **Android**: `/storage/emulated/0` (Primary Shared External Storage)
-- **Linux & macOS**: `/` (Root directory) or user home `~/`
-- **Windows**: `C:\` or any secondary drive letter (`D:\`, `E:\`)
+### Auto-Discovered Device Disks (Zero Setup):
+Without adding anything manually, UnifyCloud automatically detects mounted storage volumes on your device and displays them in the **Device Disks** section on **Home**, in the **Explorer Disk Chooser**, in **Global Search**, and as **Sync & Backup** sources/destinations:
 
-### Quota Detection:
-UnifyCloud calls native OS disk interrogation to report total physical storage space and remaining free disk space directly on the Home dashboard.
+- **Linux**: Reads `/proc/mounts`, `/proc/self/mountinfo`, and sysfs attributes to identify internal drives, **SSD**, **HDD**, **USB** drives, and **SD Cards**, reporting real-time free and total disk capacity.
+- **Windows**: Detects mounted drive letters (`C:\`, `D:\`, `E:\`, external USB drives, SD cards).
+- **macOS**: Detects internal storage and mounted `/Volumes` drives.
+- **Android**: Uses native `StorageManager` + `StatFs` to detect **Internal Storage**, **microSD cards**, and **USB OTG** drives.
+
+#### Read-Only & System Partition Filtering:
+- By default, UnifyCloud hides non-editable, read-only, and OS system partitions (e.g., `/boot`, snap mounts, read-only recovery volumes) so your dashboard stays clean.
+- To browse or pull backups from read-only / system disks, enable **Show read-only & system disks** in **Settings ➔ Files & Exploration**. Read-only volumes display a **`Read-only`** badge and remain protected from write operations.
+
+### Adding a Custom Local Disk Remote:
+If you want a permanent named bookmark pointing to a specific local folder (or want to host a local Crypt Vault on a folder or USB drive):
+1. Tap **Connect New Cloud** and choose **Local Disk**.
+2. Tap one of the **Choose detected mount or custom folder** quick-select chips, or browse/enter any custom **Mount / Folder Path** (e.g., `/mnt/usb`, `D:\Backups`, or `/storage/emulated/0/Documents`).
+3. Tap **Connect Account**.
+
+> [!NOTE]
+> On **Android 11+**, make sure **All files access** is granted so Android allows UnifyCloud to display files inside local and external storage volumes (not just empty directory names).
 
 ---
 
 ## 8. 🔒 End-to-End Encryption Vaults (Rclone Crypt)
 
-**Crypt** allows you to create a 100% zero-knowledge, client-side encrypted vault on top of ANY cloud drive or local folder.
+**Crypt** creates a 100% zero-knowledge, client-side encrypted vault on top of **any** cloud account or local disk.
 
 ```mermaid
 flowchart LR
-    A[UnifyCloud Vault<br>Plaintext view in app] <==>|Client-Side AES-256| B[Go Crypt Engine<br>Encrypts content & file names]
-    B <==> C[Underlying Cloud Remote<br>e.g. GoogleDrive:EncryptedFolder]
+    A["UnifyCloud Vault<br>Plaintext view inside app"] <==>|"Client-Side AES-256-CTR + Poly1305"| B["Go Crypt Engine<br>Encrypts content, file & folder names"]
+    B <==> C["Underlying Remote<br>e.g. GoogleDrive:SecureVault or LocalDisk:Vault"]
 ```
 
 ### Why Use Crypt?
-- **Zero-Knowledge Privacy**: The cloud provider (Google, Microsoft, Dropbox) only sees scrambled binary blocks. They cannot read your documents, inspect photos, or perform automated scanning.
-- **Encrypted File & Folder Names**: File names (e.g., `tax_return_2025.pdf`) are transformed into randomized hashes (e.g., `7h2k9s...`).
-- **Standard Rclone Crypt Compatibility**: The encrypted vault created in UnifyCloud can be opened anywhere using the official standard Rclone CLI (`rclone mount` / `rclone copy`) on any computer using the same password and salt!
+- **Zero-Knowledge Privacy**: Google, Microsoft, Dropbox, or your hosting provider only ever sees encrypted binary blobs—never your documents, photos, or filenames.
+- **Encrypted File & Directory Names**: Real names (e.g., `tax_return_2026.pdf`) become randomized ciphertext on the server while appearing normally inside UnifyCloud (and remaining searchable locally via Global Search!).
+- **100% Standard Rclone Crypt Compatibility**: Any vault created in UnifyCloud can be mounted or decrypted on any computer with the official Rclone CLI using the exact same master password and salt.
 
 ### How to Create an Encrypted Vault:
-1. Tap **+ Add Cloud** and select **E2E Encryption (Crypt)** (or open the **3-dots menu** on any existing cloud card on the Home screen and choose **Create Vault Here** to pre-select that remote).
-2. **Target Remote**: Select which cloud account and folder will host the scrambled data (e.g. `GoogleDrive:SecureVault` or `Dropbox:Backups`).
-3. **Password**: Choose a strong master passphrase.
-4. **Salt (Optional but Recommended)**: Enter a secondary passphrase for key-derivation hardening.
-5. **Filename Encryption**:
-   - `standard` (Recommended): Encrypts file names into randomized strings.
-   - `obfuscate`: Replaces file names with reversible phonetic characters.
-   - `off`: Keeps original file names, encrypting file contents only.
-6. **Directory Name Encryption**: Toggle ON to hide folder names.
-7. Tap **Save & Connect**.
+1. Open the **3-dots menu** on any existing cloud card on **Home** and tap **Create Encrypted Vault here...** *(pre-selects that remote automatically)*, OR tap **Connect New Cloud** ➔ **E2E Encryption (Crypt)**.
+2. **Destination Cloud**: Choose the underlying remote hosting the encrypted blobs (e.g., `GoogleDrive`, `Nextcloud`, or `LocalDisk`).
+3. **Destination Path or Folder**: Optional subfolder on the destination remote (e.g., `vault` or `secret_data`).
+4. **Encryption Password (Master Password)**: Enter and confirm a strong master passphrase.
+5. **Salt / Secondary Password (Optional, Recommended)**: Add a second secret passphrase to harden Scrypt key derivation.
+6. **Encrypt file names & directory names**: Keep **Encrypt file names** (`standard`) and **Encrypt directory names** enabled for full metadata privacy (or choose `obfuscate` / `off` for filenames).
+7. Tap **Connect Account**.
 
 > [!CAUTION]
-> **There is NO password recovery for Crypt vaults.** If you lose your password and salt, your data cannot be recovered by anyone, including the UnifyCloud team or your cloud provider. Store your password safely in a password manager.
+> **There is NO password recovery for Crypt vaults.** If you lose your master password and salt, nobody—including UnifyCloud or your cloud provider—can decrypt your files. Back them up safely in an offline password manager.
 
 ---
 
-## ⚙️ Managing Existing Remotes
+## ⚙️ Managing Existing Remotes & Dashboard Controls
 
 On the **Home** dashboard:
 
-- **Aggregated & Per-Drive Storage Meters**: The top **Storage Overview** card displays combined capacity across all connected clouds, while each remote card displays used space, total capacity, and a colored utilization bar.
-- **E2E Badge**: Crypt vaults display an **`E2E`** lock badge and show the underlying target remote beneath their name.
-- **Refresh Quotas**: Tap the **Refresh** button in the top AppBar (or pull down to refresh) to re-query storage quotas and connected remotes.
-- **Explore Files**: Tap **Explore Files** on any drive card to launch the **File Explorer** for that remote.
-- **Card Context Options (3-Dots Menu)**:
-  - **Create Vault Here** *(on non-crypt remotes)*: Opens the Add Cloud dialog pre-configured to create an encrypted Crypt vault hosted on that remote.
-  - **Disconnect**:
-    - Safely unbinds the remote from UnifyCloud.
-    - Clears its encrypted tokens and config from the OS Keychain and removes any Home-pinned favorites belonging to that remote.
-    - **Never deletes files on the actual cloud server.**
+- **Top AppBar Quick Actions**: Launch **Global Search**, **Refresh** all cloud quotas & Device Disks, or open **Settings** directly from the Home AppBar.
+- **Storage Overview (Aggregated)**: Displays combined used/total capacity and available space across all connected cloud accounts in real time.
+- **Pinned Favorites Card**: Instant one-tap access to pinned files and folders from any remote.
+- **Connected Clouds Grid**:
+  - Each card shows used/total storage, free space, utilization bar, and an **`E2E`** badge for Crypt vaults (displaying the underlying target remote).
+  - Tap **Explore Files** to open the remote in File Explorer.
+  - Open the **3-dots menu** to **Create Encrypted Vault here...** *(on non-crypt remotes)* or **Disconnect** *(removes encrypted tokens from the OS Keychain and cleans up its pinned favorites without ever deleting files on the cloud server)*.
+- **Device Disks Grid**: Displays all mounted physical/removable volumes with hardware-type badges (`Internal`, `USB`, `SD Card`, `SSD`, `HDD`, `External`), free/total storage meters, a refresh icon, and one-tap **Explore Files**.

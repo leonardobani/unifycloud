@@ -1,6 +1,6 @@
 # Welcome to the UnifyCloud Wiki ☁️
 
-**UnifyCloud** is a free and open-source (GPL-3.0), cross-platform multi-cloud storage manager and automated synchronization suite. Built with **Flutter (Material 3)** and powered by an embedded native **Go (Rclone)** engine via high-performance **Dart C-FFI**, UnifyCloud unifies your scattered cloud storage accounts into a fast, unified, and privacy-first application.
+**UnifyCloud** is a free and open-source (GPL-3.0), cross-platform multi-cloud storage manager and automated synchronization suite. Built with **Flutter (Material 3)** and powered by an embedded native **Go (Rclone)** engine via high-performance **Dart C-FFI**, UnifyCloud unifies your scattered cloud accounts, encrypted vaults, and local/external device disks into one fast, privacy-first application.
 
 ---
 
@@ -8,144 +8,137 @@
 
 | Feature | Description |
 |---|---|
-| **Multi-Cloud Aggregation** | Connect Google Drive, Microsoft OneDrive, Dropbox, Nextcloud/WebDAV, SFTP, Amazon S3, and Local Storage simultaneously. |
-| **Real-Time Storage Monitor** | View combined aggregate storage capacity alongside per-drive usage in real time. |
-| **Pinned Favorites on Home** | Pin frequently used files and folders from any remote to the Home screen for instant one-tap opening or folder navigation. |
-| **Direct Cloud-to-Cloud Transfers** | Copy or move files directly between any two clouds (e.g., Google Drive to OneDrive, or Dropbox to SFTP) without intermediate downloads. |
-| **Multi-Selection & Batch Operations** | Select multiple files and folders at once to download, copy, cut, delete, or transfer directly across Dual-Pane panes. |
-| **Automated Synchronization** | Configure scheduled incremental backups (`copy`) or 1:1 mirror synchronization (`sync`) between local folders and remote clouds, with quick folder presets and **Sync All**. |
-| **Zero-Plaintext In-RAM Security** | Sensitive OAuth tokens, passwords, and S3 keys are encrypted in the OS Keystore/Keychain. Credentials are decrypted directly into RAM for the Go engine—never written in plaintext to disk. |
-| **End-to-End Encryption (Crypt)** | Protect your sensitive files with AES-256 client-side encryption (content, file names, directory names) before they ever reach the cloud provider, with a one-click **Create Vault Here** shortcut. |
-| **Dual-Pane Commander Mode** | Side-by-side file managers on Desktop, Foldables, and Tablets with cross-pane and folder drag-and-drop plus configurable long-press gestures. |
-| **App Lock & Biometrics** | Protect access to your cloud accounts with a 6-digit PIN (salted PBKDF2-HMAC-SHA256) or Biometric authentication (Fingerprint / Face ID). |
-| **Background & Desktop Tray Integration** | Android Foreground Service keeps transfers/sync alive in the background; on Desktop, minimize to the System Tray with live transfer speed status and Linux XDG autostart (`--background`). |
-| **Multi-Language Support** | Localized UI in 6 languages: English, Italian, French, Polish, Spanish, and Arabic (or automatic system locale). |
+| **Multi-Cloud & Device Disk Aggregation** | Connect Google Drive, Microsoft OneDrive, Dropbox, Nextcloud/WebDAV, SFTP, Amazon S3, and Local Storage alongside auto-discovered **Device Disks** (Internal storage, USB drives, SD cards, SSDs, and HDDs). |
+| **Global Cross-Cloud & Cross-Drive Search** | Search simultaneously across all connected clouds, E2EE Crypt vaults, and local/external disks with glob wildcards (`*.pdf`), multi-drive scoping, file-type presets or custom extensions, size ranges, folder depth limits, and live streaming results. |
+| **Direct Cloud-to-Cloud & Drive-to-Drive Transfers** | Copy or move files directly between any two clouds—or between a USB/SD card and an encrypted cloud vault—streaming in memory chunks without temporary local disk copies. |
+| **Every Backup & Sync Strategy** | Configure **Local → Remote** (Incremental Backup `copy` or Mirror `sync`), **Remote → Local** (reverse pull or reverse mirror), or true **Two-Way Mirror (`bisync`)** with conflict preservation, targeting any cloud, Crypt vault, or external Device Disk, including **Daily at a set time** scheduling. |
+| **Instant Browsing (Warm Cache & Prefetching)** | RAM-only LRU directory cache with Stale-While-Revalidate, a warm Go Rclone Fs cache, a priority 3-worker FFI pool, and configurable speculative subfolder & desktop hover prefetching (`Off`, `Balanced`, `Aggressive`). |
+| **Dual-Pane Commander Mode** | Side-by-side file managers on Desktop, Foldables, and Tablets with cross-pane and subfolder drag-and-drop, F5–F8 Commander actions, multi-selection batch operations, and customizable touch long-press gestures. |
+| **Real-Time Storage Monitor & Pinned Favorites** | Track combined aggregate cloud capacity, per-drive usage, and mounted Device Disk free space in real time, and pin frequently used files or folders to the **Home** screen for one-tap access. |
+| **End-to-End Encryption (Crypt Vaults)** | Protect sensitive files with client-side **AES-256-CTR + Poly1305** encryption (contents, filenames, directory names) on top of any cloud with a one-click **Create Vault Here** shortcut—100% compatible with standard Rclone Crypt. |
+| **Zero-Plaintext In-RAM Security & Hardened App Lock** | Credentials live encrypted in the OS Keystore/Keychain and decrypt only into Go RAM (never plaintext on disk). Protected by a 6-digit PIN (salted PBKDF2-HMAC-SHA256) + Biometrics, persisted brute-force lockout backoff, foreground/background auto-lock, Android `FLAG_SECURE`, and isolated `0700` Crypt vault previews wiped on lock or exit. |
+| **Preview Cache Policy** | Control local disk usage for opened remote files via automatic **Cache size** (LRU) or **Time period** (TTL) eviction policies, plus one-tap cache clearing. |
+| **Native Background, Tray & Notifications** | Android Foreground Service and persistent cross-platform notifications (Transfers, Sync & Backup, Auth-Expired, and privacy-redacted GitLab Bug Reporting); Desktop System Tray with live transfer **and** sync status, `--background` / `--minimized` flags, and Linux XDG Autostart. |
+| **Themes, Custom Sidebar & 6 Languages** | Choose from **4 Material 3 palettes** (*UnifyCloud Logo*, *COSMIC DE*, *Follow Phone / Material You*, *Classic Blue*) in Light/Dark/System mode, customize desktop sidebar quick shortcuts, and switch between **6 languages** (English, Italian, French, Polish, Spanish, Arabic) or System default. |
 
 ---
 
 ## 🏗️ System Architecture
 
-UnifyCloud combines the high-performance UI rendering of Flutter with the mature cloud synchronization engine of Rclone:
+UnifyCloud combines Material 3 UI rendering in Flutter with an embedded native Go/Rclone storage, search, and synchronization engine:
 
 ```mermaid
 flowchart TD
     subgraph UI["Flutter Frontend (Dart 3.14+ / Flutter 3.50+)"]
-        A[Material 3 Responsive UI<br>Desktop, Tablet & Mobile]
-        B[State Management<br>Riverpod 3 Notifiers & Favorites]
-        C[Declarative Routing<br>GoRouter]
-        D[Background & Desktop Services<br>Foreground Service / System Tray / Autostart]
+        A["Material 3 Responsive UI<br>4 Themes / Collapsible Sidebar / Dual-Pane"]
+        B["State Management<br>Riverpod 3 Notifiers (Accounts, Mounts, Search, Sync, Transfers)"]
+        C["Declarative Routing & Security Gate<br>GoRouter + Hardened AppLockGate"]
+        D["Platform Services<br>Foreground Service / System Tray / Notifications / Autostart"]
     end
 
-    subgraph FFI["Dart C-FFI Bridge"]
-        E[Low-Level C Bindings<br>Generated by ffigen]
-        F[Service Layer<br>RcloneService / OAuthService / SyncNotifier]
-        G[Background Isolates<br>Isolate.run Non-Blocking I/O]
+    subgraph FFI["Dart C-FFI Bridge & Smart Caching"]
+        E["Generated C Bindings<br>ffigen + Priority 3-Worker Isolate Pool"]
+        F["Service Layer<br>RcloneService / OAuthService / DeviceMounts / FileOpener / BugReport"]
+        G["RAM LRU Directory Cache<br>Stale-While-Revalidate + Speculative Prefetcher"]
     end
 
     subgraph Core["Native Embedded Go Engine (CGO)"]
-        H[librclone_wrapper<br>Dynamic Shared Library]
-        I[In-Memory Config Storage<br>Zero Plaintext on Disk]
-        J[Transfer Engine<br>Concurrent Jobs / Speeds / ETA]
-        K[Rclone Backends Core<br>Drive, OneDrive, Dropbox, S3, WebDAV, SFTP, Crypt, Local]
+        H["librclone_wrapper<br>C-Shared Dynamic Library + Warm Fs Cache"]
+        I["In-Memory Config Storage<br>Zero Plaintext on Disk"]
+        J["Async Engines<br>Transfers / Copy-Sync-Bisync / Incremental Global Search"]
+        K["Rclone Backends Core<br>Drive, OneDrive, Dropbox, S3, WebDAV, SFTP, Crypt, Local"]
     end
 
-    subgraph Providers["Storage Providers"]
-        L[Google Drive]
-        M[Microsoft OneDrive]
-        N[Dropbox]
-        O[Nextcloud / WebDAV]
-        P[SSH / SFTP]
-        Q[Amazon S3 / MinIO]
-        R[Local Storage]
-        S[E2EE Crypt Vaults]
+    subgraph Providers["Cloud & Device Storage"]
+        L["Google Drive / OneDrive / Dropbox"]
+        M["Nextcloud / WebDAV / SSH SFTP"]
+        N["Amazon S3 / MinIO / Wasabi / R2 / B2"]
+        O["Auto-Discovered Device Disks (Internal, USB, SD, SSD, HDD)"]
+        P["Client-Side E2EE Crypt Vaults"]
     end
 
     A <--> B
     B <--> C
     B --> F
     D --> F
-    F --> G
-    G --> E
+    F <--> G
+    F --> E
     E <--> H
-    H <--> I
-    H <--> J
-    J <--> K
+    H --> I
+    H --> J
+    J --> K
     K <--> L
     K <--> M
     K <--> N
     K <--> O
     K <--> P
-    K <--> Q
-    K <--> R
-    K <--> S
 ```
 
 ---
 
 ## 📚 Wiki Documentation Index
 
-Explore the detailed guides below to set up, configure, and get the most out of UnifyCloud:
+Explore the detailed guides below to install, configure, and master UnifyCloud:
 
 ### 1. [Installation Guide](Installation-Guide)
 Step-by-step instructions for installing and running UnifyCloud on all supported operating systems:
-- **Android**: Installing via F-Droid, APK releases (`arm64-v8a`, `armeabi-v7a`, `x86_64`), ADB, and battery optimization setup.
-- **Linux**: Installing the universal Flatpak / Flathub package, native binary bundle, distribution dependencies, and XDG Autostart / System Tray setup.
-- **Windows & macOS / iOS**: Installing desktop release bundles, System Tray integration, Gatekeeper notes, and iOS builds.
-- **Building from Source**: Complete development environment setup (Flutter 3.50+, Go 1.26+, Android NDK r28, C/C++ toolchains).
+- **Android**: Installing via F-Droid, APK releases (`arm64-v8a`, `armeabi-v7a`, `x86_64`, universal), ADB, All Files Access, notification permissions, and battery optimization setup.
+- **Linux**: Installing the standalone `.flatpak` bundle, Flathub package, or native `.tar.gz` release, plus Flatpak sandbox permissions and XDG Autostart.
+- **Windows**: Per-user `.exe` installer (no UAC required), portable `.zip` archive, SHA-256 verification, and SmartScreen notes.
+- **macOS & iOS**: Installing `.dmg` / `.app` bundles, Gatekeeper notes, and iOS TestFlight / sideloading.
+- **Desktop System Integration**: System Tray (live transfer & sync status), `--background` / `--minimized` flags, and Linux XDG Autostart.
+- **Building from Source & Release Automation**: Full toolchain prerequisites (Flutter 3.50+, Go 1.26+, Android NDK r28, Visual Studio 2022 + Inno Setup 6) and `scripts/release.sh`.
 
 ### 2. [Configuring Drives](Configuring-Drives)
-How to connect and configure all supported storage backends:
-- **Google Drive**, **Microsoft OneDrive** (Personal & Business/SharePoint), **Dropbox**.
-- **Nextcloud / WebDAV**, **SSH / SFTP**, **Amazon S3 & S3-compatible** (MinIO, Wasabi, Cloudflare R2, Backblaze B2).
-- **Local Filesystem** (`/storage/emulated/0` on Android, root `/` on Linux/macOS, Windows drive letters).
-- **End-to-End Encrypted (Crypt) Vaults**: Setting up client-side AES-256 encryption on top of any cloud account (including the **Create Vault Here** card shortcut).
-- Refreshing quotas, launching Explorer, and disconnecting remotes.
+How to connect and manage all supported cloud and physical storage providers:
+- Full-screen **Add Cloud** setup for **Google Drive**, **Microsoft OneDrive** (Personal & Business/SharePoint), **Dropbox**, **Nextcloud / WebDAV**, **SSH / SFTP**, **Amazon S3 & S3-compatible** (MinIO, Wasabi, Cloudflare R2, Backblaze B2), and **Local Disk** (with quick-select mount chips).
+- **Auto-Discovered Device Disks**: Internal storage, USB drives, SD cards, SSDs, and HDDs shown directly on Home and in the Explorer Disk Chooser, plus read-only/system partition filtering.
+- **End-to-End Encrypted (Crypt) Vaults**: Wrapping any cloud account or local disk in client-side AES-256 encryption (including the one-click **Create Vault Here** shortcut).
+- Managing quotas, launching Explorer, and disconnecting remotes cleanly.
 
 ### 3. [OAuth 2.0 Setup Guide](OAuth-Setup-Guide)
-Detailed guide on OAuth authentication:
-- Understanding the **3-Tier Authentication Model** (UnifyCloud Official vs Rclone Built-in vs Personal Client ID).
-- Why using your own personal Client ID and Secret guarantees 100% dedicated API bandwidth and prevents Google `429 Too Many Requests` errors.
-- Step-by-step instructions for creating OAuth credentials in **Google Cloud Console**, **Microsoft Azure Portal / Entra ID**, and **Dropbox Developer Portal**.
-- Developer guide for injecting official production keys via `--dart-define`.
+Detailed guide on OAuth 2.0 authentication:
+- Understanding the **3-Tier Authentication Model** (UnifyCloud Official with PKCE S256 vs Rclone Built-in vs Personal Client ID).
+- Why using your own personal Client ID and Secret guarantees 100% dedicated API quota and prevents `429 Too Many Requests` throttling.
+- Step-by-step instructions for **Google Cloud Console**, **Microsoft Azure Portal / Entra ID**, and **Dropbox Developer Console**.
+- Developer guide for overriding official production keys at build time via `--dart-define`.
 
 ### 4. [Setting Up Synchronization](Setting-up-Sync)
-Everything you need to know about automated background folder synchronization:
-- Differences between **Incremental Backup (`copy`)** and **Mirror Synchronization (`sync`)**.
-- Schedule frequencies (Manual, 15m, 30m, 1h, 6h, 12h, Daily).
-- Quick system folder presets, **Sync All**, and cancelling active sync jobs.
-- Creating, editing, pausing, and monitoring sync rules.
-- Conflict prevention and safety rules.
+Everything you need to know about automated backups and synchronization:
+- All **3 Sync Directions & 3 Sync Modes**: **Local → Remote** (`copy` incremental backup & `sync` mirror), **Remote → Local** (reverse pull & reverse mirror), and **Two-Way Mirror (`bisync`)** with safe first-run merging and conflict copy preservation.
+- Syncing with **Cloud Accounts, Crypt Vaults, AND Auto-Discovered Device Disks** (including read-only source disks and unplugged-disk safeguards).
+- All **8 Schedule Frequencies**, including **Daily at a set time** (24-hour clock picker).
+- Full-screen rule creation, live file progress, **Sync All**, Desktop Tray sync status, persistent notifications, and startup crash self-healing.
 
 ### 5. [File Management & Transfers](File-Management-and-Transfers)
-Mastering the UnifyCloud file explorer:
-- Navigation, Disk Chooser (with `AES-256` E2EE badge), breadcrumbs, search, sorting, and protected back navigation.
-- **Pinned Favorites**: Pinning files and folders to the Home screen for instant access.
-- **Multi-Selection & Unified Uploads**: Selecting multiple items for batch actions and uploading individual files or entire folders recursively.
-- **Dual-Pane Commander Mode & Long-Press Customization**: Side-by-side exploration, folder/cross-pane drag-and-drop, and configurable long-press actions (`Select`, `Move`, `Actions menu`, `Cut`).
-- Direct Cloud-to-Cloud copy/move operations, Multi-Cloud Clipboard, Real-Time Transfer Manager, and public share links.
+Mastering the UnifyCloud File Explorer and Transfer Engine:
+- **Global Cross-Cloud & Cross-Drive Search**: Simultaneous search across clouds and Device Disks with glob wildcards, multi-drive scope selection, type/custom extension, size, depth, and folder filters, plus direct result actions.
+- **Instant Navigation**: RAM LRU directory cache, Stale-While-Revalidate, priority FFI worker pool, and **Preload subfolders** (`Off`, `Balanced`, `Aggressive`) + desktop hover prefetching.
+- **File Explorer, Pinned Favorites & Dual-Pane Commander Mode**: Disk Chooser (Cloud Accounts + Device Disks + `AES-256` badges), unified file & folder uploads, multi-selection batch actions, customizable long-press gestures, and cross-pane drag-and-drop.
+- **Direct Cloud-to-Cloud Streaming Transfers, Transfer Manager & Notifications**: Zero-temp-disk streaming, concurrent worker queue, floating transfer pill, persistent OS notifications, and inline privacy-redacted GitLab bug reporting.
+- **Preview Cache Policy & Personalization**: Configuring Size LRU / Time TTL preview cache cleanup, **4 Material 3 Color Themes**, and **Customizable Desktop Sidebar Quick Shortcuts**.
 
 ### 6. [Security & App Lock](Security-and-App-Lock)
-How UnifyCloud protects your privacy and data:
-- Zero-Plaintext In-RAM memory storage model and startup token sanitization.
-- OS Keystore / Keychain integration via `flutter_secure_storage`.
-- Setting up the 6-digit PIN (hashed with salted PBKDF2-HMAC-SHA256), Biometric Unlock (Fingerprint / Face ID), and auto-lock timers (`Immediately` to `30 minutes`).
-- Technical overview of the Rclone Crypt cryptographic layer.
+How UnifyCloud protects your credentials, files, and device privacy:
+- **Zero-Plaintext In-RAM Architecture**, startup token sanitization, OS Keystore/Keychain integration, and complete cache/credential wipe on **Clear All Credentials**.
+- **Hardened App Lock**: 6-digit PIN (salted PBKDF2-HMAC-SHA256, 100k iterations), Biometrics, persisted brute-force exponential lockout backoff, foreground & background auto-lock timers, notification tap gating, and Android `FLAG_SECURE`.
+- **Client-Side AES-256 Crypt Vaults & Zero-Leak Vault Previews**: Strict `0700` isolated vault preview directory automatically wiped on App Lock, startup, and exit.
+- **Privacy-First GitLab Bug Reporting**: Automatic redaction of tokens, passwords, salts, URL credentials, auth headers, and local OS usernames before opening a GitLab issue.
 
 ### 7. [Troubleshooting & FAQ](Troubleshooting-and-FAQ)
-Solutions for common scenarios:
-- Resolving OAuth local server port conflicts (`53682`).
-- Fixing "Unverified App" warnings in Google Cloud.
-- Preventing Android battery managers from terminating background transfers.
-- Resolving Linux Keyring / Secret Service prompts, Flatpak permissions, System Tray behavior, and Explorer gestures.
-- Frequently Asked Questions (including supported languages).
+Solutions for common scenarios and frequently asked questions:
+- OAuth port `53682` conflicts, Google "Unverified App" & Error 400, OneDrive redirect URI mismatches, and HTTP 429 rate limits.
+- Android battery optimization, All Files Access, and notification permissions.
+- Linux Secret Service / Keyring setup, Flatpak mount overrides, System Tray close behavior, and read-only / hidden Device Disks.
+- Two-Way Mirror (`bisync`) conflict copies, Preview Cache management, PIN lockout cooldowns, privacy-redacted bug reporting, themes, and supported languages.
 
 ---
 
 ## 🤝 Project Links & Community
 
-- **Project Website**: [https://leonardobani.gitlab.io/unifycloud/](https://leonardobani.gitlab.io/unifycloud/)
-- **Privacy Policy**: [https://leonardobani.gitlab.io/unifycloud/privacy.html](https://leonardobani.gitlab.io/unifycloud/privacy.html)
-- **Terms & Support**: [https://leonardobani.gitlab.io/unifycloud/terms.html](https://leonardobani.gitlab.io/unifycloud/terms.html)
+- **Project Website**: [https://unifycloud.leonardobani.dev/](https://unifycloud.leonardobani.dev/)
+- **Privacy Policy**: [https://unifycloud.leonardobani.dev/privacy.html](https://unifycloud.leonardobani.dev/privacy.html)
+- **Terms & Support**: [https://unifycloud.leonardobani.dev/terms.html](https://unifycloud.leonardobani.dev/terms.html)
 - **GitLab Repository**: [https://gitlab.com/leonardobani/unifycloud](https://gitlab.com/leonardobani/unifycloud)
 - **Issue Tracker & Feature Requests**: [https://gitlab.com/leonardobani/unifycloud/-/issues](https://gitlab.com/leonardobani/unifycloud/-/issues)
 - **License**: [GNU General Public License v3.0 (GPL-3.0)](https://gitlab.com/leonardobani/unifycloud/-/blob/master/LICENSE)

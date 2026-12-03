@@ -1,6 +1,6 @@
 # Setting Up & Managing Synchronization 🔄
 
-UnifyCloud includes an automated synchronization engine powered by native Rclone primitives. You can create scheduled or on-demand sync rules between local folders on your device and any connected cloud provider.
+UnifyCloud includes a full-featured automated backup and synchronization engine powered by native Rclone primitives (`copy`, `sync`, and `bisync`). Unlike stock single-cloud apps that lock you into one rigid backup style, UnifyCloud lets you configure **one-way backups**, **1:1 mirrors**, **reverse cloud-to-device pulls**, and **true two-way bidirectional mirrors** between local folders and **any connected cloud account, AES-256 Crypt vault, or auto-discovered external Device Disk**.
 
 ---
 
@@ -9,132 +9,153 @@ UnifyCloud includes an automated synchronization engine powered by native Rclone
 ```mermaid
 flowchart LR
     subgraph LocalDevice["Local Device"]
-        A[Local Folder<br>Photos, Docs, Projects]
+        A["Local Folder<br>Photos, Docs, Projects, Obsidian Vault"]
     end
 
-    subgraph SyncEngine["UnifyCloud Engine"]
-        B[Scheduler<br>Monitors due rules every 30s]
-        C[SyncNotifier<br>Native Rclone startSync]
-        D[Foreground Service<br>Keeps background sync alive]
+    subgraph SyncEngine["UnifyCloud Sync Engine"]
+        B["Periodic Scheduler<br>Checks due rules every 30s + Daily Set-Time"]
+        C["SyncNotifier & Go Engine<br>copy / sync / bisync with Auto-Retries"]
+        D["Background & Tray<br>Android Foreground Service / Desktop Tray Status / Notifications"]
     end
 
-    subgraph Cloud["Target Cloud Provider"]
-        E[Remote Cloud Folder<br>Google Drive, S3, Nextcloud, Crypt Vault]
+    subgraph Targets["Target Cloud, Vault, or Disk"]
+        E["Cloud Remote (Drive, OneDrive, Dropbox, Nextcloud, S3, SFTP)<br>AES-256 Crypt Vault<br>USB / SSD / SD Card Device Disk"]
     end
 
-    A --> B
+    A <--> B
     B --> C
     D --> C
-    C -->|Incremental Copy or Mirror Sync| E
+    C <-->|"Local → Remote · Remote → Local · Two-Way Mirror"| E
 ```
 
-- **In-Memory & Persistent Storage**: Your configured sync rules are encrypted and saved securely (`flutter_secure_storage`).
-- **Autonomous Periodic Scheduler**: A non-blocking background timer checks every 30 seconds for rules that have become due based on their scheduled frequency and last run timestamp.
-- **Background Protection**: On Android, UnifyCloud utilizes an Android Foreground Service so sync jobs continue executing even when the app is minimized or the screen is turned off.
+- **Encrypted Rule Persistence**: Sync rules are stored securely in OS-encrypted storage (`flutter_secure_storage`).
+- **Eager Startup & Autonomous Scheduler**: `SyncNotifier` starts automatically at app launch (even before you open the Sync tab) and checks every 30 seconds for rules that are due based on their interval or **Daily at a set time** clock schedule.
+- **Startup Crash Self-Healing**: If the app closed unexpectedly while a sync was running, UnifyCloud detects the interrupted job at launch—either seamlessly re-attaching if the native worker is still running, or cleanly marking the rule as interrupted so you can resume with one tap.
+- **Background Protection & Live Notifications**: Android Foreground Service keeps syncs alive when the screen turns off, while cross-platform local notifications and the **Desktop System Tray** report real-time progress, speed, and completion or error summaries.
 
 ---
 
-## ⚖️ Understanding Sync Modes: Backup vs. Mirror
+## ⚖️ Sync Directions & Modes: Backup, Mirror, Reverse & Two-Way
 
-When setting up a rule, choosing the correct **Sync Mode** is critical to avoid accidental file loss:
+UnifyCloud separates **Direction** from **Mode** so you can match the exact safety model your workflow requires:
 
-| Sync Mode | Engine Command | Behavior | When to Use |
-|---|---|---|---|
-| **Incremental Backup** | `copy` | Copies all new and modified files from your local folder to the cloud. **Files deleted locally are NEVER deleted on the cloud.** | **Recommended for personal backups:** Camera roll photos, phone documents, receipts, family archives, safeguard against ransomware. |
-| **Mirror Synchronization** | `sync` | Makes the destination cloud folder an **exact 1:1 duplicate** of your local folder. **Files deleted locally WILL BE DELETED from the cloud.** | **Recommended for active work:** Coding repositories, shared team workspaces, synced working folders where you want remote purges to reflect local cleanups. |
+| Direction | Mode | Engine Command | Behavior | Best For |
+|---|---|---|---|---|
+| **Local → Remote** | **Incremental Backup** | `copy` | Uploads new and modified files from your device to the cloud or external disk. **Files deleted locally are NEVER deleted at the destination.** | Camera roll photos, phone documents, receipts, long-term archives, and ransomware-safe backups (free up local space safely!). |
+| **Local → Remote** | **Mirror Synchronization** | `sync` | Makes the remote destination an **exact 1:1 duplicate** of your local folder. **Files deleted locally WILL BE DELETED remotely.** | Active working folders, shared workspaces, and backups where local cleanups should mirror remotely. |
+| **Remote → Local** | **Incremental Pull** | `copy` | Downloads new and modified files from the cloud or external disk into your local folder **without deleting existing local files**. | Pulling shared team assets, cloud media, or importing from a read-only SD card / USB drive onto your computer or phone. |
+| **Remote → Local** | **Reverse Mirror** | `sync` | Makes your local folder an **exact 1:1 duplicate** of the remote folder. **Files removed remotely WILL BE DELETED locally.** | Keeping an offline local replica of a remote folder or read-only backup disk strictly up to date. |
+| **Two-Way Mirror** | **Two-Way Mirror** | `bisync` | **True bidirectional synchronization.** Edits, new files, and deletions propagate in **both directions** between your device and the cloud or disk. | Syncing notes (e.g., Obsidian / Markdown vaults), cross-device work folders, and multi-device personal folders across phone, Linux, Windows, and macOS. |
 
 > [!WARNING]
-> **Mirror Synchronization (`sync`) will delete remote files** that do not exist in your local source folder. If you want to keep historical files on the cloud even after deleting them from your local device to free up storage space, **always select Incremental Backup (`copy`)**.
+> **Mirror Synchronization (`sync`) deletes files on the destination** that do not exist on the source (remotely for `Local → Remote`, locally for `Remote → Local`). If you want historical copies preserved even after deleting them on the source side, **always select Incremental Backup (`copy`)**.
 
 ---
 
-## ⏱️ Schedule Frequencies & Background Execution
+## 🔁 How Two-Way Mirror (`bisync`) Works
 
-UnifyCloud offers 7 frequency tiers for every rule:
+UnifyCloud embeds Rclone's native `bisync` engine with safety-first defaults:
 
-| Frequency | Execution Interval | Typical Use Case |
+1. **Safe First-Run Merge**: On the very first execution (before prior state listings exist), UnifyCloud automatically performs an initial resync with `PreferNewer` conflict handling—merging both folders safely **without deleting existing files on either side**.
+2. **Ongoing Bidirectional Mirroring**: On subsequent runs, UnifyCloud tracks changes on both paths (`size,modtime` comparison with `Resilient` & `Recover` enabled and automatic retries) so additions, edits, and deletions mirror cleanly in both directions.
+3. **Automatic Conflict Preservation**: If the exact same file is edited on both your local device and the cloud/disk between syncs, UnifyCloud keeps the **newer version** in place and saves the older copy as a **numbered conflict file** so zero work is ever silently overwritten.
+4. **Private Bisync Metadata**: Tracking listings are isolated in a private `0700` work directory inside the app's support/cache directory.
+
+---
+
+## 💾 Syncing with Clouds, Crypt Vaults & Device Disks
+
+Every sync rule can target not only your configured cloud accounts, but also **auto-discovered Device Disks** (USB flash drives, SD cards, external SSDs/HDDs):
+
+- **Cloud Accounts**: Google Drive, Microsoft OneDrive, Dropbox, Nextcloud/WebDAV, SSH/SFTP, Amazon S3 / MinIO / Wasabi / R2 / B2, or custom Local Disk remotes.
+- **Zero-Knowledge Encrypted Backups**: Point any sync rule to an **AES-256 Crypt Vault** (e.g., `EncryptedVault:MyDocs`) to automatically encrypt files, filenames, and folder names client-side before upload.
+- **External Device Disks (USB / SD / SSD / HDD)**:
+  - Writable Device Disks appear directly in the **Cloud / Device Disk** selector for all 3 directions.
+  - **Read-only Device Disks** are automatically permitted when **Remote → Local** is selected (ideal for pulling photos from a write-protected SD card or read-only archive drive), while protected from write attempts in `Local → Remote` or `Two-Way Mirror`.
+  - **Offline / Unplugged Safety**: If a removable USB or SD drive is unplugged when a rule runs, UnifyCloud safely aborts and reports *"Destination disk is not connected or mounted"* until the disk is reconnected.
+
+---
+
+## ⏱️ Schedule Frequencies & Daily Set-Time
+
+UnifyCloud offers **8 scheduling options** for every rule:
+
+| Frequency | Trigger Behavior | Typical Use Case |
 |---|---|---|
-| **Manual (On Demand)** | Only executes when you tap **"Sync Now"** | Battery-conservative backups, large media folders, metered cellular connections. |
-| **Every 15 minutes** | `15 minutes` | High-priority active working folders. |
-| **Every 30 minutes** | `30 minutes` | Standard day-to-day document workflows. |
-| **Every hour** | `1 hour` | Balanced frequency for documents and notes. |
-| **Every 6 hours** | `6 hours` | Periodic daytime snapshots. |
-| **Every 12 hours** | `12 hours` | Twice-daily backups (morning & evening). |
-| **Daily (Every 24 hours)** | `24 hours` | Photo backups and comprehensive system archival. |
+| **Manual (On Demand)** | Runs only when you tap **Sync Now** or **Sync All** | Battery-conservative archival, large video projects, metered connections. |
+| **Every 15 minutes** | Runs every `15 minutes` | High-frequency active note/code folders (great with Two-Way Mirror). |
+| **Every 30 minutes** | Runs every `30 minutes` | Standard day-to-day document workflows. |
+| **Every hour** | Runs every `1 hour` | Balanced periodic sync for work documents and projects. |
+| **Every 6 hours** | Runs every `6 hours` | Periodic daytime snapshots. |
+| **Every 12 hours** | Runs every `12 hours` | Morning and evening backups. |
+| **Every day (24 hours)** | Runs 24 hours after the previous sync | Daily photo roll and general archival. |
+| **Daily at a set time** | Runs once per day at your chosen **24-hour clock time** (e.g., `22:00` or `03:30`) | Predictable overnight backups when devices are plugged in and idle on Wi-Fi. |
 
 ---
 
 ## 🚀 How to Create a Sync Rule (Step-by-Step)
 
-### Step 1: Open the Sync Rules Screen
-- On **Desktop / Tablet**: Click **Regole di Sincronizzazione (Sync Rules)** in the left navigation sidebar.
-- On **Mobile**: Tap the **Sync** tab in the bottom navigation bar (or open it from the top navigation drawer).
+### Step 1: Open the Sync & Backup Screen
+- On **Desktop / Tablet**: Click **Sync** in the left navigation sidebar.
+- On **Mobile**: Tap the **Sync** tab in the bottom navigation bar.
 
-### Step 2: Open the Rule Creator Dialog
-- Tap the **"+ Nuova Regola (New Rule)"** button (or the `+` Floating Action Button).
+### Step 2: Launch the Full-Screen Rule Form
+- Tap **New Rule** (Floating Action Button or `+` button in the AppBar) to open the full-screen rule editor.
+- *(Android 11+)*: If **All files access** has not yet been granted, an inline banner lets you grant it directly from the form.
 
-### Step 3: Configure Rule Details
+### Step 3: Configure Your Rule
+1. **Sync Direction**: Choose one of the three direction cards:
+   - **Local → Remote**
+   - **Remote → Local**
+   - **Two-Way Mirror**
+2. **Sync Mode**:
+   - For one-way rules (`Local → Remote` or `Remote → Local`), choose between **Incremental Backup (`copy`)** and **Mirror Synchronization (`sync`)**.
+   - For **Two-Way Mirror**, the engine automatically configures `bisync` and displays the safe first-run merge & conflict summary.
+3. **Rule Name (Optional)**:
+   - Give your rule a clear label (e.g., `Camera Roll to Nextcloud`, `Obsidian Two-Way Mirror`, `Laptop Docs to USB SSD`). If left blank when choosing a folder, UnifyCloud auto-generates a name and default remote path (`Backup/<folder>`).
+4. **Local Folder**:
+   - Tap the folder icon to browse with your native OS directory picker (or type the path directly).
+   - For `Remote → Local` and `Two-Way Mirror`, if the local folder doesn't exist yet, UnifyCloud creates it automatically on first run.
+5. **Cloud / Device Disk**:
+   - Pick any connected cloud account, Crypt vault, or mounted Device Disk from the dropdown.
+6. **Remote Folder Path**:
+   - Enter the folder path on the cloud or disk (e.g., `Backups/Photos` or `Notes/Obsidian`). For `Remote → Local`, leave empty to pull from the remote root. Missing remote folders are created automatically.
+7. **Sync Frequency**:
+   - Select one of the 8 schedules. When **Daily at a set time** is selected, tap the **Scheduled time of day** tile to choose your exact `HH:mm` clock time.
+8. **Activate Rule Immediately**:
+   - Toggle ON to enable scheduled execution right away, or leave OFF to keep the rule manual-only.
 
-1. **Rule Name (Optional)**:
-   - Enter a descriptive label (e.g., `Camera Roll to Nextcloud`, `Work Documents to Google Drive`, `Obsidian Vault to Crypt`). If left blank when selecting a folder or preset, a default name is generated automatically.
-2. **Source Local Folder**:
-   - Tap the **Browse folders** icon to open your native OS directory picker, or tap one of the **Quick System Folder Presets** (`Photos (DCIM)`, `Documents`, `Downloads` on Android; `Pictures`, `Documents`, `Downloads` on Desktop) to fill the path and default remote destination in one tap.
-3. **Destination Cloud**:
-   - Select one of your configured cloud accounts from the dropdown menu (e.g., `GoogleDrive`, `MyNextcloud`, `EncryptedVault`).
-4. **Remote Destination Path**:
-   - Specify the target folder path on the cloud (e.g. `Backups/PhoneCamera` or `Sync/Work`).
-   - If the folder does not exist yet on the cloud, the engine will create it automatically.
-5. **Sync Mode**:
-   - Select either **Incremental Backup (copy)** or **Mirror Sync (sync)**.
-6. **Frequency**:
-   - Choose how frequently the rule should run (from *Manual* to *Daily*).
-7. **Activate Rule Immediately**:
-   - Keep toggled ON to activate immediate scheduling.
-
-### Step 4: Save & Start
-- Tap **Save Rule**.
-- The rule card will immediately appear in your **Sync & Backup** dashboard.
+### Step 4: Save & Run
+- Tap **Save Rule** (or **Update Rule** when editing). Your rule card immediately appears on the **Sync & Backup** dashboard.
 
 ---
 
-## 📊 Monitoring Status & Managing Rules
+## 📊 Monitoring Status, Tray Integration & Self-Healing
 
-Each sync rule is presented as an interactive dashboard card, and the top AppBar includes a **Sync All** button to run all configured rules on demand:
+Each sync rule appears as an interactive status card, with a **Sync All** action in the top AppBar to trigger all configured rules sequentially:
 
-```
-+-------------------------------------------------------------+
-|  Camera Roll to Nextcloud                [SWITCH: ON]   [:] |
-|  Local: /storage/emulated/0/DCIM/Camera                     |
-|  Cloud: MyNextcloud:Backups/PhoneCamera                     |
-|  Mode:  Incremental Backup     Frequency: Every hour        |
-|                                                             |
-|  [STATUS BADGE: Completed]    Last sync: 14:15 - 02/10      |
-|                                                             |
-|  [ Sync Now ]               [ Edit ]         [ Delete ]     |
-+-------------------------------------------------------------+
-```
+### Rule Status Indicators & Live Telemetry:
+- **⚪ Pending (Idle)**: Waiting for its next scheduled run or manual trigger.
+- **🔵 In Progress**: Displays a live progress bar, percentage, transfer speed, and file counter (`done/total files` or `Scanning files...`), plus a **Cancel** button to abort cleanly at any time.
+- **🟢 Completed**: Shows the exact timestamp of the last clean synchronization.
+- **🔴 Failed**: Displays the diagnostic error directly on the card (such as disconnected USB drive, expired OAuth session, or missing local folder).
 
-### Rule Status Indicators:
-- **⚪ Waiting (Idle)**: The rule is waiting for its scheduled interval or has not yet been triggered.
-- **🔵 In Progress**: The background engine is actively analyzing files, comparing checksums/timestamps, and transferring modified blocks. An active job ID is assigned, and a **Cancel** button is displayed to abort the run if needed.
-- **🟢 Completed**: The synchronization finished successfully with zero errors. Displays the exact date and timestamp of the last successful run.
-- **🔴 Failed**: An error occurred (e.g., source folder moved, cloud token expired, network disconnected). The card displays the error message directly.
+### Desktop Tray & Cross-Platform Notifications:
+- **Desktop System Tray**: While sync rules run in the background on Linux, Windows, or macOS, the System Tray tooltip and context menu display live sync progress (active rule name, percentage, and speed)—even alongside active manual file transfers!
+- **Persistent Notifications**: Under **Settings ➔ Notifications**, toggle **Sync & backup notifications** for ongoing progress & completion summaries, and **Error & bug report alerts** for immediate failure or expired OAuth sign-in alerts.
 
 ### Quick Actions:
-- **Sync All**: Runs all configured sync rules from the screen header.
-- **Sync Now / Cancel**: Triggers immediate on-demand execution, or cancels an active sync job.
-- **Enable / Disable Switch**: Pause an automated rule without deleting its configuration.
-- **Edit / Delete (3-Dots Menu)**: Modify local path, destination, frequency, or sync mode, or remove the rule (gracefully terminating any active job first).
+- **Sync All**: Runs all rules on demand from the AppBar.
+- **Sync Now / Cancel**: Start an immediate run or gracefully cancel an active sync.
+- **Enable / Disable Switch**: Pause scheduled execution without losing the rule's configuration.
+- **Edit / Delete (3-Dots Menu)**: Re-open any rule in the full-screen editor or delete it (cancelling any active job first).
 
 ---
 
 ## 🛡️ Best Practices & Safety Tips
 
-1. **Verify Source Paths**:
-   Make sure your local source directory is permanent. If you select a folder on a removable USB drive or SD card that gets disconnected, the rule will enter `Errore` state until the drive is reconnected.
-2. **Avoid Circular or Nested Rules**:
-   Do not configure two conflicting sync rules that point to each other's target directories, as this can cause redundant transfer loops.
-3. **Use Crypt for Sensitive Cloud Sync**:
-   If syncing sensitive documents (tax records, ID scans, private keys) to public clouds like Google Drive or Dropbox, configure your sync destination pointing to an **End-to-End Encrypted Crypt Vault** (`VaultCifrato:MyDocs`). Files are automatically encrypted on your device before upload!
-4. **Android Battery Optimization**:
-   Ensure UnifyCloud is set to **Unrestricted** battery usage in Android settings. Android's aggressive background management can otherwise stop long-running sync jobs when your phone is asleep.
+1. **Test Mirror Rules Carefully**: Before enabling scheduled `sync` (mirror) on an important folder, double-check both direction (`Local → Remote` vs `Remote → Local`) and folder paths so you never mirror an empty folder over populated files.
+2. **Avoid Circular or Overlapping Rules**: Do not point two separate rules at overlapping/nested local and remote directories in conflicting directions.
+3. **Wrap Sensitive Cloud Backups in Crypt**: For tax documents, ID scans, or private keys backed up to public clouds (Google Drive, OneDrive, Dropbox), target a **Crypt Vault** so data is encrypted with AES-256 before leaving your device.
+4. **Keep External Disks Mounted**: Removable USB/SD drives must be plugged in and mounted when a rule runs; UnifyCloud safely skips and alerts if a disk is offline.
+5. **Android Battery Optimization**: Set UnifyCloud's battery usage to **Unrestricted** in Android settings so Doze mode does not interrupt scheduled or long-running background syncs.
