@@ -34,9 +34,12 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
     );
   }
 
+  static const double _collapsedContentWidth = 56.0;
+  static const double _extendedContentWidth = 232.0;
+
   Widget _buildSidebarShortcut({
     required BuildContext context,
-    required bool isExtended,
+    required double animationValue,
     required IconData icon,
     required String label,
     String? tooltip,
@@ -45,21 +48,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
   }) {
     final cs = Theme.of(context).colorScheme;
     final fgColor = isActive ? cs.onSecondaryContainer : cs.onSurfaceVariant;
-
-    if (!isExtended) {
-      return IconButton(
-        visualDensity: VisualDensity.compact,
-        style: isActive
-            ? IconButton.styleFrom(
-                backgroundColor: cs.secondaryContainer,
-                foregroundColor: cs.onSecondaryContainer,
-              )
-            : null,
-        icon: Icon(icon, size: 20, color: isActive ? null : fgColor),
-        tooltip: tooltip ?? label,
-        onPressed: onTap,
-      );
-    }
+    final textOpacity = ((animationValue - 0.25) / 0.75).clamp(0.0, 1.0);
 
     return Tooltip(
       message: tooltip ?? label,
@@ -69,24 +58,46 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
           onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: SizedBox(
+            height: 40,
             child: Row(
               children: [
-                Icon(icon, size: 20, color: fgColor),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: isActive ? FontWeight.w600 : FontWeight.w500,
-                      color: isActive ? cs.onSecondaryContainer : cs.onSurface,
-                    ),
+                SizedBox(
+                  width: _collapsedContentWidth,
+                  height: 40,
+                  child: Center(
+                    child: Icon(icon, size: 20, color: fgColor),
                   ),
                 ),
+                if (animationValue > 0.01)
+                  Expanded(
+                    child: ClipRect(
+                      child: Opacity(
+                        opacity: textOpacity,
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Padding(
+                            padding: const EdgeInsetsDirectional.only(end: 12),
+                            child: Text(
+                              label,
+                              maxLines: 1,
+                              softWrap: false,
+                              overflow: TextOverflow.clip,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: isActive
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
+                                color: isActive
+                                    ? cs.onSecondaryContainer
+                                    : cs.onSurface,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -127,123 +138,173 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
                     selectedIndex: widget.navigationShell.currentIndex,
                     onDestinationSelected: _onDestinationSelected,
                     extended: isExtended,
-                    leading: const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 20.0),
-                      child: UnifyCloudLogo(size: 32),
-                    ),
-                    trailing: Expanded(
-                      child: LayoutBuilder(
-                        builder: (context, railConstraints) {
-                          return SingleChildScrollView(
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                minHeight: railConstraints.maxHeight,
-                              ),
-                              child: IntrinsicHeight(
-                                child: SizedBox(
-                                  width: isExtended ? 224 : 56,
-                                  child: Column(
-                                    crossAxisAlignment: isExtended
-                                        ? CrossAxisAlignment.stretch
-                                        : CrossAxisAlignment.center,
-                                    children: [
-                                      if (showSidebarShortcuts) ...[
-                                        const Padding(
-                                          padding: EdgeInsets.symmetric(
-                                            horizontal: 8.0,
-                                            vertical: 8.0,
-                                          ),
-                                          child: Divider(height: 1),
-                                        ),
-                                        _buildSidebarShortcut(
-                                          context: context,
-                                          isExtended: isExtended,
-                                          icon: Icons.search_rounded,
-                                          label: l10n.globalSearch,
-                                          onTap: () {
-                                            ref
-                                                .read(searchProvider.notifier)
-                                                .requestOpenGlobalSearch();
-                                            context.go('/explorer');
-                                          },
-                                        ),
-                                        const SizedBox(height: 4),
-                                        _buildSidebarShortcut(
-                                          context: context,
-                                          isExtended: isExtended,
-                                          icon: Icons.add_circle_outline_rounded,
-                                          label: l10n.addCloud,
-                                          onTap: () {
-                                            Navigator.of(
-                                              context,
-                                              rootNavigator: true,
-                                            ).push<void>(
-                                              MaterialPageRoute(
-                                                builder: (_) =>
-                                                    const AddCloudScreen(),
-                                              ),
-                                            );
-                                          },
-                                        ),
-                                        const SizedBox(height: 4),
-                                        _buildSidebarShortcut(
-                                          context: context,
-                                          isExtended: isExtended,
-                                          icon: isDualPane
-                                              ? Icons.splitscreen
-                                              : Icons.view_sidebar_outlined,
-                                          label: l10n.dualPaneMode,
-                                          tooltip: isDualPane
-                                              ? l10n.disableDualPaneTooltip
-                                              : l10n.enableDualPaneTooltip,
-                                          isActive: isDualPane,
-                                          onTap: () {
-                                            ref
-                                                .read(
-                                                  dualPaneActiveProvider
-                                                      .notifier,
-                                                )
-                                                .toggle();
-                                          },
-                                        ),
-                                        const SizedBox(height: 4),
-                                        _buildSidebarShortcut(
-                                          context: context,
-                                          isExtended: isExtended,
-                                          icon: Icons.settings_outlined,
-                                          label: l10n.settingsTitle,
-                                          onTap: () =>
-                                              context.push('/settings'),
-                                        ),
-                                      ],
-                                      const Spacer(),
-                                      Padding(
-                                        padding: const EdgeInsets.only(
-                                          top: 8.0,
-                                          bottom: 12.0,
-                                        ),
-                                        child: _buildSidebarShortcut(
-                                          context: context,
-                                          isExtended: isExtended,
-                                          icon: isExtended
-                                              ? Icons.chevron_left_rounded
-                                              : Icons.chevron_right_rounded,
-                                          label: isExtended
-                                              ? l10n.collapseSidebar
-                                              : l10n.expandSidebar,
-                                          onTap: () {
-                                            setState(() {
-                                              _isRailExtendedOverride =
-                                                  !isExtended;
-                                            });
-                                          },
-                                        ),
-                                      ),
-                                    ],
+                    leading: Builder(
+                      builder: (railContext) {
+                        final animation =
+                            NavigationRail.extendedAnimation(railContext);
+                        return AnimatedBuilder(
+                          animation: animation,
+                          builder: (context, child) {
+                            final width = _collapsedContentWidth +
+                                (_extendedContentWidth -
+                                        _collapsedContentWidth) *
+                                    animation.value;
+                            return Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(vertical: 20.0),
+                              child: SizedBox(
+                                width: width,
+                                child: Align(
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: SizedBox(
+                                    width: _collapsedContentWidth,
+                                    child: child,
                                   ),
                                 ),
                               ),
-                            ),
+                            );
+                          },
+                          child: const Center(child: UnifyCloudLogo(size: 32)),
+                        );
+                      },
+                    ),
+                    trailing: Expanded(
+                      child: Builder(
+                        builder: (railContext) {
+                          final animation =
+                              NavigationRail.extendedAnimation(railContext);
+                          return AnimatedBuilder(
+                            animation: animation,
+                            builder: (context, _) {
+                              final t = animation.value;
+                              final width = _collapsedContentWidth +
+                                  (_extendedContentWidth -
+                                          _collapsedContentWidth) *
+                                      t;
+                              return LayoutBuilder(
+                                builder: (context, railConstraints) {
+                                  return SingleChildScrollView(
+                                    child: ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        minHeight: railConstraints.maxHeight,
+                                      ),
+                                      child: IntrinsicHeight(
+                                        child: SizedBox(
+                                          width: width,
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.stretch,
+                                            children: [
+                                              if (showSidebarShortcuts) ...[
+                                                const Padding(
+                                                  padding: EdgeInsets.symmetric(
+                                                    horizontal: 8.0,
+                                                    vertical: 8.0,
+                                                  ),
+                                                  child: Divider(height: 1),
+                                                ),
+                                                _buildSidebarShortcut(
+                                                  context: context,
+                                                  animationValue: t,
+                                                  icon: Icons.search_rounded,
+                                                  label: l10n.globalSearch,
+                                                  onTap: () {
+                                                    ref
+                                                        .read(
+                                                          searchProvider
+                                                              .notifier,
+                                                        )
+                                                        .requestOpenGlobalSearch();
+                                                    context.go('/explorer');
+                                                  },
+                                                ),
+                                                const SizedBox(height: 4),
+                                                _buildSidebarShortcut(
+                                                  context: context,
+                                                  animationValue: t,
+                                                  icon: Icons
+                                                      .add_circle_outline_rounded,
+                                                  label: l10n.addCloud,
+                                                  onTap: () {
+                                                    Navigator.of(
+                                                      context,
+                                                      rootNavigator: true,
+                                                    ).push<void>(
+                                                      MaterialPageRoute(
+                                                        builder: (_) =>
+                                                            const AddCloudScreen(),
+                                                      ),
+                                                    );
+                                                  },
+                                                ),
+                                                const SizedBox(height: 4),
+                                                _buildSidebarShortcut(
+                                                  context: context,
+                                                  animationValue: t,
+                                                  icon: isDualPane
+                                                      ? Icons.splitscreen
+                                                      : Icons
+                                                          .view_sidebar_outlined,
+                                                  label: l10n.dualPaneMode,
+                                                  tooltip: isDualPane
+                                                      ? l10n
+                                                          .disableDualPaneTooltip
+                                                      : l10n
+                                                          .enableDualPaneTooltip,
+                                                  isActive: isDualPane,
+                                                  onTap: () {
+                                                    ref
+                                                        .read(
+                                                          dualPaneActiveProvider
+                                                              .notifier,
+                                                        )
+                                                        .toggle();
+                                                  },
+                                                ),
+                                                const SizedBox(height: 4),
+                                                _buildSidebarShortcut(
+                                                  context: context,
+                                                  animationValue: t,
+                                                  icon: Icons.settings_outlined,
+                                                  label: l10n.settingsTitle,
+                                                  onTap: () =>
+                                                      context.push('/settings'),
+                                                ),
+                                              ],
+                                              const Spacer(),
+                                              Padding(
+                                                padding: const EdgeInsets.only(
+                                                  top: 8.0,
+                                                  bottom: 12.0,
+                                                ),
+                                                child: _buildSidebarShortcut(
+                                                  context: context,
+                                                  animationValue: t,
+                                                  icon: isExtended
+                                                      ? Icons
+                                                          .chevron_left_rounded
+                                                      : Icons
+                                                          .chevron_right_rounded,
+                                                  label: isExtended
+                                                      ? l10n.collapseSidebar
+                                                      : l10n.expandSidebar,
+                                                  onTap: () {
+                                                    setState(() {
+                                                      _isRailExtendedOverride =
+                                                          !isExtended;
+                                                    });
+                                                  },
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              );
+                            },
                           );
                         },
                       ),

@@ -219,18 +219,30 @@ void main() {
       // 1100px: NavigationRail extended
       await tester.binding.setSurfaceSize(const Size(1100, 700));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(tester.widget<NavigationRail>(find.byType(NavigationRail)).extended, isTrue);
+      await tester.pump(const Duration(milliseconds: 300));
+      final railFinder = find.byType(NavigationRail);
+      expect(tester.widget<NavigationRail>(railFinder).extended, isTrue);
 
-      // Collapse button compresses sidebar to icons-only, keeping shortcut icons accessible
+      final searchIconInRail = find.descendant(
+        of: railFinder,
+        matching: find.byIcon(Icons.search_rounded),
+      );
+      final expandedIconX = tester.getCenter(searchIconInRail).dx;
+
+      // Collapse button compresses sidebar smoothly to icons-only with icons pinned
       await tester.tap(find.byIcon(Icons.chevron_left_rounded));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
-      final railFinder = find.byType(NavigationRail);
+      await tester.pump(const Duration(milliseconds: 100)); // mid-animation
+      await tester.pump(const Duration(milliseconds: 250)); // settled
       expect(tester.widget<NavigationRail>(railFinder).extended, isFalse);
+      expect(searchIconInRail, findsOneWidget);
       expect(
-        find.descendant(of: railFinder, matching: find.byIcon(Icons.search_rounded)),
-        findsOneWidget,
+        tester.getCenter(searchIconInRail).dx,
+        moreOrLessEquals(expandedIconX, epsilon: 0.5),
+      );
+      expect(
+        find.descendant(of: railFinder, matching: find.text('Global search')),
+        findsNothing,
       );
       expect(
         find.descendant(
@@ -247,8 +259,13 @@ void main() {
       // Expand button restores extended sidebar with shortcut labels and bottom collapse hint
       await tester.tap(find.byIcon(Icons.chevron_right_rounded));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(tester.widget<NavigationRail>(find.byType(NavigationRail)).extended, isTrue);
+      await tester.pump(const Duration(milliseconds: 100)); // mid-animation
+      await tester.pump(const Duration(milliseconds: 250)); // settled
+      expect(tester.widget<NavigationRail>(railFinder).extended, isTrue);
+      expect(
+        tester.getCenter(searchIconInRail).dx,
+        moreOrLessEquals(expandedIconX, epsilon: 0.5),
+      );
       expect(find.text('Global search'), findsOneWidget);
       expect(find.text('Add Cloud'), findsOneWidget);
       expect(find.text('Dual-Pane Commander Mode'), findsOneWidget);
