@@ -1,17 +1,47 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../l10n/l10n_extension.dart';
 import '../models/cloud_error.dart';
+import '../models/device_mount.dart';
 import '../models/sync_rule_model.dart';
 import '../models/transfer_models.dart';
+import '../services/background_service.dart';
 import '../services/notification_service.dart';
 import '../services/rclone_service.dart';
+import '../services/secure_config_service.dart';
+import '../utils/token_utils.dart';
+import 'cloud_accounts_provider.dart';
+import 'device_mounts_provider.dart';
 import 'settings_provider.dart';
+
+/// Live in-memory transfer progress for actively running sync rules (keyed by rule ID).
+final syncProgressProvider =
+    NotifierProvider<SyncProgressNotifier, Map<String, TransferJob>>(
+  SyncProgressNotifier.new,
+);
+
+/// Holds live progress metrics for active sync jobs without thrashing secure storage.
+class SyncProgressNotifier extends Notifier<Map<String, TransferJob>> {
+  @override
+  Map<String, TransferJob> build() => const {};
+
+  void setProgress(String ruleId, TransferJob job) {
+    state = {...state, ruleId: job};
+  }
+
+  void clearProgress(String ruleId) {
+    if (!state.containsKey(ruleId)) return;
+    final next = Map<String, TransferJob>.from(state);
+    next.remove(ruleId);
+    state = next;
+  }
+}
 
 /// Provider exposing the list of configured [SyncRule]s and sync operations.
 final syncProvider =
@@ -22,22 +52,32 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
 
   SyncNotifier([this._initialRules]);
   static const String syncRulesStorageKey = 'unifycloud_sync_rules_v1';
+  static const int _maxConsecutivePollFailures = 3;
   final List<SyncRule>? _initialRules;
   Timer? _scheduleTimer;
+  Future<void> _persistQueue = Future<void>.value();
+  final Set<String> _activeSyncRuleIds = {};
+  bool _isSyncingAll = false;
+  bool _isCheckingSchedule = false;
+  String? _lastSavedConfigIni;
 
   FlutterSecureStorage get _storage => ref.read(settingsStorageProvider);
   RcloneService get _rclone => ref.read(rcloneServiceProvider);
 
   @override
   List<SyncRule> build() {
+    _activeSyncRuleIds.clear();
+    _isSyncingAll = false;
+    _isCheckingSchedule = false;
     ref.onDispose(() {
       _scheduleTimer?.cancel();
     });
 
     final initial = _initialRules ?? const [];
-    scheduleMicrotask(() async {
-      await _loadFromStorage();
-      _startScheduler();
+    _persistQueue = _loadFromStorage().whenComplete(() {
+      if (ref.mounted) {
+        _startScheduler();
+      }
     });
     return initial;
   }
@@ -51,36 +91,182 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
   }
 
   Future<void> _checkScheduledRules() async {
-    final now = DateTime.now();
-    for (final rule in state) {
-      if (rule.isDue(now)) {
-        // Fire and forget so multiple independent rules can execute or queue
-        unawaited(executeSync(rule.id));
+    if (_isCheckingSchedule || _isSyncingAll) return;
+    _isCheckingSchedule = true;
+    try {
+      final now = DateTime.now();
+      final dueRuleIds = state
+          .where((rule) => rule.isDue(now))
+          .map((rule) => rule.id)
+          .toList();
+      for (final ruleId in dueRuleIds) {
+        if (!ref.mounted) break;
+        final current = state.where((r) => r.id == ruleId).firstOrNull;
+        if (current != null && current.isDue(DateTime.now())) {
+          await executeSync(ruleId);
+        }
       }
+    } finally {
+      _isCheckingSchedule = false;
     }
   }
 
   Future<void> _loadFromStorage() async {
     try {
       final rawJson = await _storage.read(key: syncRulesStorageKey);
-      if (rawJson != null && rawJson.trim().isNotEmpty) {
-        final decoded = jsonDecode(rawJson) as List<dynamic>;
-        state = decoded
-            .map((item) => SyncRule.fromJson(item as Map<String, dynamic>))
-            .toList();
+      if (!ref.mounted) return;
+      if (rawJson == null || rawJson.trim().isEmpty) {
+        return;
+      }
+
+      final decoded = jsonDecode(rawJson) as List<dynamic>;
+      final loaded = decoded
+          .map((item) => SyncRule.fromJson(item as Map<String, dynamic>))
+          .toList();
+
+      final settings = ref.read(settingsProvider);
+      final l10n = resolveAppLocalizations(settings.locale);
+      final healed = <SyncRule>[];
+      final jobsToResume = <(SyncRule, String)>[];
+      var didHeal = false;
+
+      for (final rule in loaded) {
+        if (_activeSyncRuleIds.contains(rule.id)) {
+          final liveRule = state.where((r) => r.id == rule.id).firstOrNull;
+          healed.add(liveRule ?? rule);
+          continue;
+        }
+        if (rule.lastStatus == SyncStatus.inProgress) {
+          TransferJob? liveJob;
+          if (rule.activeJobId != null && rule.activeJobId!.isNotEmpty) {
+            try {
+              liveJob = await _rclone.getTransferProgress(rule.activeJobId!);
+            } catch (_) {
+              liveJob = null;
+            }
+          }
+
+          if (liveJob != null && liveJob.isActive) {
+            healed.add(rule);
+            jobsToResume.add((rule, liveJob.id));
+          } else {
+            didHeal = true;
+            healed.add(
+              rule.copyWith(
+                lastStatus: SyncStatus.failed,
+                lastError: () => l10n.syncInterruptedByRestart,
+                activeJobId: () => null,
+              ),
+            );
+          }
+        } else {
+          healed.add(rule);
+        }
+      }
+
+      if (!ref.mounted) return;
+      state = healed;
+      if (didHeal) {
+        try {
+          final jsonString =
+              jsonEncode(healed.map((rule) => rule.toJson()).toList());
+          await _storage.write(key: syncRulesStorageKey, value: jsonString);
+        } catch (_) {}
+      }
+
+      for (final (rule, jobId) in jobsToResume) {
+        if (!ref.mounted) break;
+        _activeSyncRuleIds.add(rule.id);
+        _updateSyncBackgroundService(locale: settings.locale);
+        unawaited(_monitorJob(rule, jobId));
       }
     } catch (_) {
       // Keep initial or empty state on error
     }
   }
 
-  Future<void> _persist(List<SyncRule> newRules) async {
+  Future<void> _persist(List<SyncRule> newRules) {
     state = newRules;
+    final completer = Completer<void>();
+    _persistQueue = _persistQueue.then((_) async {
+      try {
+        final jsonString =
+            jsonEncode(newRules.map((rule) => rule.toJson()).toList());
+        await _storage.write(key: syncRulesStorageKey, value: jsonString);
+      } catch (_) {
+        // Ignore storage write errors so UI/state never breaks
+      } finally {
+        if (!completer.isCompleted) {
+          completer.complete();
+        }
+      }
+    });
+    return completer.future;
+  }
+
+  void _setLiveProgress(String ruleId, TransferJob job) {
+    if (!ref.mounted) return;
     try {
-      final jsonString =
-          jsonEncode(newRules.map((rule) => rule.toJson()).toList());
-      await _storage.write(key: syncRulesStorageKey, value: jsonString);
+      ref.read(syncProgressProvider.notifier).setProgress(ruleId, job);
     } catch (_) {}
+  }
+
+  void _clearLiveProgress(String ruleId) {
+    if (!ref.mounted) return;
+    try {
+      ref.read(syncProgressProvider.notifier).clearProgress(ruleId);
+    } catch (_) {}
+  }
+
+  void _updateSyncBackgroundService({TransferJob? job, Locale? locale}) {
+    if (!ref.mounted) return;
+    try {
+      final bg = ref.read(appBackgroundServiceProvider);
+      if (_activeSyncRuleIds.isNotEmpty) {
+        final l10n = resolveAppLocalizations(locale);
+        unawaited(
+          bg.notifySyncProgress(
+            activeCount: _activeSyncRuleIds.length,
+            totalSpeed: job?.speed ?? 0.0,
+            averagePercentage: job?.percentage ?? 0,
+            formattedSpeed: job?.formattedSpeed ?? '0 B/s',
+            customTitle: l10n.syncAndBackup,
+            locale: locale,
+          ),
+        );
+      } else {
+        unawaited(bg.notifySyncIdle(locale: locale));
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _finishActiveSync(
+    String ruleId, {
+    required Locale? locale,
+  }) async {
+    _activeSyncRuleIds.remove(ruleId);
+    _clearLiveProgress(ruleId);
+    _updateSyncBackgroundService(locale: locale);
+    if (_activeSyncRuleIds.isEmpty) {
+      try {
+        await ref.read(appNotificationServiceProvider).cancelSyncProgress();
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _persistRefreshedConfigIfNeeded() async {
+    try {
+      final exported = await _rclone.exportConfigInMemory();
+      if (exported.trim().isEmpty) return;
+      final stripped = CloudAccountsNotifier.stripTransientMountSections(exported);
+      if (stripped.trim().isEmpty) return;
+      final sanitized = TokenUtils.sanitizeIniConfig(stripped);
+      if (sanitized.isEmpty || sanitized == _lastSavedConfigIni) return;
+      await ref.read(secureConfigServiceProvider).saveEncryptedConfig(sanitized);
+      _lastSavedConfigIni = sanitized;
+    } catch (_) {
+      // Safe no-op when unconfigured or in tests with Fake RcloneService
+    }
   }
 
   /// Adds a new sync rule and persists it.
@@ -101,9 +287,12 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
   Future<void> deleteRule(String id) async {
     final rule = state.where((r) => r.id == id).firstOrNull;
     if (rule?.activeJobId != null) {
-      await _rclone.cancelTransfer(rule!.activeJobId!);
-      unawaited(ref.read(appNotificationServiceProvider).cancelSyncProgress());
+      try {
+        await _rclone.cancelTransfer(rule!.activeJobId!);
+      } catch (_) {}
     }
+    final locale = ref.mounted ? ref.read(settingsProvider).locale : null;
+    await _finishActiveSync(id, locale: locale);
     final updated = state.where((r) => r.id != id).toList();
     await _persist(updated);
   }
@@ -138,7 +327,7 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
       unawaited(notifService.requestPermissionsIfNeeded());
     }
 
-    // 1. Validate local directory
+    // 1. Validate local source directory
     final localDir = Directory(rule.localPath);
     if (!localDir.existsSync()) {
       final errMsg = l10n.localFolderNotFound(rule.localPath);
@@ -164,8 +353,51 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
       return false;
     }
 
-    // 2. Start sync job in native engine
+    // 2. If targeting an ephemeral Device Disk, verify it is connected and writable
+    if (DeviceMount.isDeviceMountRemoteName(rule.remote)) {
+      DeviceMount? mount;
+      try {
+        mount = ref.read(deviceMountsProvider).findByRemoteName(rule.remote);
+        if (mount == null) {
+          await ref.read(deviceMountsProvider.notifier).refresh();
+          if (!ref.mounted) return false;
+          mount = ref.read(deviceMountsProvider).findByRemoteName(rule.remote);
+        }
+      } catch (_) {
+        mount = null;
+      }
+
+      if (mount == null || mount.isReadOnly) {
+        final errMsg = mount == null
+            ? l10n.syncDestinationDiskNotConnected
+            : l10n.syncDestinationDiskReadOnly;
+        _updateRuleInState(
+          ruleId,
+          (r) => r.copyWith(
+            lastStatus: SyncStatus.failed,
+            lastError: () => errMsg,
+            activeJobId: () => null,
+          ),
+        );
+        if (settings.errorNotificationsEnabled) {
+          unawaited(
+            notifService.notifyError(
+              title: l10n.notifSyncFailedTitle(rule.name),
+              error: errMsg,
+              source: 'Sync',
+              fallbackPayload: AppNotificationService.syncPayload,
+              locale: settings.locale,
+            ),
+          );
+        }
+        return false;
+      }
+    }
+
+    // 3. Start sync job in native engine
     try {
+      _activeSyncRuleIds.add(ruleId);
+      _updateSyncBackgroundService(locale: settings.locale);
       _updateRuleInState(
         ruleId,
         (r) => r.copyWith(
@@ -182,6 +414,8 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
         mode: rule.mode.name,
       );
 
+      _setLiveProgress(ruleId, job);
+      _updateSyncBackgroundService(job: job, locale: settings.locale);
       _updateRuleInState(
         ruleId,
         (r) => r.copyWith(
@@ -193,18 +427,18 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
         unawaited(
           notifService.showSyncProgress(
             ruleName: rule.name,
-            percentage: job.percentage.round(),
+            percentage: job.percentage,
             formattedSpeed: job.formattedSpeed,
             locale: settings.locale,
           ),
         );
       }
 
-      // 3. Monitor sync job progress until finish
+      // 4. Monitor sync job progress until finish
       final completed = await _monitorJob(rule, job.id);
       return completed;
     } catch (e, stack) {
-      await notifService.cancelSyncProgress();
+      await _finishActiveSync(ruleId, locale: settings.locale);
       final errText = e.toString().replaceFirst('Exception: ', '');
       _updateRuleInState(
         ruleId,
@@ -231,7 +465,8 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
     final l10n = resolveAppLocalizations(settings.locale);
     final notifService = ref.read(appNotificationServiceProvider);
 
-    if (CloudErrorType.fromError(error) == CloudErrorType.authExpired) {
+    if (!DeviceMount.isDeviceMountRemoteName(rule.remote) &&
+        CloudErrorType.fromError(error) == CloudErrorType.authExpired) {
       unawaited(
         notifService.notifyAuthExpired(
           remoteName: rule.remote,
@@ -256,21 +491,51 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
   Future<bool> _monitorJob(SyncRule rule, String jobId) async {
     final ruleId = rule.id;
     final notifService = ref.read(appNotificationServiceProvider);
+    var consecutivePollFailures = 0;
 
-    while (true) {
+    while (ref.mounted) {
       await Future<void>.delayed(const Duration(milliseconds: 500));
+      if (!ref.mounted) return false;
+
+      final currentRule = state.where((r) => r.id == ruleId).firstOrNull;
+      if (currentRule == null || currentRule.lastStatus != SyncStatus.inProgress) {
+        await _finishActiveSync(
+          ruleId,
+          locale: ref.read(settingsProvider).locale,
+        );
+        return false;
+      }
+
+      final settings = ref.read(settingsProvider);
+      final l10n = resolveAppLocalizations(settings.locale);
+
       try {
         final job = await _rclone.getTransferProgress(jobId);
+        if (!ref.mounted) return false;
+
         if (job == null) {
-          await notifService.cancelSyncProgress();
-          break;
+          consecutivePollFailures++;
+          if (consecutivePollFailures < _maxConsecutivePollFailures) {
+            continue;
+          }
+          await _finishActiveSync(ruleId, locale: settings.locale);
+          final errText = l10n.syncProgressLost;
+          _updateRuleInState(
+            ruleId,
+            (r) => r.copyWith(
+              lastStatus: SyncStatus.failed,
+              lastError: () => errText,
+              activeJobId: () => null,
+            ),
+          );
+          _notifySyncFailure(rule, errText);
+          return false;
         }
 
-        final settings = ref.read(settingsProvider);
-        final l10n = resolveAppLocalizations(settings.locale);
+        consecutivePollFailures = 0;
 
         if (job.status == TransferStatus.completed) {
-          await notifService.cancelSyncProgress();
+          await _finishActiveSync(ruleId, locale: settings.locale);
           _updateRuleInState(
             ruleId,
             (r) => r.copyWith(
@@ -288,9 +553,13 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
               ),
             );
           }
+          if (!DeviceMount.isDeviceMountRemoteName(rule.remote) &&
+              rule.remote.isNotEmpty) {
+            await _persistRefreshedConfigIfNeeded();
+          }
           return true;
         } else if (job.status == TransferStatus.failed) {
-          await notifService.cancelSyncProgress();
+          await _finishActiveSync(ruleId, locale: settings.locale);
           final errText = job.error ?? l10n.syncFailed;
           _updateRuleInState(
             ruleId,
@@ -303,7 +572,7 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
           _notifySyncFailure(rule, errText);
           return false;
         } else if (job.status == TransferStatus.cancelled) {
-          await notifService.cancelSyncProgress();
+          await _finishActiveSync(ruleId, locale: settings.locale);
           _updateRuleInState(
             ruleId,
             (r) => r.copyWith(
@@ -312,46 +581,84 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
             ),
           );
           return false;
-        } else if (settings.syncNotificationsEnabled) {
-          unawaited(
-            notifService.showSyncProgress(
-              ruleName: rule.name,
-              percentage: job.percentage.round(),
-              formattedSpeed: job.formattedSpeed,
-              locale: settings.locale,
-            ),
-          );
+        } else {
+          _setLiveProgress(ruleId, job);
+          _updateSyncBackgroundService(job: job, locale: settings.locale);
+          if (settings.syncNotificationsEnabled) {
+            unawaited(
+              notifService.showSyncProgress(
+                ruleName: rule.name,
+                percentage: job.percentage,
+                formattedSpeed: job.formattedSpeed,
+                locale: settings.locale,
+              ),
+            );
+          }
         }
       } catch (e, stack) {
-        await notifService.cancelSyncProgress();
+        if (!ref.mounted) return false;
+        consecutivePollFailures++;
+        if (consecutivePollFailures < _maxConsecutivePollFailures) {
+          continue;
+        }
+        await _finishActiveSync(ruleId, locale: settings.locale);
+        final errText = e.toString().replaceFirst('Exception: ', '');
+        _updateRuleInState(
+          ruleId,
+          (r) => r.copyWith(
+            lastStatus: SyncStatus.failed,
+            lastError: () => errText.isNotEmpty ? errText : l10n.syncProgressLost,
+            activeJobId: () => null,
+          ),
+        );
         _notifySyncFailure(rule, e, stackTrace: stack);
-        break;
+        return false;
       }
     }
     return false;
   }
 
-  /// Cancels an in-progress sync for [ruleId].
+  /// Cancels an in-progress or stuck sync for [ruleId].
   Future<void> cancelSync(String ruleId) async {
     final rule = state.where((r) => r.id == ruleId).firstOrNull;
-    if (rule?.activeJobId != null) {
-      await _rclone.cancelTransfer(rule!.activeJobId!);
-      await ref.read(appNotificationServiceProvider).cancelSyncProgress();
-      _updateRuleInState(
-        ruleId,
-        (r) => r.copyWith(
-          lastStatus: SyncStatus.idle,
-          activeJobId: () => null,
-        ),
-      );
+    if (rule == null) return;
+
+    if (rule.activeJobId != null && rule.activeJobId!.isNotEmpty) {
+      try {
+        await _rclone.cancelTransfer(rule.activeJobId!);
+      } catch (_) {}
     }
+
+    final locale = ref.mounted ? ref.read(settingsProvider).locale : null;
+    await _finishActiveSync(ruleId, locale: locale);
+    _updateRuleInState(
+      ruleId,
+      (r) => r.copyWith(
+        lastStatus: SyncStatus.idle,
+        activeJobId: () => null,
+      ),
+    );
   }
 
-  /// Triggers synchronization for all enabled rules.
+  /// Triggers synchronization sequentially for all enabled rules.
   Future<void> syncAllRules() async {
-    final enabledRules = state.where((r) => r.isEnabled).toList();
-    for (final rule in enabledRules) {
-      unawaited(executeSync(rule.id));
+    if (_isSyncingAll) return;
+    _isSyncingAll = true;
+    try {
+      final enabledIds =
+          state.where((r) => r.isEnabled).map((r) => r.id).toList();
+      for (final ruleId in enabledIds) {
+        if (!ref.mounted) break;
+        final current = state.where((r) => r.id == ruleId).firstOrNull;
+        if (current == null ||
+            !current.isEnabled ||
+            current.lastStatus == SyncStatus.inProgress) {
+          continue;
+        }
+        await executeSync(ruleId);
+      }
+    } finally {
+      _isSyncingAll = false;
     }
   }
 
@@ -362,6 +669,6 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
       }
       return r;
     }).toList();
-    _persist(updated);
+    unawaited(_persist(updated));
   }
 }

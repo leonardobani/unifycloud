@@ -88,7 +88,9 @@ class TransferNotifier extends Notifier<TransferState> {
 
   Future<void> loadTransfers() async {
     try {
-      final jobs = await _rclone.getAllTransfers();
+      final jobs = (await _rclone.getAllTransfers())
+          .where((job) => !job.id.startsWith('sync_'))
+          .toList();
       _recordTransitions(jobs);
       state = state.copyWith(transfers: jobs);
       _checkPollingStatus();
@@ -464,7 +466,9 @@ class TransferNotifier extends Notifier<TransferState> {
       const Duration(milliseconds: 500),
       (_) async {
         try {
-          final jobs = await _rclone.getAllTransfers();
+          final jobs = (await _rclone.getAllTransfers())
+              .where((job) => !job.id.startsWith('sync_'))
+              .toList();
           _recordTransitions(jobs);
           state = state.copyWith(transfers: jobs);
           _updateBackgroundMetrics();

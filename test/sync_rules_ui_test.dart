@@ -7,9 +7,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:unifycloud/l10n/l10n_extension.dart';
 import 'package:unifycloud/src/models/cloud_models.dart';
+import 'package:unifycloud/src/models/device_mount.dart';
 import 'package:unifycloud/src/models/sync_rule_model.dart';
 import 'package:unifycloud/src/models/transfer_models.dart';
 import 'package:unifycloud/src/providers/cloud_accounts_provider.dart';
+import 'package:unifycloud/src/providers/device_mounts_provider.dart';
 import 'package:unifycloud/src/providers/settings_provider.dart';
 import 'package:unifycloud/src/providers/sync_provider.dart';
 import 'package:unifycloud/src/services/rclone_service.dart';
@@ -134,10 +136,23 @@ class _FakeCloudAccountsNotifier extends CloudAccountsNotifier {
   CloudAccountsState build() => CloudAccountsState(remotes: _remotes);
 }
 
+class _FakeDeviceMountsNotifier extends DeviceMountsNotifier {
+  _FakeDeviceMountsNotifier(this._mounts);
+  final List<DeviceMount> _mounts;
+
+  @override
+  DeviceMountsState build() => DeviceMountsState(mounts: _mounts);
+
+  @override
+  Future<void> refresh() async {}
+}
+
 void main() {
   Widget createTestApp({
     List<SyncRule> initialRules = const [],
     List<CloudRemote> initialRemotes = const [],
+    List<DeviceMount> initialMounts = const [],
+    Map<String, TransferJob> initialProgress = const {},
     _FakeSyncRcloneService? rclone,
     _InMemorySyncStorage? storage,
   }) {
@@ -152,6 +167,13 @@ void main() {
         cloudAccountsProvider.overrideWith(
           () => _FakeCloudAccountsNotifier(initialRemotes),
         ),
+        deviceMountsProvider.overrideWith(
+          () => _FakeDeviceMountsNotifier(initialMounts),
+        ),
+        if (initialProgress.isNotEmpty)
+          syncProgressProvider.overrideWith(
+            () => _PresetSyncProgressNotifier(initialProgress),
+          ),
       ],
       child: const MaterialApp(
         supportedLocales: AppLocalizations.supportedLocales,
@@ -358,5 +380,113 @@ void main() {
       expect(rclone.cancelledJobIds, ['sync_job_2']);
       expect(find.text(l10n.syncNow), findsNWidgets(2));
     });
+
+    testWidgets(
+        'SyncRuleDialog lists writable Device Disks and SyncRulesScreen shows friendly disk name & live progress',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(900, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      const usbMount = DeviceMount(
+        id: 'usb_ssd500',
+        remoteName: '__uc_mount_ssd500',
+        label: 'SSD500',
+        mountPath: '/run/media/system/SSD500',
+        kind: DeviceMountKind.ssd,
+      );
+      const readOnlyMount = DeviceMount(
+        id: 'ro_iso',
+        remoteName: '__uc_mount_iso',
+        label: 'ReadOnlyISO',
+        mountPath: '/mnt/iso',
+        kind: DeviceMountKind.hdd,
+        isReadOnly: true,
+        isEditable: false,
+      );
+
+      // 1. SyncRuleDialog works even with 0 Cloud Accounts when writable Device Disks exist
+      await tester.pumpWidget(
+        createTestApp(
+          initialMounts: const [usbMount, readOnlyMount],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(SyncRulesScreen)),
+      )!;
+
+      await tester.tap(find.text(l10n.newRule));
+      await tester.pumpAndSettle();
+      expect(find.text('SSD500'), findsOneWidget);
+      expect(find.text('ReadOnlyISO'), findsNothing);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, l10n.sourceLocalFolder),
+        '/home/user/Photos',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, l10n.remoteDestinationPath),
+        'Backup/Photos',
+      );
+
+      final saveBtn = find.widgetWithText(FilledButton, l10n.saveRule);
+      await tester.ensureVisible(saveBtn);
+      await tester.tap(saveBtn);
+      await tester.pumpAndSettle();
+
+      // Friendly disk label shown instead of raw __uc_mount_ssd500
+      expect(find.text('SSD500:Backup/Photos'), findsOneWidget);
+
+      // 2. Render active SyncRule with live progress metrics
+      const activeRule = SyncRule(
+        id: 'rule_active',
+        name: 'Big USB Backup',
+        localPath: '/home/user/Videos',
+        remote: '__uc_mount_ssd500',
+        remotePath: 'Videos',
+        lastStatus: SyncStatus.inProgress,
+        activeJobId: 'sync_99',
+      );
+      const activeProgress = TransferJob(
+        id: 'sync_99',
+        srcRemote: '',
+        srcPath: '/home/user/Videos',
+        dstRemote: '__uc_mount_ssd500',
+        dstPath: 'Videos',
+        status: TransferStatus.running,
+        bytes: 5242880,
+        totalBytes: 10485760,
+        filesTransferred: 3,
+        totalFiles: 10,
+        percentage: 50,
+        speed: 1048576,
+        eta: 5,
+      );
+
+      await tester.pumpWidget(
+        createTestApp(
+          initialRules: const [activeRule],
+          initialMounts: const [usbMount],
+          initialProgress: const {'rule_active': activeProgress},
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.text('SSD500:Videos'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(
+        find.textContaining('50% • 5.0 MB / 10.0 MB • 3/10 files • 1.0 MB/s • ETA 5s'),
+        findsOneWidget,
+      );
+    });
   });
+}
+
+class _PresetSyncProgressNotifier extends SyncProgressNotifier {
+  _PresetSyncProgressNotifier(this._preset);
+  final Map<String, TransferJob> _preset;
+
+  @override
+  Map<String, TransferJob> build() => _preset;
 }

@@ -2497,4 +2497,30 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get apply => 'Apply';
+
+  @override
+  String get syncInterruptedByRestart =>
+      'Sync was interrupted when the app closed. Tap Sync now to resume.';
+
+  @override
+  String get syncProgressLost => 'Lost connection to the background sync job.';
+
+  @override
+  String get syncDestinationDiskNotConnected =>
+      'Destination disk is not connected or mounted.';
+
+  @override
+  String get syncDestinationDiskReadOnly =>
+      'Destination disk is read-only and cannot be used for backup.';
+
+  @override
+  String get syncDeviceDiskOffline => 'Disconnected disk';
+
+  @override
+  String syncFilesProgress(int done, int total) {
+    return '$done/$total files';
+  }
+
+  @override
+  String get syncScanningFiles => 'Scanning files...';
 }

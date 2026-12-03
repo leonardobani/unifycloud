@@ -135,6 +135,10 @@ void main() {
         'status': 'failed',
         'bytes': 1024,
         'total_bytes': 2048,
+        'files_transferred': 3,
+        'total_files': 10,
+        'checks': 5,
+        'errors': 1,
         'percentage': 50,
         'speed': 512.0,
         'eta': 4,
@@ -153,6 +157,10 @@ void main() {
       expect(job.status, equals(TransferStatus.failed));
       expect(job.bytes, equals(1024));
       expect(job.totalBytes, equals(2048));
+      expect(job.filesTransferred, equals(3));
+      expect(job.totalFiles, equals(10));
+      expect(job.checks, equals(5));
+      expect(job.errors, equals(1));
       expect(job.error, equals('connection reset'));
       expect(job.startTime, equals(DateTime.utc(2026, 9, 14, 20)));
       expect(job.endTime, equals(DateTime.utc(2026, 9, 14, 20, 0, 4)));
@@ -161,6 +169,10 @@ void main() {
       expect(encoded['src_remote'], equals('MyDrive'));
       expect(encoded['dst_remote'], equals('Dropbox'));
       expect(encoded['is_move'], isTrue);
+      expect(encoded['files_transferred'], equals(3));
+      expect(encoded['total_files'], equals(10));
+      expect(encoded['checks'], equals(5));
+      expect(encoded['errors'], equals(1));
       expect(encoded['error'], equals('connection reset'));
       expect(encoded['start_time'], equals('2026-09-14T20:00:00.000Z'));
 
@@ -217,6 +229,41 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 600));
       expect(fakeRclone.pollCount, greaterThanOrEqualTo(1));
       expect(container.read(transferProvider).isPolling, isFalse);
+    });
+
+    test('loadTransfers filters out sync_* jobs so sync backups stay isolated from TransferSheet', () async {
+      final fakeRclone = _FakeTransferRcloneService();
+      fakeRclone.jobs.addAll([
+        const TransferJob(
+          id: 'sync_1234_1',
+          srcRemote: '',
+          srcPath: '/tmp/docs',
+          dstRemote: 'Drive',
+          dstPath: 'Backup',
+          status: TransferStatus.running,
+        ),
+        const TransferJob(
+          id: 'job_1234_2',
+          srcRemote: 'Drive',
+          srcPath: 'photo.jpg',
+          dstRemote: '',
+          dstPath: '/tmp/photo.jpg',
+          status: TransferStatus.completed,
+        ),
+      ]);
+
+      final container = ProviderContainer(
+        overrides: [
+          rcloneServiceProvider.overrideWithValue(fakeRclone),
+          settingsProvider.overrideWith(() => SettingsNotifier(const AppSettings())),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(transferProvider.notifier).loadTransfers();
+      final state = container.read(transferProvider);
+      expect(state.transfers.map((t) => t.id), equals(['job_1234_2']));
+      expect(state.isPolling, isFalse);
     });
   });
 

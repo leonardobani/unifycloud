@@ -707,5 +707,12 @@
   "selectDrivesToSearchTitle": "Wybierz dyski do przeszukania",
   "allDrives": "Wszystkie dyski",
   "selectedDrivesCount": "{count} dyski",
-  "apply": "Zastosuj"
+  "apply": "Zastosuj",
+  "syncInterruptedByRestart": "Synchronizacja została przerwana po zamknięciu aplikacji. Kliknij Synchronizuj teraz, aby wznowić.",
+  "syncProgressLost": "Utracono połączenie z zadaniem synchronizacji w tle.",
+  "syncDestinationDiskNotConnected": "Dysk docelowy nie jest podłączony ani zamontowany.",
+  "syncDestinationDiskReadOnly": "Dysk docelowy jest tylko do odczytu i nie można go użyć do kopii zapasowej.",
+  "syncDeviceDiskOffline": "Odłączony dysk",
+  "syncFilesProgress": "{done}/{total} plików",
+  "syncScanningFiles": "Skanowanie plików..."
 }

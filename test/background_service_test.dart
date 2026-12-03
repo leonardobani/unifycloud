@@ -211,6 +211,39 @@ void main() {
       expect(fake.invokedCalls.length, equals(countBefore));
     });
 
+    test('coordinates transfer and sync sources so setIdle only fires when both are idle', () async {
+      final fake = _FakeFlutterBackgroundService();
+      final service = AppBackgroundService(fake, () => true);
+      fake.running = true;
+
+      await service.notifyTransferProgress(
+        activeCount: 1,
+        totalSpeed: 1000,
+        averagePercentage: 40,
+        formattedSpeed: '1.0 KB/s',
+      );
+      await service.notifySyncProgress(
+        activeCount: 1,
+        totalSpeed: 2000,
+        averagePercentage: 25,
+        formattedSpeed: '2.0 KB/s',
+      );
+
+      // Releasing transfers while sync is still active must NOT drop foreground service to idle
+      await service.notifyTransfersIdle(locale: const Locale('en'));
+      expect(
+        fake.invokedCalls.where((c) => c['method'] == 'setIdle'),
+        isEmpty,
+      );
+
+      // Releasing sync afterwards makes all sources idle -> fires setIdle
+      await service.notifySyncIdle(locale: const Locale('en'));
+      expect(
+        fake.invokedCalls.where((c) => c['method'] == 'setIdle'),
+        hasLength(1),
+      );
+    });
+
     test('onStart handles updateTransferProgress (with null guard), setIdle, and stop; onIosBackground returns true', () async {
       final instance = _FakeAndroidServiceInstance();
       addTearDown(instance.dispose);

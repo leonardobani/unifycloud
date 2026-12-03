@@ -4,10 +4,13 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:unifycloud/src/models/device_mount.dart';
 import 'package:unifycloud/src/models/sync_rule_model.dart';
 import 'package:unifycloud/src/models/transfer_models.dart';
+import 'package:unifycloud/src/providers/device_mounts_provider.dart';
 import 'package:unifycloud/src/providers/settings_provider.dart';
 import 'package:unifycloud/src/providers/sync_provider.dart';
+import 'package:unifycloud/src/services/background_service.dart';
 import 'package:unifycloud/src/services/rclone_service.dart';
 
 class _InMemorySecureStorage extends Fake implements FlutterSecureStorage {
@@ -108,6 +111,41 @@ class _FakeSyncRcloneService extends Fake implements RcloneService {
   Future<bool> cancelTransfer(String jobId) async {
     cancelledJobIds.add(jobId);
     return true;
+  }
+}
+
+class _FakeRecordingBgService extends Fake implements AppBackgroundService {
+  int syncProgressCalls = 0;
+  int syncIdleCalls = 0;
+
+  @override
+  Future<void> notifySyncProgress({
+    required int activeCount,
+    required double totalSpeed,
+    required int averagePercentage,
+    required String formattedSpeed,
+    String? customTitle,
+    Object? locale,
+  }) async {
+    syncProgressCalls++;
+  }
+
+  @override
+  Future<void> notifySyncIdle({Object? locale}) async {
+    syncIdleCalls++;
+  }
+}
+
+class _FixedDeviceMountsNotifier extends DeviceMountsNotifier {
+  _FixedDeviceMountsNotifier(this._initialState);
+  final DeviceMountsState _initialState;
+
+  @override
+  DeviceMountsState build() => _initialState;
+
+  @override
+  Future<void> refresh() async {
+    state = _initialState;
   }
 }
 
@@ -447,6 +485,267 @@ void main() {
       final success = await container.read(syncProvider.notifier).executeSync('rule_real_sync');
       expect(success, isTrue);
       expect(File('${dstDir.path}/file1.txt').readAsStringSync(), equals('Hello Sync!'));
+    });
+
+    test('heals stale inProgress rules loaded from storage when Go job is gone', () async {
+      final storage = _InMemorySecureStorage();
+      final staleRule = SyncRule(
+        id: 'stale_1',
+        name: 'Interrupted Backup',
+        localPath: tempDir.path,
+        remote: 'gdrive',
+        remotePath: 'Backup',
+        lastStatus: SyncStatus.inProgress,
+        activeJobId: 'missing_job_999',
+      );
+      storage.store[SyncNotifier.syncRulesStorageKey] = jsonEncode([staleRule.toJson()]);
+
+      final fakeRclone = _FakeSyncRcloneService();
+      fakeRclone.progressSequences['missing_job_999'] = [null];
+
+      final container = ProviderContainer(
+        overrides: [
+          settingsStorageProvider.overrideWithValue(storage),
+          rcloneServiceProvider.overrideWithValue(fakeRclone),
+          syncProvider.overrideWith(SyncNotifier.new),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.read(syncProvider);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      final healed = container.read(syncProvider).single;
+      expect(healed.lastStatus, equals(SyncStatus.failed));
+      expect(healed.activeJobId, isNull);
+      expect(healed.lastError, contains('interrupted'));
+      final persisted = jsonDecode(storage.store[SyncNotifier.syncRulesStorageKey]!) as List;
+      expect(persisted.single['active_job_id'], isNull);
+      expect(persisted.single['last_status'], equals('failed'));
+    });
+
+    test('_monitorJob recovers rule to failed after 3 consecutive null polls or RPC exceptions', () async {
+      final storage = _InMemorySecureStorage();
+      final fakeRclone = _FakeSyncRcloneService();
+      fakeRclone.progressSequences['sync_job_1'] = [null, null, null];
+
+      final rule = SyncRule(
+        id: 'poll_fail_rule',
+        name: 'Poll Fail',
+        localPath: tempDir.path,
+        remote: 'gdrive',
+        remotePath: 'Docs',
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          settingsStorageProvider.overrideWithValue(storage),
+          rcloneServiceProvider.overrideWithValue(fakeRclone),
+          syncProvider.overrideWith(() => SyncNotifier([rule])),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final notifier = container.read(syncProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(await notifier.executeSync('poll_fail_rule'), isFalse);
+      final afterNulls = container.read(syncProvider).single;
+      expect(afterNulls.lastStatus, equals(SyncStatus.failed));
+      expect(afterNulls.activeJobId, isNull);
+      expect(afterNulls.lastError, isNotEmpty);
+
+      // Now verify exception recovery after 3 consecutive throws
+      fakeRclone.throwOnProgress = true;
+      expect(await notifier.executeSync('poll_fail_rule'), isFalse);
+      final afterThrows = container.read(syncProvider).single;
+      expect(afterThrows.lastStatus, equals(SyncStatus.failed));
+      expect(afterThrows.activeJobId, isNull);
+      expect(afterThrows.lastError, contains('Progress RPC error'));
+    });
+
+    test('cancelSync recovers stuck inProgress rule even when activeJobId is null', () async {
+      final storage = _InMemorySecureStorage();
+      final fakeRclone = _FakeSyncRcloneService();
+      final stuckRule = SyncRule(
+        id: 'stuck_null_id',
+        name: 'Stuck Rule',
+        localPath: tempDir.path,
+        remote: 'gdrive',
+        remotePath: 'Docs',
+        lastStatus: SyncStatus.inProgress,
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          settingsStorageProvider.overrideWithValue(storage),
+          rcloneServiceProvider.overrideWithValue(fakeRclone),
+          syncProvider.overrideWith(() => SyncNotifier([stuckRule])),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final notifier = container.read(syncProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
+
+      await notifier.cancelSync('stuck_null_id');
+      final recovered = container.read(syncProvider).single;
+      expect(recovered.lastStatus, equals(SyncStatus.idle));
+      expect(recovered.activeJobId, isNull);
+    });
+
+    test('syncAllRules executes enabled rules strictly sequentially and notifies background service', () async {
+      final storage = _InMemorySecureStorage();
+      final fakeRclone = _FakeSyncRcloneService();
+      final bgService = _FakeRecordingBgService();
+
+      // Rule 1 stays running for 2 polls (~1s), only then completes
+      fakeRclone.progressSequences['sync_job_1'] = [
+        const TransferJob(
+          id: 'sync_job_1',
+          srcRemote: '',
+          srcPath: '',
+          dstRemote: 'gdrive',
+          dstPath: 'First',
+          status: TransferStatus.running,
+          bytes: 50,
+          totalBytes: 100,
+          percentage: 50,
+          speed: 100,
+        ),
+        const TransferJob(
+          id: 'sync_job_1',
+          srcRemote: '',
+          srcPath: '',
+          dstRemote: 'gdrive',
+          dstPath: 'First',
+          status: TransferStatus.completed,
+          percentage: 100,
+        ),
+      ];
+      fakeRclone.progressSequences['sync_job_2'] = [
+        const TransferJob(
+          id: 'sync_job_2',
+          srcRemote: '',
+          srcPath: '',
+          dstRemote: 'onedrive',
+          dstPath: 'Second',
+          status: TransferStatus.completed,
+          percentage: 100,
+        ),
+      ];
+
+      final rules = [
+        SyncRule(
+          id: 'seq_1',
+          name: 'First Backup',
+          localPath: tempDir.path,
+          remote: 'gdrive',
+          remotePath: 'First',
+        ),
+        SyncRule(
+          id: 'seq_2',
+          name: 'Second Backup',
+          localPath: tempDir.path,
+          remote: 'onedrive',
+          remotePath: 'Second',
+        ),
+      ];
+
+      final container = ProviderContainer(
+        overrides: [
+          settingsStorageProvider.overrideWithValue(storage),
+          rcloneServiceProvider.overrideWithValue(fakeRclone),
+          appBackgroundServiceProvider.overrideWithValue(bgService),
+          syncProvider.overrideWith(() => SyncNotifier(rules)),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final notifier = container.read(syncProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
+
+      final futureAll = notifier.syncAllRules();
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      // Rule 2 MUST NOT have started while Rule 1 is still running
+      expect(fakeRclone.startSyncCalls, hasLength(1));
+      expect(fakeRclone.startSyncCalls.single['dstRemote'], equals('gdrive'));
+
+      await futureAll;
+      expect(fakeRclone.startSyncCalls, hasLength(2));
+      expect(fakeRclone.startSyncCalls[1]['dstRemote'], equals('onedrive'));
+      expect(bgService.syncProgressCalls, greaterThanOrEqualTo(2));
+      expect(bgService.syncIdleCalls, greaterThanOrEqualTo(2));
+    });
+
+    test('executeSync validates Device Disk availability and read-only state', () async {
+      final storage = _InMemorySecureStorage();
+      final fakeRclone = _FakeSyncRcloneService();
+      const missingDiskRule = '__uc_mount_usb1';
+      const roDiskRemote = '__uc_mount_ro1';
+
+      final rules = [
+        SyncRule(
+          id: 'disk_missing',
+          name: 'Unplugged USB',
+          localPath: tempDir.path,
+          remote: missingDiskRule,
+          remotePath: 'Backup',
+        ),
+        SyncRule(
+          id: 'disk_ro',
+          name: 'ReadOnly Disk',
+          localPath: tempDir.path,
+          remote: roDiskRemote,
+          remotePath: 'Backup',
+        ),
+      ];
+
+      final container = ProviderContainer(
+        overrides: [
+          settingsStorageProvider.overrideWithValue(storage),
+          rcloneServiceProvider.overrideWithValue(fakeRclone),
+          deviceMountsProvider.overrideWith(
+            () => _FixedDeviceMountsNotifier(
+              const DeviceMountsState(
+                mounts: [
+                  DeviceMount(
+                    id: 'ro1',
+                    remoteName: roDiskRemote,
+                    label: 'ReadOnlyVol',
+                    mountPath: '/mnt/ro',
+                    kind: DeviceMountKind.usb,
+                    isReadOnly: true,
+                    isEditable: false,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          syncProvider.overrideWith(() => SyncNotifier(rules)),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final notifier = container.read(syncProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(await notifier.executeSync('disk_missing'), isFalse);
+      expect(
+        container.read(syncProvider).firstWhere((r) => r.id == 'disk_missing').lastStatus,
+        equals(SyncStatus.failed),
+      );
+      expect(
+        container.read(syncProvider).firstWhere((r) => r.id == 'disk_missing').lastError,
+        contains('not connected'),
+      );
+
+      expect(await notifier.executeSync('disk_ro'), isFalse);
+      expect(
+        container.read(syncProvider).firstWhere((r) => r.id == 'disk_ro').lastError,
+        contains('read-only'),
+      );
+      expect(fakeRclone.startSyncCalls, isEmpty);
     });
   });
 }

@@ -2,8 +2,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/l10n_extension.dart';
+import '../../models/device_mount.dart';
 import '../../models/sync_rule_model.dart';
+import '../../models/transfer_models.dart';
+import '../../providers/device_mounts_provider.dart';
 import '../../providers/sync_provider.dart';
+import '../theme/app_theme.dart';
 import '../widgets/sync_rule_dialog.dart';
 
 /// Screen allowing users to configure and manage automated and on-demand folder sync rules.
@@ -59,6 +63,8 @@ class SyncRulesScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final rules = ref.watch(syncProvider);
+    final progressMap = ref.watch(syncProgressProvider);
+    final deviceMountsState = ref.watch(deviceMountsProvider);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
@@ -214,7 +220,18 @@ class SyncRulesScreen extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 8),
-            ...rules.map((rule) => _buildRuleCard(context, ref, rule, l10n)),
+            ...rules.map(
+              (rule) => _buildRuleCard(
+                context,
+                ref,
+                rule,
+                l10n,
+                liveJob: progressMap[rule.id],
+                deviceMount: DeviceMount.isDeviceMountRemoteName(rule.remote)
+                    ? deviceMountsState.findByRemoteName(rule.remote)
+                    : null,
+              ),
+            ),
           ],
         ],
       ),
@@ -225,12 +242,23 @@ class SyncRulesScreen extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     SyncRule rule,
-    AppLocalizations l10n,
-  ) {
+    AppLocalizations l10n, {
+    TransferJob? liveJob,
+    DeviceMount? deviceMount,
+  }) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final isInProgress = rule.lastStatus == SyncStatus.inProgress;
+    final isDeviceMountDest = DeviceMount.isDeviceMountRemoteName(rule.remote);
+    final destIcon = isDeviceMountDest
+        ? (deviceMount != null
+            ? AppTheme.getMountIcon(deviceMount.kind)
+            : Icons.storage_outlined)
+        : Icons.cloud_outlined;
+    final destLabel = isDeviceMountDest
+        ? '${deviceMount?.label ?? l10n.syncDeviceDiskOffline}:${rule.remotePath}'
+        : '${rule.remote}:${rule.remotePath}';
 
     return Card(
       margin: const EdgeInsets.only(bottom: 14),
@@ -348,11 +376,17 @@ class SyncRulesScreen extends ConsumerWidget {
                     padding: EdgeInsets.symmetric(horizontal: 8.0),
                     child: Icon(Icons.arrow_forward, size: 16, color: Colors.grey),
                   ),
-                  const Icon(Icons.cloud_outlined, size: 18),
+                  Icon(
+                    destIcon,
+                    size: 18,
+                    color: deviceMount != null
+                        ? AppTheme.getMountColor(deviceMount.kind)
+                        : null,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      '${rule.remote}:${rule.remotePath}',
+                      destLabel,
                       style: const TextStyle(
                         fontSize: 12,
                         fontFamily: 'monospace',
@@ -402,6 +436,12 @@ class SyncRulesScreen extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 12),
+
+            // Live progress bar + transfer metrics for active syncs
+            if (isInProgress) ...[
+              _buildLiveProgressSection(liveJob, colorScheme, isDark, l10n),
+              const SizedBox(height: 12),
+            ],
 
             // Last Sync info & Errors
             if (rule.lastError != null && rule.lastError!.isNotEmpty) ...[
@@ -462,6 +502,59 @@ class SyncRulesScreen extends ConsumerWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildLiveProgressSection(
+    TransferJob? liveJob,
+    ColorScheme colorScheme,
+    bool isDark,
+    AppLocalizations l10n,
+  ) {
+    final hasByteProgress = liveJob != null && liveJob.totalBytes > 0;
+    final progressValue =
+        hasByteProgress ? (liveJob.percentage.clamp(0, 100) / 100.0) : null;
+    final metrics = <String>[
+      if (hasByteProgress) '${liveJob.percentage.clamp(0, 100)}%',
+      if (liveJob != null && (liveJob.bytes > 0 || liveJob.totalBytes > 0))
+        liveJob.formattedProgress
+      else
+        l10n.syncScanningFiles,
+      if (liveJob != null && liveJob.totalFiles > 0)
+        l10n.syncFilesProgress(liveJob.filesTransferred, liveJob.totalFiles),
+      if (liveJob != null && liveJob.speed > 0) liveJob.formattedSpeed,
+      if (liveJob != null && liveJob.eta > 0) 'ETA ${liveJob.formattedEta}',
+    ];
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: colorScheme.primaryContainer.withValues(alpha: 0.25),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: progressValue,
+              minHeight: 6,
+              backgroundColor: colorScheme.surfaceContainerHighest,
+              valueColor: AlwaysStoppedAnimation(colorScheme.primary),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            metrics.join(' • '),
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: isDark ? Colors.grey[300] : Colors.grey[800],
+            ),
+          ),
+        ],
       ),
     );
   }

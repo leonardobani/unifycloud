@@ -67,6 +67,10 @@ class TransferJob {
     this.status = TransferStatus.queued,
     this.bytes = 0,
     this.totalBytes = 0,
+    this.filesTransferred = 0,
+    this.totalFiles = 0,
+    this.checks = 0,
+    this.errors = 0,
     this.percentage = 0,
     this.speed = 0.0,
     this.eta = 0,
@@ -97,6 +101,10 @@ class TransferJob {
       status: TransferStatus.fromString(json['status'] as String?),
       bytes: (json['bytes'] as num?)?.toInt() ?? 0,
       totalBytes: (json['total_bytes'] as num?)?.toInt() ?? 0,
+      filesTransferred: (json['files_transferred'] as num?)?.toInt() ?? 0,
+      totalFiles: (json['total_files'] as num?)?.toInt() ?? 0,
+      checks: (json['checks'] as num?)?.toInt() ?? 0,
+      errors: (json['errors'] as num?)?.toInt() ?? 0,
       percentage: (json['percentage'] as num?)?.toInt() ?? 0,
       speed: (json['speed'] as num?)?.toDouble() ?? 0.0,
       eta: (json['eta'] as num?)?.toInt() ?? 0,
@@ -114,6 +122,10 @@ class TransferJob {
   final TransferStatus status;
   final int bytes;
   final int totalBytes;
+  final int filesTransferred;
+  final int totalFiles;
+  final int checks;
+  final int errors;
   final int percentage;
   final double speed;
   final int eta;
@@ -132,6 +144,10 @@ class TransferJob {
       'status': status.name,
       'bytes': bytes,
       'total_bytes': totalBytes,
+      if (filesTransferred > 0) 'files_transferred': filesTransferred,
+      if (totalFiles > 0) 'total_files': totalFiles,
+      if (checks > 0) 'checks': checks,
+      if (errors > 0) 'errors': errors,
       'percentage': percentage,
       'speed': speed,
       'eta': eta,
@@ -151,6 +167,10 @@ class TransferJob {
     TransferStatus? status,
     int? bytes,
     int? totalBytes,
+    int? filesTransferred,
+    int? totalFiles,
+    int? checks,
+    int? errors,
     int? percentage,
     double? speed,
     int? eta,
@@ -168,6 +188,10 @@ class TransferJob {
       status: status ?? this.status,
       bytes: bytes ?? this.bytes,
       totalBytes: totalBytes ?? this.totalBytes,
+      filesTransferred: filesTransferred ?? this.filesTransferred,
+      totalFiles: totalFiles ?? this.totalFiles,
+      checks: checks ?? this.checks,
+      errors: errors ?? this.errors,
       percentage: percentage ?? this.percentage,
       speed: speed ?? this.speed,
       eta: eta ?? this.eta,

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'l10n/l10n_extension.dart';
 import 'src/providers/settings_provider.dart';
+import 'src/providers/sync_provider.dart';
 import 'src/router/app_router.dart';
 import 'src/services/background_service.dart';
 import 'src/services/bug_report_service.dart';
@@ -107,6 +108,10 @@ void main([List<String> args = const []]) async {
       }
     },
   );
+
+  // Eagerly start SyncNotifier so crashed/interrupted rules self-heal at launch
+  // and scheduled sync rules run even before opening the Sync tab.
+  container.read(syncProvider);
 
   if (startupError != null && initialSettings.errorNotificationsEnabled) {
     final l10n = resolveAppLocalizations(initialSettings.locale);

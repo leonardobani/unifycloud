@@ -3511,5 +3511,41 @@
   "apply": "Apply",
   "@apply": {
     "description": "Primary confirm button label for applying filter selections."
+  },
+  "syncInterruptedByRestart": "Sync was interrupted when the app closed. Tap Sync now to resume.",
+  "@syncInterruptedByRestart": {
+    "description": "Error shown when an in-progress sync rule is recovered after app termination."
+  },
+  "syncProgressLost": "Lost connection to the background sync job.",
+  "@syncProgressLost": {
+    "description": "Error shown when polling an active sync job fails repeatedly."
+  },
+  "syncDestinationDiskNotConnected": "Destination disk is not connected or mounted.",
+  "@syncDestinationDiskNotConnected": {
+    "description": "Error shown when a sync rule targets a removable/device disk that is currently unavailable."
+  },
+  "syncDestinationDiskReadOnly": "Destination disk is read-only and cannot be used for backup.",
+  "@syncDestinationDiskReadOnly": {
+    "description": "Error shown when a sync rule targets a read-only device disk."
+  },
+  "syncDeviceDiskOffline": "Disconnected disk",
+  "@syncDeviceDiskOffline": {
+    "description": "Fallback label when a device disk destination is currently unplugged."
+  },
+  "syncFilesProgress": "{done}/{total} files",
+  "@syncFilesProgress": {
+    "description": "File count progress label shown on active sync rules.",
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "syncScanningFiles": "Scanning files...",
+  "@syncScanningFiles": {
+    "description": "Status label shown while an active sync rule is enumerating files."
   }
 }

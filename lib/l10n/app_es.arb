@@ -707,5 +707,12 @@
   "selectDrivesToSearchTitle": "Seleccionar unidades para buscar",
   "allDrives": "Todas las unidades",
   "selectedDrivesCount": "{count} unidades",
-  "apply": "Aplicar"
+  "apply": "Aplicar",
+  "syncInterruptedByRestart": "La sincronización se interrumpió al cerrar la app. Toca Sincronizar ahora para reanudar.",
+  "syncProgressLost": "Se perdió la conexión con el trabajo de sincronización en segundo plano.",
+  "syncDestinationDiskNotConnected": "El disco de destino no está conectado o montado.",
+  "syncDestinationDiskReadOnly": "El disco de destino es de solo lectura y no se puede usar para copias de seguridad.",
+  "syncDeviceDiskOffline": "Disco desconectado",
+  "syncFilesProgress": "{done}/{total} archivos",
+  "syncScanningFiles": "Analizando archivos..."
 }

@@ -707,5 +707,12 @@
   "selectDrivesToSearchTitle": "اختر الأقراص للبحث فيها",
   "allDrives": "كل الأقراص",
   "selectedDrivesCount": "{count} أقراص",
-  "apply": "تطبيق"
+  "apply": "تطبيق",
+  "syncInterruptedByRestart": "انقطعت المزامنة عند إغلاق التطبيق. اضغط مزامنة الآن للاستئناف.",
+  "syncProgressLost": "فُقد الاتصال بمهمة المزامنة في الخلفية.",
+  "syncDestinationDiskNotConnected": "القرص الهدف غير متصل أو غير مثبت.",
+  "syncDestinationDiskReadOnly": "القرص الهدف للقراءة فقط ولا يمكن استخدامه للنسخ الاحتياطي.",
+  "syncDeviceDiskOffline": "قرص غير متصل",
+  "syncFilesProgress": "{done}/{total} ملفات",
+  "syncScanningFiles": "جارٍ فحص الملفات..."
 }

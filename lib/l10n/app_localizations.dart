@@ -4353,6 +4353,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Apply'**
   String get apply;
+
+  /// Error shown when an in-progress sync rule is recovered after app termination.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync was interrupted when the app closed. Tap Sync now to resume.'**
+  String get syncInterruptedByRestart;
+
+  /// Error shown when polling an active sync job fails repeatedly.
+  ///
+  /// In en, this message translates to:
+  /// **'Lost connection to the background sync job.'**
+  String get syncProgressLost;
+
+  /// Error shown when a sync rule targets a removable/device disk that is currently unavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Destination disk is not connected or mounted.'**
+  String get syncDestinationDiskNotConnected;
+
+  /// Error shown when a sync rule targets a read-only device disk.
+  ///
+  /// In en, this message translates to:
+  /// **'Destination disk is read-only and cannot be used for backup.'**
+  String get syncDestinationDiskReadOnly;
+
+  /// Fallback label when a device disk destination is currently unplugged.
+  ///
+  /// In en, this message translates to:
+  /// **'Disconnected disk'**
+  String get syncDeviceDiskOffline;
+
+  /// File count progress label shown on active sync rules.
+  ///
+  /// In en, this message translates to:
+  /// **'{done}/{total} files'**
+  String syncFilesProgress(int done, int total);
+
+  /// Status label shown while an active sync rule is enumerating files.
+  ///
+  /// In en, this message translates to:
+  /// **'Scanning files...'**
+  String get syncScanningFiles;
 }
 
 class _AppLocalizationsDelegate

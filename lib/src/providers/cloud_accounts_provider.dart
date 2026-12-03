@@ -139,7 +139,7 @@ class CloudAccountsNotifier extends Notifier<CloudAccountsState> {
 
       // Export updated configuration from RAM and save to secure storage
       // (excluding ephemeral auto-discovered device mounts)
-      final exportedIni = _stripTransientMountSections(
+      final exportedIni = stripTransientMountSections(
         await _rcloneService.exportConfigInMemory(),
       );
       await _secureConfigService.saveEncryptedConfig(exportedIni);
@@ -156,7 +156,7 @@ class CloudAccountsNotifier extends Notifier<CloudAccountsState> {
     state = state.copyWith(isLoading: true);
     try {
       await _rcloneService.deleteRemote(name);
-      final exportedIni = _stripTransientMountSections(
+      final exportedIni = stripTransientMountSections(
         await _rcloneService.exportConfigInMemory(),
       );
       await _secureConfigService.saveEncryptedConfig(exportedIni);
@@ -168,7 +168,8 @@ class CloudAccountsNotifier extends Notifier<CloudAccountsState> {
     }
   }
 
-  String _stripTransientMountSections(String ini) {
+  /// Strips ephemeral auto-discovered `__uc_mount_*` INI sections before persisting config.
+  static String stripTransientMountSections(String ini) {
     final lines = ini.split('\n');
     final out = <String>[];
     var skipping = false;

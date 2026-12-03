@@ -5,8 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/l10n_extension.dart';
+import '../../models/device_mount.dart';
 import '../../models/sync_rule_model.dart';
 import '../../providers/cloud_accounts_provider.dart';
+import '../../providers/device_mounts_provider.dart';
 import '../../providers/sync_provider.dart';
 import '../../services/storage_permission_service.dart';
 import '../theme/app_theme.dart';
@@ -150,16 +152,121 @@ class _SyncRuleDialogState extends ConsumerState<SyncRuleDialog> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final cloudState = ref.watch(cloudAccountsProvider);
+    final deviceMountsState = ref.watch(deviceMountsProvider);
+    final writableMounts =
+        deviceMountsState.mounts.where((m) => !m.isReadOnly).toList();
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final isEditing = widget.existingRule != null;
     final presets = _getSystemPresets(l10n);
     final hasStorageAccess = ref.watch(storageAccessProvider);
 
-    // Select initial remote if null and remotes exist
-    if (_selectedRemote == null && cloudState.remotes.isNotEmpty) {
-      _selectedRemote = cloudState.remotes.first.name;
+    final availableRemoteNames = <String>{
+      ...cloudState.remotes.map((r) => r.name),
+      ...writableMounts.map((m) => m.remoteName),
+    };
+
+    // Select initial remote if null and destinations exist
+    if (_selectedRemote == null) {
+      if (cloudState.remotes.isNotEmpty) {
+        _selectedRemote = cloudState.remotes.first.name;
+      } else if (writableMounts.isNotEmpty) {
+        _selectedRemote = writableMounts.first.remoteName;
+      }
     }
+
+    final hasDisconnectedExisting = isEditing &&
+        _selectedRemote != null &&
+        _selectedRemote!.isNotEmpty &&
+        !availableRemoteNames.contains(_selectedRemote);
+    final hasAnyDestination = cloudState.remotes.isNotEmpty ||
+        writableMounts.isNotEmpty ||
+        hasDisconnectedExisting;
+
+    final destinationItems = <DropdownMenuItem<String>>[
+      ...cloudState.remotes.map((remote) {
+        return DropdownMenuItem<String>(
+          value: remote.name,
+          child: Row(
+            children: [
+              Icon(
+                AppTheme.getProviderIcon(remote.type),
+                size: 20,
+                color: AppTheme.getProviderColor(remote.type),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  remote.name,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '(${remote.type})',
+                style: TextStyle(
+                  color: isDark ? Colors.grey[400] : Colors.grey[600],
+                  fontSize: 12,
+                ),
+              ),
+            ],
+          ),
+        );
+      }),
+      ...writableMounts.map((mount) {
+        return DropdownMenuItem<String>(
+          value: mount.remoteName,
+          child: Row(
+            children: [
+              Icon(
+                AppTheme.getMountIcon(mount.kind),
+                size: 20,
+                color: AppTheme.getMountColor(mount.kind),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  mount.label,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  '(${mount.mountPath})',
+                  style: TextStyle(
+                    color: isDark ? Colors.grey[400] : Colors.grey[600],
+                    fontSize: 12,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        );
+      }),
+      if (hasDisconnectedExisting)
+        DropdownMenuItem<String>(
+          value: _selectedRemote,
+          child: Row(
+            children: [
+              const Icon(Icons.portable_wifi_off, size: 20, color: Colors.grey),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  DeviceMount.isDeviceMountRemoteName(_selectedRemote)
+                      ? '${l10n.syncDeviceDiskOffline} ($_selectedRemote)'
+                      : _selectedRemote!,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
+    ];
 
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -312,8 +419,8 @@ class _SyncRuleDialogState extends ConsumerState<SyncRuleDialog> {
                       ],
                       const SizedBox(height: 16),
 
-                      // Cloud Remote
-                      if (cloudState.remotes.isEmpty)
+                      // Cloud or Device Disk Destination
+                      if (!hasAnyDestination)
                         Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
@@ -340,38 +447,13 @@ class _SyncRuleDialogState extends ConsumerState<SyncRuleDialog> {
                       else
                         DropdownButtonFormField<String>(
                           initialValue: _selectedRemote,
+                          isExpanded: true,
                           decoration: InputDecoration(
                             labelText: l10n.destinationCloud,
                             prefixIcon: const Icon(Icons.cloud_queue),
                             border: const OutlineInputBorder(),
                           ),
-                          items: cloudState.remotes.map((remote) {
-                            return DropdownMenuItem<String>(
-                              value: remote.name,
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    AppTheme.getProviderIcon(remote.type),
-                                    size: 20,
-                                    color: AppTheme.getProviderColor(remote.type),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    remote.name,
-                                    style: const TextStyle(fontWeight: FontWeight.w600),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    '(${remote.type})',
-                                    style: TextStyle(
-                                      color: isDark ? Colors.grey[400] : Colors.grey[600],
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            );
-                          }).toList(),
+                          items: destinationItems,
                           onChanged: (val) {
                             setState(() => _selectedRemote = val);
                           },
@@ -489,7 +571,7 @@ class _SyncRuleDialogState extends ConsumerState<SyncRuleDialog> {
                       icon: const Icon(Icons.check),
                       label: Text(isEditing ? l10n.updateRule : l10n.saveRule),
                       onPressed:
-                          cloudState.remotes.isEmpty ? null : () => _save(l10n),
+                          !hasAnyDestination ? null : () => _save(l10n),
                     ),
                   ],
                 ),

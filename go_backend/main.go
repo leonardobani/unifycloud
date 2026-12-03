@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path"
 	"runtime"
@@ -24,6 +25,7 @@ import (
 	"github.com/rclone/rclone/fs/config"
 	"github.com/rclone/rclone/fs/config/configfile"
 	"github.com/rclone/rclone/fs/config/obscure"
+	"github.com/rclone/rclone/fs/fserrors"
 	"github.com/rclone/rclone/fs/operations"
 	rclonesync "github.com/rclone/rclone/fs/sync"
 
@@ -362,12 +364,17 @@ func makeFsTarget(remote, p string) string {
 
 // --- Pure Go Internal Implementations ---
 
+var accountingStartOnce sync.Once
+
 func InitRcloneInternal(configPath string) Response {
 	// Enable following symlinks on local filesystem by default.
 	// This prevents "NOTICE: <dir>: Can't follow symlink without -L/--copy-links"
 	// and allows proper browsing/copying of symlinked directories (e.g. /bin -> /usr/bin, /lib -> /usr/lib on Linux).
 	_ = os.Setenv("RCLONE_LOCAL_COPY_LINKS", "true")
 	_ = os.Setenv("RCLONE_COPY_LINKS", "true")
+	accountingStartOnce.Do(func() {
+		accounting.Start(context.Background())
+	})
 
 	cfg := strings.TrimSpace(configPath)
 	if cfg != "" {
@@ -772,22 +779,26 @@ func CreatePublicLinkInternal(remote, filePath string, unlink bool) Response {
 
 // TransferJob represents an active or past file transfer operation.
 type TransferJob struct {
-	ID         string             `json:"id"`
-	SrcRemote  string             `json:"src_remote"`
-	SrcPath    string             `json:"src_path"`
-	DstRemote  string             `json:"dst_remote"`
-	DstPath    string             `json:"dst_path"`
-	IsMove     bool               `json:"is_move"`
-	Status     string             `json:"status"` // "queued", "running", "completed", "failed", "cancelled"
-	Bytes      int64              `json:"bytes"`
-	TotalBytes int64              `json:"total_bytes"`
-	Percentage int                `json:"percentage"`
-	Speed      float64            `json:"speed"` // bytes/sec
-	ETA        int64              `json:"eta"`   // seconds
-	Error      string             `json:"error,omitempty"`
-	StartTime  string             `json:"start_time"`
-	EndTime    string             `json:"end_time,omitempty"`
-	cancel     context.CancelFunc `json:"-"`
+	ID               string             `json:"id"`
+	SrcRemote        string             `json:"src_remote"`
+	SrcPath          string             `json:"src_path"`
+	DstRemote        string             `json:"dst_remote"`
+	DstPath          string             `json:"dst_path"`
+	IsMove           bool               `json:"is_move"`
+	Status           string             `json:"status"` // "queued", "running", "completed", "failed", "cancelled"
+	Bytes            int64              `json:"bytes"`
+	TotalBytes       int64              `json:"total_bytes"`
+	FilesTransferred int64              `json:"files_transferred,omitempty"`
+	TotalFiles       int64              `json:"total_files,omitempty"`
+	Checks           int64              `json:"checks,omitempty"`
+	Errors           int64              `json:"errors,omitempty"`
+	Percentage       int                `json:"percentage"`
+	Speed            float64            `json:"speed"` // bytes/sec
+	ETA              int64              `json:"eta"`   // seconds
+	Error            string             `json:"error,omitempty"`
+	StartTime        string             `json:"start_time"`
+	EndTime          string             `json:"end_time,omitempty"`
+	cancel           context.CancelFunc `json:"-"`
 }
 
 // TransferManager keeps track of all initiated transfers thread-safely.
@@ -970,7 +981,99 @@ func StartTransferInternal(srcRemote, srcPath, dstRemote, dstPath string, isMove
 	return ResponseSuccess(snapshot)
 }
 
+const maxTerminalSyncJobs = 50
+
+func applyStatsToJobLocked(j *TransferJob, stats *accounting.StatsInfo) {
+	if j == nil || stats == nil {
+		return
+	}
+	rcStats, err := stats.RemoteStats(true)
+	if err != nil || rcStats == nil {
+		return
+	}
+	if b, ok := rcStats["bytes"].(int64); ok && b > j.Bytes {
+		j.Bytes = b
+	}
+	if tb, ok := rcStats["totalBytes"].(int64); ok && tb > 0 {
+		j.TotalBytes = tb
+	}
+	if sp, ok := rcStats["speed"].(float64); ok {
+		j.Speed = sp
+	}
+	if ft, ok := rcStats["transfers"].(int64); ok && ft >= 0 {
+		j.FilesTransferred = ft
+	}
+	if tf, ok := rcStats["totalTransfers"].(int64); ok && tf >= 0 {
+		j.TotalFiles = tf
+	}
+	if ch, ok := rcStats["checks"].(int64); ok && ch >= 0 {
+		j.Checks = ch
+	}
+	if errs, ok := rcStats["errors"].(int64); ok && errs >= 0 {
+		j.Errors = errs
+	}
+	switch eta := rcStats["eta"].(type) {
+	case float64:
+		if !math.IsNaN(eta) && !math.IsInf(eta, 0) && eta >= 0 {
+			j.ETA = int64(math.Round(eta))
+		}
+	case int64:
+		if eta >= 0 {
+			j.ETA = eta
+		}
+	}
+	if j.TotalBytes > 0 {
+		j.Percentage = int((j.Bytes * 100) / j.TotalBytes)
+		if j.Percentage > 100 {
+			j.Percentage = 100
+		}
+	}
+}
+
+func pruneTerminalSyncJobsLocked() {
+	terminalSyncIDs := make([]string, 0)
+	for _, id := range globalTransferManager.jobList {
+		if !strings.HasPrefix(id, "sync_") {
+			continue
+		}
+		if j, ok := globalTransferManager.jobs[id]; ok && j.Status != "running" && j.Status != "queued" {
+			terminalSyncIDs = append(terminalSyncIDs, id)
+		}
+	}
+	excess := len(terminalSyncIDs) - maxTerminalSyncJobs
+	if excess <= 0 {
+		return
+	}
+	toDrop := make(map[string]struct{}, excess)
+	for i := 0; i < excess; i++ {
+		id := terminalSyncIDs[i]
+		toDrop[id] = struct{}{}
+		delete(globalTransferManager.jobs, id)
+	}
+	remaining := make([]string, 0, len(globalTransferManager.jobList)-excess)
+	for _, id := range globalTransferManager.jobList {
+		if _, drop := toDrop[id]; !drop {
+			remaining = append(remaining, id)
+		}
+	}
+	globalTransferManager.jobList = remaining
+}
+
 func StartSyncInternal(srcRemote, srcPath, dstRemote, dstPath, syncMode string) Response {
+	trimmedSrc := strings.TrimSpace(srcPath)
+	if trimmedSrc == "" {
+		return ResponseError(fmt.Errorf("invalid srcPath: must specify a source directory"))
+	}
+	if strings.TrimSpace(srcRemote) == "" {
+		fi, err := os.Stat(trimmedSrc)
+		if err != nil {
+			return ResponseError(fmt.Errorf("failed to open source directory %q: %w", trimmedSrc, err))
+		}
+		if !fi.IsDir() {
+			return ResponseError(fmt.Errorf("source path %q is not a directory", trimmedSrc))
+		}
+	}
+
 	jobID := fmt.Sprintf("sync_%d_%d", time.Now().UnixMilli(), atomic.AddInt64(&globalTransferManager.counter, 1))
 	ctx, cancel := context.WithCancel(context.Background())
 
@@ -982,7 +1085,7 @@ func StartSyncInternal(srcRemote, srcPath, dstRemote, dstPath, syncMode string) 
 	job := &TransferJob{
 		ID:        jobID,
 		SrcRemote: srcRemote,
-		SrcPath:   srcPath,
+		SrcPath:   trimmedSrc,
 		DstRemote: dstRemote,
 		DstPath:   dstPath,
 		IsMove:    false,
@@ -994,6 +1097,7 @@ func StartSyncInternal(srcRemote, srcPath, dstRemote, dstPath, syncMode string) 
 	globalTransferManager.mu.Lock()
 	globalTransferManager.jobs[jobID] = job
 	globalTransferManager.jobList = append(globalTransferManager.jobList, jobID)
+	pruneTerminalSyncJobsLocked()
 	snapshot := cloneTransferJob(job)
 	globalTransferManager.mu.Unlock()
 
@@ -1012,7 +1116,7 @@ func StartSyncInternal(srcRemote, srcPath, dstRemote, dstPath, syncMode string) 
 		if ctx.Err() != nil || job.Status == "cancelled" {
 			if job.Status != "cancelled" {
 				job.Status = "cancelled"
-				job.Error = "Transfer cancelled by user"
+				job.Error = "Sync cancelled by user"
 				job.EndTime = time.Now().Format(time.RFC3339)
 			}
 			globalTransferManager.mu.Unlock()
@@ -1021,40 +1125,106 @@ func StartSyncInternal(srcRemote, srcPath, dstRemote, dstPath, syncMode string) 
 		job.Status = "running"
 		globalTransferManager.mu.Unlock()
 
-		srcTarget := makeFsTarget(srcRemote, srcPath)
+		srcTarget := makeFsTarget(srcRemote, trimmedSrc)
 		dstTarget := makeFsTarget(dstRemote, dstPath)
 
 		jobCtx := accounting.WithStatsGroup(ctx, jobID)
+		stats := accounting.StatsGroup(jobCtx, jobID)
 
 		fsrc, err := fs.NewFs(jobCtx, srcTarget)
 		if err != nil {
 			globalTransferManager.mu.Lock()
-			job.Status = "failed"
-			job.Error = fmt.Sprintf("failed to open source directory %q: %v", srcTarget, err)
+			if jobCtx.Err() == context.Canceled || job.Status == "cancelled" {
+				job.Status = "cancelled"
+				job.Error = "Sync cancelled by user"
+			} else {
+				job.Status = "failed"
+				job.Error = fmt.Sprintf("failed to open source directory %q: %v", srcTarget, err)
+			}
 			job.EndTime = time.Now().Format(time.RFC3339)
 			globalTransferManager.mu.Unlock()
+			stats.ResetCounters()
 			return
 		}
 
 		fdst, err := fs.NewFs(jobCtx, dstTarget)
 		if err != nil {
 			globalTransferManager.mu.Lock()
-			job.Status = "failed"
-			job.Error = fmt.Sprintf("failed to open destination directory %q: %v", dstTarget, err)
+			if jobCtx.Err() == context.Canceled || job.Status == "cancelled" {
+				job.Status = "cancelled"
+				job.Error = "Sync cancelled by user"
+			} else {
+				job.Status = "failed"
+				job.Error = fmt.Sprintf("failed to open destination directory %q: %v", dstTarget, err)
+			}
 			job.EndTime = time.Now().Format(time.RFC3339)
 			globalTransferManager.mu.Unlock()
+			stats.ResetCounters()
 			return
 		}
 
+		maxRetries := fs.GetConfig(jobCtx).Retries
+		if maxRetries <= 0 {
+			maxRetries = 3
+		}
+
 		var opErr error
-		if normalizedMode == "copy" {
-			opErr = rclonesync.CopyDir(jobCtx, fdst, fsrc, false)
-		} else {
-			opErr = rclonesync.Sync(jobCtx, fdst, fsrc, false)
+		for try := 1; try <= maxRetries; try++ {
+			if jobCtx.Err() != nil {
+				opErr = jobCtx.Err()
+				break
+			}
+
+			if normalizedMode == "copy" {
+				opErr = rclonesync.CopyDir(jobCtx, fdst, fsrc, false)
+			} else {
+				opErr = rclonesync.Sync(jobCtx, fdst, fsrc, false)
+			}
+
+			if opErr != nil {
+				opErr = fs.CountError(jobCtx, opErr)
+			}
+			if opErr == nil && stats.Errored() {
+				if lastErr := stats.GetLastError(); lastErr != nil {
+					opErr = lastErr
+				} else {
+					opErr = fmt.Errorf("sync completed with %d error(s)", stats.GetErrors())
+				}
+			}
+
+			if opErr == nil || jobCtx.Err() != nil {
+				break
+			}
+			if stats.HadFatalError() || (!stats.HadRetryError() && fserrors.IsNoRetryError(opErr)) {
+				break
+			}
+
+			if try < maxRetries {
+				backoff := time.Duration(try*2) * time.Second
+				if retryAfter := stats.RetryAfter(); !retryAfter.IsZero() {
+					if d := time.Until(retryAfter); d > 0 {
+						if d > 60*time.Second {
+							d = 60 * time.Second
+						}
+						backoff = d
+					}
+				}
+				timer := time.NewTimer(backoff)
+				select {
+				case <-timer.C:
+				case <-jobCtx.Done():
+					timer.Stop()
+				}
+				if jobCtx.Err() != nil {
+					opErr = jobCtx.Err()
+					break
+				}
+				stats.ResetErrors()
+			}
 		}
 
 		globalTransferManager.mu.Lock()
-		defer globalTransferManager.mu.Unlock()
+		applyStatsToJobLocked(job, stats)
 		job.EndTime = time.Now().Format(time.RFC3339)
 
 		if opErr != nil {
@@ -1072,6 +1242,8 @@ func StartSyncInternal(srcRemote, srcPath, dstRemote, dstPath, syncMode string) 
 			}
 			job.Percentage = 100
 		}
+		globalTransferManager.mu.Unlock()
+		stats.ResetCounters()
 	}()
 
 	return ResponseSuccess(snapshot)
@@ -1086,29 +1258,7 @@ func GetTransferProgressInternal(jobId string) Response {
 	refreshJobStats := func(j *TransferJob) {
 		if j.Status == "running" {
 			stats := accounting.StatsGroup(context.Background(), j.ID)
-			if stats != nil {
-				rcStats, err := stats.RemoteStats(false)
-				if err == nil && rcStats != nil {
-					if b, ok := rcStats["bytes"].(int64); ok && b > j.Bytes {
-						j.Bytes = b
-					}
-					if tb, ok := rcStats["totalBytes"].(int64); ok && tb > 0 {
-						j.TotalBytes = tb
-					}
-					if sp, ok := rcStats["speed"].(float64); ok {
-						j.Speed = sp
-					}
-					if eta, ok := rcStats["eta"].(int64); ok {
-						j.ETA = eta
-					}
-					if j.TotalBytes > 0 {
-						j.Percentage = int((j.Bytes * 100) / j.TotalBytes)
-						if j.Percentage > 100 {
-							j.Percentage = 100
-						}
-					}
-				}
-			}
+			applyStatsToJobLocked(j, stats)
 		}
 	}
 
@@ -1166,9 +1316,18 @@ func ClearCompletedTransfersInternal() Response {
 	defer globalTransferManager.mu.Unlock()
 
 	remainingList := make([]string, 0)
+	activeCount := 0
 	for _, id := range globalTransferManager.jobList {
 		job, ok := globalTransferManager.jobs[id]
-		if ok && (job.Status == "running" || job.Status == "queued") {
+		if !ok {
+			continue
+		}
+		if job.Status == "running" || job.Status == "queued" {
+			remainingList = append(remainingList, id)
+			activeCount++
+		} else if strings.HasPrefix(id, "sync_") {
+			// Preserve sync_* jobs so SyncNotifier._monitorJob never loses terminal state
+			// when the user taps "Clear Completed" in the regular Transfers sheet.
 			remainingList = append(remainingList, id)
 		} else {
 			delete(globalTransferManager.jobs, id)
@@ -1178,7 +1337,7 @@ func ClearCompletedTransfersInternal() Response {
 
 	return ResponseSuccess(map[string]interface{}{
 		"message":      "Completed transfers cleared",
-		"active_count": len(remainingList),
+		"active_count": activeCount,
 	})
 }
 

@@ -2507,4 +2507,31 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get apply => 'Zastosuj';
+
+  @override
+  String get syncInterruptedByRestart =>
+      'Synchronizacja została przerwana po zamknięciu aplikacji. Kliknij Synchronizuj teraz, aby wznowić.';
+
+  @override
+  String get syncProgressLost =>
+      'Utracono połączenie z zadaniem synchronizacji w tle.';
+
+  @override
+  String get syncDestinationDiskNotConnected =>
+      'Dysk docelowy nie jest podłączony ani zamontowany.';
+
+  @override
+  String get syncDestinationDiskReadOnly =>
+      'Dysk docelowy jest tylko do odczytu i nie można go użyć do kopii zapasowej.';
+
+  @override
+  String get syncDeviceDiskOffline => 'Odłączony dysk';
+
+  @override
+  String syncFilesProgress(int done, int total) {
+    return '$done/$total plików';
+  }
+
+  @override
+  String get syncScanningFiles => 'Skanowanie plików...';
 }

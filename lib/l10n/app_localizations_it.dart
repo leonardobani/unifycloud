@@ -2522,4 +2522,31 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get apply => 'Applica';
+
+  @override
+  String get syncInterruptedByRestart =>
+      'Sincronizzazione interrotta alla chiusura dell\'app. Tocca Sincronizza ora per riprendere.';
+
+  @override
+  String get syncProgressLost =>
+      'Connessione persa con il processo di sincronizzazione in background.';
+
+  @override
+  String get syncDestinationDiskNotConnected =>
+      'Il disco di destinazione non è collegato o montato.';
+
+  @override
+  String get syncDestinationDiskReadOnly =>
+      'Il disco di destinazione è in sola lettura e non può essere usato per il backup.';
+
+  @override
+  String get syncDeviceDiskOffline => 'Disco disconnesso';
+
+  @override
+  String syncFilesProgress(int done, int total) {
+    return '$done/$total file';
+  }
+
+  @override
+  String get syncScanningFiles => 'Scansione dei file...';
 }

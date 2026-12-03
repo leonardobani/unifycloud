@@ -1,12 +1,15 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rclone/rclone/fs/accounting"
 )
 
 func TestMemoryStorage_BasicOps(t *testing.T) {
@@ -1276,7 +1279,117 @@ type = local
 	_ = ClearSearchInternal(snapFail.JobID)
 }
 
+func TestStartSyncInternal_ReliabilityAndStatsIsolation(t *testing.T) {
+	InitRcloneInternal("")
+	tmpDir := t.TempDir()
 
+	// 1. Validation: empty srcPath or missing dir or file instead of dir must fail synchronously
+	if emptyResp := StartSyncInternal("", "", "", tmpDir, "copy"); emptyResp.Success {
+		t.Error("Expected StartSyncInternal with empty srcPath to fail")
+	}
+	missingDir := filepath.Join(tmpDir, "missing_dir")
+	if missResp := StartSyncInternal("", missingDir, "", tmpDir, "copy"); missResp.Success {
+		t.Error("Expected StartSyncInternal with missing local dir to fail")
+	}
+	notADir := filepath.Join(tmpDir, "file.txt")
+	_ = os.WriteFile(notADir, []byte("not a dir"), 0644)
+	if fileResp := StartSyncInternal("", notADir, "", tmpDir, "copy"); fileResp.Success {
+		t.Error("Expected StartSyncInternal with file srcPath to fail")
+	}
 
+	// 2. StatsGroup float64 ETA & counters parsing
+	statsGroupID := "sync_stats_test"
+	sInfo := accounting.StatsGroup(context.Background(), statsGroupID)
+	sInfo.SetTransferQueue(2, 1000)
+	tr := sInfo.NewTransferRemoteSize("test.bin", 500, nil, nil)
+	sInfo.DoneTransferring("test.bin", true)
+	tr.Done(context.Background(), nil)
 
+	jobSnapshot := &TransferJob{
+		ID:     statsGroupID,
+		Status: "running",
+	}
+	applyStatsToJobLocked(jobSnapshot, sInfo)
+	if jobSnapshot.TotalFiles < 1 || jobSnapshot.FilesTransferred != 1 {
+		t.Errorf("Expected FilesTransferred=1 and TotalFiles>=1, got %d / %d", jobSnapshot.FilesTransferred, jobSnapshot.TotalFiles)
+	}
+	sInfo.ResetCounters()
+
+	// 3. Unreadable source directory inside tree must mark sync as failed (stats.Errored detection)
+	if os.Geteuid() != 0 {
+		permSrc := filepath.Join(tmpDir, "perm_src")
+		permSub := filepath.Join(permSrc, "locked_dir")
+		permDst := filepath.Join(tmpDir, "perm_dst")
+		_ = os.MkdirAll(permSub, 0755)
+		_ = os.MkdirAll(permDst, 0755)
+		_ = os.WriteFile(filepath.Join(permSrc, "ok.txt"), []byte("ok"), 0644)
+		_ = os.WriteFile(filepath.Join(permSub, "secret.txt"), []byte("secret"), 0644)
+		if err := os.Chmod(permSub, 0000); err == nil {
+			t.Cleanup(func() { _ = os.Chmod(permSub, 0755) })
+			permResp := StartSyncInternal("", permSrc, "", permDst, "copy")
+			if !permResp.Success {
+				t.Fatalf("StartSyncInternal returned error: %s", permResp.Error)
+			}
+			permJobID := permResp.Data.(*TransferJob).ID
+			var finalPerm TransferJob
+			for i := 0; i < 60; i++ {
+				p := GetTransferProgressInternal(permJobID)
+				if p.Success {
+					finalPerm = *(p.Data.(*TransferJob))
+					if finalPerm.Status == "completed" || finalPerm.Status == "failed" {
+						break
+					}
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+			if finalPerm.Status != "failed" {
+				t.Errorf("Expected sync with unreadable directory to fail instead of silently completing, got status=%q error=%q", finalPerm.Status, finalPerm.Error)
+			}
+		}
+	}
+
+	// 4. ClearCompletedTransfersInternal removes terminal job_* but preserves sync_* jobs
+	srcDir := filepath.Join(tmpDir, "sync_ok_src")
+	dstDir := filepath.Join(tmpDir, "sync_ok_dst")
+	_ = os.MkdirAll(srcDir, 0755)
+	_ = os.MkdirAll(dstDir, 0755)
+	_ = os.WriteFile(filepath.Join(srcDir, "a.txt"), []byte("hello sync"), 0644)
+
+	syncResp := StartSyncInternal("", srcDir, "", dstDir, "copy")
+	if !syncResp.Success {
+		t.Fatalf("StartSyncInternal failed: %s", syncResp.Error)
+	}
+	syncID := syncResp.Data.(*TransferJob).ID
+	for i := 0; i < 50; i++ {
+		p := GetTransferProgressInternal(syncID)
+		if p.Success && p.Data.(*TransferJob).Status == "completed" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	singleSrc := filepath.Join(tmpDir, "single.txt")
+	singleDst := filepath.Join(tmpDir, "single_out.txt")
+	_ = os.WriteFile(singleSrc, []byte("single"), 0644)
+	txResp := StartTransferInternal("", singleSrc, "", singleDst, false)
+	txID := txResp.Data.(*TransferJob).ID
+	for i := 0; i < 50; i++ {
+		p := GetTransferProgressInternal(txID)
+		if p.Success && p.Data.(*TransferJob).Status == "completed" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	clearResp := ClearCompletedTransfersInternal()
+	if !clearResp.Success {
+		t.Fatalf("ClearCompletedTransfersInternal failed: %s", clearResp.Error)
+	}
+	if txAfter := GetTransferProgressInternal(txID); txAfter.Success {
+		t.Errorf("Expected regular transfer job %s to be cleared", txID)
+	}
+	if syncAfter := GetTransferProgressInternal(syncID); !syncAfter.Success {
+		t.Errorf("Expected sync job %s to be preserved across ClearCompletedTransfersInternal, got error: %s", syncID, syncAfter.Error)
+	}
+}
 

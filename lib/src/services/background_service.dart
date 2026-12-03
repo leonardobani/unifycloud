@@ -84,6 +84,8 @@ class AppBackgroundService {
   @visibleForTesting
   final bool Function()? isSupportedOverride;
   bool _isInitialized = false;
+  final Map<String, ({int activeCount, double totalSpeed, int averagePercentage, String formattedSpeed, String? customTitle})>
+      _activeSources = {};
 
   /// Whether the service has been initialized.
   bool get isInitialized => _isInitialized;
@@ -139,18 +141,82 @@ class AppBackgroundService {
     required String formattedSpeed,
     String? customTitle,
     Locale? locale,
+  }) =>
+      _updateSourceProgress(
+        source: 'transfer',
+        activeCount: activeCount,
+        totalSpeed: totalSpeed,
+        averagePercentage: averagePercentage,
+        formattedSpeed: formattedSpeed,
+        customTitle: customTitle,
+        locale: locale,
+      );
+
+  /// Sends live sync metrics to keep the Android foreground service active.
+  Future<void> notifySyncProgress({
+    required int activeCount,
+    required double totalSpeed,
+    required int averagePercentage,
+    required String formattedSpeed,
+    String? customTitle,
+    Locale? locale,
+  }) =>
+      _updateSourceProgress(
+        source: 'sync',
+        activeCount: activeCount,
+        totalSpeed: totalSpeed,
+        averagePercentage: averagePercentage,
+        formattedSpeed: formattedSpeed,
+        customTitle: customTitle,
+        locale: locale,
+      );
+
+  Future<void> _updateSourceProgress({
+    required String source,
+    required int activeCount,
+    required double totalSpeed,
+    required int averagePercentage,
+    required String formattedSpeed,
+    String? customTitle,
+    Locale? locale,
   }) async {
     if (!isSupported) return;
 
+    if (activeCount > 0) {
+      _activeSources[source] = (
+        activeCount: activeCount,
+        totalSpeed: totalSpeed,
+        averagePercentage: averagePercentage,
+        formattedSpeed: formattedSpeed,
+        customTitle: customTitle,
+      );
+    } else {
+      _activeSources.remove(source);
+    }
+
+    final totalActive = _activeSources.values.fold<int>(
+      0,
+      (sum, entry) => sum + entry.activeCount,
+    );
+    if (totalActive <= 0) {
+      await _markSourceIdle(source: source, locale: locale);
+      return;
+    }
+
+    final aggregateSpeed = _activeSources.values.fold<double>(
+      0.0,
+      (sum, entry) => sum + entry.totalSpeed,
+    );
+
     try {
       final running = await _service.isRunning();
-      if (!running && activeCount > 0) {
+      if (!running && totalActive > 0) {
         await _service.startService();
       }
 
       _service.invoke('updateTransferProgress', {
-        'activeCount': activeCount,
-        'totalSpeed': totalSpeed,
+        'activeCount': totalActive,
+        'totalSpeed': aggregateSpeed,
         'averagePercentage': averagePercentage,
         'formattedSpeed': formattedSpeed,
         'title': ?customTitle,
@@ -162,8 +228,23 @@ class AppBackgroundService {
   }
 
   /// Notifies the background service that all active transfers have finished.
-  Future<void> notifyTransfersIdle({Locale? locale}) async {
+  Future<void> notifyTransfersIdle({Locale? locale}) =>
+      _markSourceIdle(source: 'transfer', locale: locale);
+
+  /// Notifies the background service that all active sync jobs have finished.
+  Future<void> notifySyncIdle({Locale? locale}) =>
+      _markSourceIdle(source: 'sync', locale: locale);
+
+  Future<void> _markSourceIdle({
+    required String source,
+    Locale? locale,
+  }) async {
     if (!isSupported) return;
+
+    _activeSources.remove(source);
+    if (_activeSources.isNotEmpty) {
+      return;
+    }
 
     try {
       final running = await _service.isRunning();

@@ -2495,4 +2495,30 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get apply => 'تطبيق';
+
+  @override
+  String get syncInterruptedByRestart =>
+      'انقطعت المزامنة عند إغلاق التطبيق. اضغط مزامنة الآن للاستئناف.';
+
+  @override
+  String get syncProgressLost => 'فُقد الاتصال بمهمة المزامنة في الخلفية.';
+
+  @override
+  String get syncDestinationDiskNotConnected =>
+      'القرص الهدف غير متصل أو غير مثبت.';
+
+  @override
+  String get syncDestinationDiskReadOnly =>
+      'القرص الهدف للقراءة فقط ولا يمكن استخدامه للنسخ الاحتياطي.';
+
+  @override
+  String get syncDeviceDiskOffline => 'قرص غير متصل';
+
+  @override
+  String syncFilesProgress(int done, int total) {
+    return '$done/$total ملفات';
+  }
+
+  @override
+  String get syncScanningFiles => 'جارٍ فحص الملفات...';
 }
