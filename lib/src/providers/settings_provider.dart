@@ -154,6 +154,11 @@ class SettingsNotifier extends Notifier<AppSettings> {
     await _persist(state.copyWith(dualPaneEnabled: enabled));
   }
 
+  /// Updates speculative subfolder preloading preference for File Explorer.
+  Future<void> setNavigationPrefetchMode(NavigationPrefetchMode mode) async {
+    await _persist(state.copyWith(navigationPrefetchMode: mode));
+  }
+
   /// Updates which quick shortcuts are displayed in the wide-screen sidebar.
   Future<void> setSidebarShortcuts(Set<SidebarShortcut> shortcuts) async {
     await _persist(state.copyWith(sidebarShortcuts: shortcuts));

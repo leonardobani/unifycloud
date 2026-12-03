@@ -14,6 +14,7 @@ import '../models/device_mount.dart';
 import '../models/sync_rule_model.dart';
 import '../models/transfer_models.dart';
 import '../services/background_service.dart';
+import '../services/directory_cache_service.dart';
 import '../services/notification_service.dart';
 import '../services/rclone_service.dart';
 import '../services/secure_config_service.dart';
@@ -649,6 +650,13 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
                 locale: settings.locale,
               ),
             );
+          }
+          if (rule.remote.isNotEmpty) {
+            try {
+              ref
+                  .read(directoryCacheServiceProvider)
+                  .invalidateSubtree(rule.remote, rule.remotePath);
+            } catch (_) {}
           }
           if (!DeviceMount.isDeviceMountRemoteName(rule.remote) &&
               rule.remote.isNotEmpty) {

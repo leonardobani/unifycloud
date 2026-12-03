@@ -2630,4 +2630,28 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get navigationPrefetchTitle => 'Preload subfolders';
+
+  @override
+  String get prefetchModeOff => 'Off';
+
+  @override
+  String get prefetchModeBalanced => 'Balanced';
+
+  @override
+  String get prefetchModeAggressive => 'Aggressive';
+
+  @override
+  String get prefetchModeOffDesc =>
+      'Load folders only when opened (visited folders stay cached in RAM).';
+
+  @override
+  String get prefetchModeBalancedDesc =>
+      'Preloads visible subfolders and hovered folders in RAM for instant navigation.';
+
+  @override
+  String get prefetchModeAggressiveDesc =>
+      'Preloads more subfolders and nested levels ahead of time for the fastest browsing.';
 }

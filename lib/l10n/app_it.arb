@@ -740,5 +740,12 @@
   "syncScheduledTimeLabel": "Orario giornaliero",
   "syncScheduledTimeHint": "Tocca per scegliere a che ora avviare la sincronizzazione ogni giorno",
   "trayStatusSyncing": "{count, plural, =1{Sincronizzazione ({detail})} other{Sincronizzazione di {count} regole ({detail})}}",
-  "trayStatusSyncingSimple": "{count, plural, =1{Sincronizzazione in corso} other{Sincronizzazione di {count} regole}}"
+  "trayStatusSyncingSimple": "{count, plural, =1{Sincronizzazione in corso} other{Sincronizzazione di {count} regole}}",
+  "navigationPrefetchTitle": "Precarica sottocartelle",
+  "prefetchModeOff": "Disattivo",
+  "prefetchModeBalanced": "Bilanciato",
+  "prefetchModeAggressive": "Aggressivo",
+  "prefetchModeOffDesc": "Carica le cartelle solo all'apertura (le cartelle già visitate restano in cache RAM).",
+  "prefetchModeBalancedDesc": "Precarica in RAM le sottocartelle visibili e quelle al passaggio del mouse per una navigazione istantanea.",
+  "prefetchModeAggressiveDesc": "Precarica più sottocartelle e livelli annidati in anticipo per la massima velocità di navigazione."
 }

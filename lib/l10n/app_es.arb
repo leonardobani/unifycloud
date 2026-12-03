@@ -740,5 +740,12 @@
   "syncScheduledTimeLabel": "Hora programada del día",
   "syncScheduledTimeHint": "Toca para elegir cuándo ejecutar la regla cada día",
   "trayStatusSyncing": "{count, plural, =1{Sincronizando ({detail})} other{Sincronizando {count} reglas ({detail})}}",
-  "trayStatusSyncingSimple": "{count, plural, =1{Sincronización en curso} other{Sincronizando {count} reglas}}"
+  "trayStatusSyncingSimple": "{count, plural, =1{Sincronización en curso} other{Sincronizando {count} reglas}}",
+  "navigationPrefetchTitle": "Precargar subcarpetas",
+  "prefetchModeOff": "Desactivado",
+  "prefetchModeBalanced": "Equilibrado",
+  "prefetchModeAggressive": "Agresivo",
+  "prefetchModeOffDesc": "Carga las carpetas solo al abrirlas (las carpetas visitadas siguen en caché RAM).",
+  "prefetchModeBalancedDesc": "Precarga en RAM las subcarpetas visibles y al pasar el cursor para navegar al instante.",
+  "prefetchModeAggressiveDesc": "Precarga más subcarpetas y niveles anidados con antelación para la navegación más rápida."
 }

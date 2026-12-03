@@ -2627,4 +2627,28 @@ class AppLocalizationsAr extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get navigationPrefetchTitle => 'التحميل المسبق للمجلدات الفرعية';
+
+  @override
+  String get prefetchModeOff => 'إيقاف';
+
+  @override
+  String get prefetchModeBalanced => 'متوازن';
+
+  @override
+  String get prefetchModeAggressive => 'سريع جداً';
+
+  @override
+  String get prefetchModeOffDesc =>
+      'تحميل المجلدات عند فتحها فقط (تبقى المجلدات التي تمت زيارتها مخزنة مؤقتاً في الذاكرة).';
+
+  @override
+  String get prefetchModeBalancedDesc =>
+      'يحمل المجلدات الفرعية المرئية والتي يُمرَّر المؤشر فوقها في الذاكرة لتنقل فوري.';
+
+  @override
+  String get prefetchModeAggressiveDesc =>
+      'يحمل المزيد من المجلدات الفرعية والمستويات المتداخلة مسبقاً لأسرع تصفح ممكن.';
 }

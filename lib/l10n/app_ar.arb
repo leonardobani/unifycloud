@@ -740,5 +740,12 @@
   "syncScheduledTimeLabel": "الوقت اليومي المحدد",
   "syncScheduledTimeHint": "اضغط لاختيار وقت التشغيل اليومي",
   "trayStatusSyncing": "{count, plural, =1{جارٍ المزامنة ({detail})} other{جارٍ مزامنة {count} قواعد ({detail})}}",
-  "trayStatusSyncingSimple": "{count, plural, =1{المزامنة قيد التقدم} other{جارٍ مزامنة {count} قواعد}}"
+  "trayStatusSyncingSimple": "{count, plural, =1{المزامنة قيد التقدم} other{جارٍ مزامنة {count} قواعد}}",
+  "navigationPrefetchTitle": "التحميل المسبق للمجلدات الفرعية",
+  "prefetchModeOff": "إيقاف",
+  "prefetchModeBalanced": "متوازن",
+  "prefetchModeAggressive": "سريع جداً",
+  "prefetchModeOffDesc": "تحميل المجلدات عند فتحها فقط (تبقى المجلدات التي تمت زيارتها مخزنة مؤقتاً في الذاكرة).",
+  "prefetchModeBalancedDesc": "يحمل المجلدات الفرعية المرئية والتي يُمرَّر المؤشر فوقها في الذاكرة لتنقل فوري.",
+  "prefetchModeAggressiveDesc": "يحمل المزيد من المجلدات الفرعية والمستويات المتداخلة مسبقاً لأسرع تصفح ممكن."
 }

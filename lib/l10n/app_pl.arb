@@ -740,5 +740,12 @@
   "syncScheduledTimeLabel": "Zaplanowana godzina",
   "syncScheduledTimeHint": "Kliknij, aby wybrać godzinę codziennego uruchomienia",
   "trayStatusSyncing": "{count, plural, =1{Synchronizacja ({detail})} other{Synchronizacja {count} reguł ({detail})}}",
-  "trayStatusSyncingSimple": "{count, plural, =1{Trwa synchronizacja} other{Synchronizacja {count} reguł}}"
+  "trayStatusSyncingSimple": "{count, plural, =1{Trwa synchronizacja} other{Synchronizacja {count} reguł}}",
+  "navigationPrefetchTitle": "Wstępne ładowanie podfolderów",
+  "prefetchModeOff": "Wyłączone",
+  "prefetchModeBalanced": "Zrównoważone",
+  "prefetchModeAggressive": "Agresywne",
+  "prefetchModeOffDesc": "Ładuje foldery dopiero po otwarciu (odwiedzone foldery pozostają w pamięci RAM).",
+  "prefetchModeBalancedDesc": "Wstępnie ładuje widoczne i wskazane kursorem podfoldery w RAM dla natychmiastowej nawigacji.",
+  "prefetchModeAggressiveDesc": "Wstępnie ładuje więcej podfolderów i zagnieżdżonych poziomów dla najszybszego przeglądania."
 }

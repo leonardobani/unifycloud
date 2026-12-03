@@ -4551,6 +4551,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count, plural, =1{Syncing in progress} other{Syncing {count} rules}}'**
   String trayStatusSyncingSimple(int count);
+
+  /// Settings row title controlling background speculative subfolder prefetching.
+  ///
+  /// In en, this message translates to:
+  /// **'Preload subfolders'**
+  String get navigationPrefetchTitle;
+
+  /// Option disabling background subfolder prefetching.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get prefetchModeOff;
+
+  /// Default balanced background subfolder prefetching mode.
+  ///
+  /// In en, this message translates to:
+  /// **'Balanced'**
+  String get prefetchModeBalanced;
+
+  /// Aggressive background subfolder prefetching mode with deeper lookahead.
+  ///
+  /// In en, this message translates to:
+  /// **'Aggressive'**
+  String get prefetchModeAggressive;
+
+  /// Description shown when subfolder preloading is off.
+  ///
+  /// In en, this message translates to:
+  /// **'Load folders only when opened (visited folders stay cached in RAM).'**
+  String get prefetchModeOffDesc;
+
+  /// Description shown when subfolder preloading is balanced.
+  ///
+  /// In en, this message translates to:
+  /// **'Preloads visible subfolders and hovered folders in RAM for instant navigation.'**
+  String get prefetchModeBalancedDesc;
+
+  /// Description shown when subfolder preloading is aggressive.
+  ///
+  /// In en, this message translates to:
+  /// **'Preloads more subfolders and nested levels ahead of time for the fastest browsing.'**
+  String get prefetchModeAggressiveDesc;
 }
 
 class _AppLocalizationsDelegate

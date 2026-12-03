@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/cloud_models.dart';
 import '../models/device_mount.dart';
+import '../services/directory_cache_service.dart';
 import '../services/rclone_service.dart';
 import '../services/secure_config_service.dart';
 import '../utils/token_utils.dart';
@@ -112,6 +113,11 @@ class CloudAccountsNotifier extends Notifier<CloudAccountsState> {
         }),
       );
       state = state.copyWith(isLoading: false, remotes: remotesWithQuota);
+      try {
+        ref
+            .read(directoryCacheServiceProvider)
+            .prewarmRemotes(remotesWithQuota.map((r) => r.name));
+      } catch (_) {}
     } catch (e) {
       state = state.copyWith(isLoading: false, error: e.toString());
     }
@@ -143,6 +149,9 @@ class CloudAccountsNotifier extends Notifier<CloudAccountsState> {
         await _rcloneService.exportConfigInMemory(),
       );
       await _secureConfigService.saveEncryptedConfig(exportedIni);
+      try {
+        ref.read(directoryCacheServiceProvider).invalidateRemote(name);
+      } catch (_) {}
 
       await loadRemotes();
     } catch (e) {
@@ -160,6 +169,9 @@ class CloudAccountsNotifier extends Notifier<CloudAccountsState> {
         await _rcloneService.exportConfigInMemory(),
       );
       await _secureConfigService.saveEncryptedConfig(exportedIni);
+      try {
+        ref.read(directoryCacheServiceProvider).invalidateRemote(name);
+      } catch (_) {}
 
       await loadRemotes();
     } catch (e) {

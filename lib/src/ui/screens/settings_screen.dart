@@ -494,6 +494,34 @@ class SettingsScreen extends ConsumerWidget {
     }
   }
 
+  String _prefetchModeLabel(
+    NavigationPrefetchMode mode,
+    AppLocalizations l10n,
+  ) {
+    switch (mode) {
+      case NavigationPrefetchMode.off:
+        return l10n.prefetchModeOff;
+      case NavigationPrefetchMode.balanced:
+        return l10n.prefetchModeBalanced;
+      case NavigationPrefetchMode.aggressive:
+        return l10n.prefetchModeAggressive;
+    }
+  }
+
+  String _prefetchModeDesc(
+    NavigationPrefetchMode mode,
+    AppLocalizations l10n,
+  ) {
+    switch (mode) {
+      case NavigationPrefetchMode.off:
+        return l10n.prefetchModeOffDesc;
+      case NavigationPrefetchMode.balanced:
+        return l10n.prefetchModeBalancedDesc;
+      case NavigationPrefetchMode.aggressive:
+        return l10n.prefetchModeAggressiveDesc;
+    }
+  }
+
   Widget _buildSectionHeader({
     required Widget icon,
     required String title,
@@ -736,6 +764,40 @@ class SettingsScreen extends ConsumerWidget {
               settings,
               notifier,
               l10n,
+            ),
+          ),
+          const Divider(height: 1),
+          _buildResponsiveSettingRow(
+            context: context,
+            leadingIcon: Icons.bolt_outlined,
+            title: l10n.navigationPrefetchTitle,
+            subtitle: Text(
+              _prefetchModeDesc(settings.navigationPrefetchMode, l10n),
+              style: const TextStyle(fontSize: 12),
+            ),
+            controlBuilder: (isCompact) => _wrapCompactDropdown(
+              context,
+              isCompact: isCompact,
+              child: DropdownButton<NavigationPrefetchMode>(
+                key: const ValueKey('settings_navigation_prefetch_dropdown'),
+                value: settings.navigationPrefetchMode,
+                isExpanded: isCompact,
+                underline: const SizedBox.shrink(),
+                items: NavigationPrefetchMode.values.map((mode) {
+                  return DropdownMenuItem<NavigationPrefetchMode>(
+                    value: mode,
+                    child: Text(
+                      _prefetchModeLabel(mode, l10n),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  );
+                }).toList(),
+                onChanged: (val) {
+                  if (val != null) {
+                    notifier.setNavigationPrefetchMode(val);
+                  }
+                },
+              ),
             ),
           ),
           const Divider(height: 1),

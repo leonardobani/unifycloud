@@ -87,6 +87,9 @@ class _SpyPaneNotifier extends Notifier<FileExplorerState>
   }
 
   @override
+  void prefetchFolderOnHover(String folderPath) {}
+
+  @override
   Future<void> openRemote(String remote, {String path = ''}) async {
     openRemoteCalls.add((remote: remote, path: path));
     state = state.copyWith(currentRemote: remote, currentPath: path);

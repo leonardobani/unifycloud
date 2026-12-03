@@ -1482,7 +1482,8 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                         if (isLocalBacked && !hasStorageAccess)
                           _buildStoragePermissionBanner(context, ref, l10n),
                         _buildClipboardBanner(context, ref, state),
-                        if (state.isLoading && state.items.isNotEmpty)
+                        if ((state.isLoading || state.isRefreshing) &&
+                            state.items.isNotEmpty)
                           const LinearProgressIndicator(minHeight: 3),
                         Expanded(
                           child: _buildContent(context, state, longPressAction),
@@ -1713,7 +1714,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
       );
     }
 
-    if (state.isLoading) {
+    if (state.isLoading && state.items.isEmpty) {
       return Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -1913,25 +1914,33 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
             child: itemTile,
           );
 
-          // If the item is a directory, wrap it with a DragTarget to allow dropping files into it
+          // If the item is a directory, wrap it with hover prefetch + DragTarget to allow dropping files into it
           if (item.isDir) {
-            return DragTarget<PaneDragData>(
-              onWillAcceptWithDetails: (details) {
-                return details.data.sourceRemote != state.currentRemote ||
-                    !details.data.items.any((i) => i.path == item.path);
+            return _FolderHoverPrefetchRegion(
+              folderKey: '${state.currentRemote}:${item.path}',
+              onHoverIntent: () {
+                ref
+                    .read(widget.provider.notifier)
+                    .prefetchFolderOnHover(item.path);
               },
-              onAcceptWithDetails: (details) {
-                _handleDroppedData(details.data, targetFolderPath: item.path);
-              },
-              builder: (context, candidateData, rejectedData) {
-                final isFolderHovered = candidateData.isNotEmpty;
-                return Material(
-                  color: isFolderHovered
-                      ? colorScheme.primary.withValues(alpha: 0.15)
-                      : Colors.transparent,
-                  child: draggableItem,
-                );
-              },
+              child: DragTarget<PaneDragData>(
+                onWillAcceptWithDetails: (details) {
+                  return details.data.sourceRemote != state.currentRemote ||
+                      !details.data.items.any((i) => i.path == item.path);
+                },
+                onAcceptWithDetails: (details) {
+                  _handleDroppedData(details.data, targetFolderPath: item.path);
+                },
+                builder: (context, candidateData, rejectedData) {
+                  final isFolderHovered = candidateData.isNotEmpty;
+                  return Material(
+                    color: isFolderHovered
+                        ? colorScheme.primary.withValues(alpha: 0.15)
+                        : Colors.transparent,
+                    child: draggableItem,
+                  );
+                },
+              ),
             );
           }
 
@@ -2073,30 +2082,38 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
         );
 
         if (item.isDir) {
-          return DragTarget<PaneDragData>(
-            onWillAcceptWithDetails: (details) {
-              return details.data.sourceRemote != state.currentRemote ||
-                  !details.data.items.any((i) => i.path == item.path);
+          return _FolderHoverPrefetchRegion(
+            folderKey: '${state.currentRemote}:${item.path}',
+            onHoverIntent: () {
+              ref
+                  .read(widget.provider.notifier)
+                  .prefetchFolderOnHover(item.path);
             },
-            onAcceptWithDetails: (details) {
-              _handleDroppedData(details.data, targetFolderPath: item.path);
-            },
-            builder: (context, candidateData, rejectedData) {
-              final isFolderHovered = candidateData.isNotEmpty;
-              if (!isFolderHovered) {
-                return draggableGrid;
-              }
-              return DecoratedBox(
-                decoration: BoxDecoration(
-                  border: Border.all(
-                    color: Theme.of(context).colorScheme.primary,
-                    width: 2,
+            child: DragTarget<PaneDragData>(
+              onWillAcceptWithDetails: (details) {
+                return details.data.sourceRemote != state.currentRemote ||
+                    !details.data.items.any((i) => i.path == item.path);
+              },
+              onAcceptWithDetails: (details) {
+                _handleDroppedData(details.data, targetFolderPath: item.path);
+              },
+              builder: (context, candidateData, rejectedData) {
+                final isFolderHovered = candidateData.isNotEmpty;
+                if (!isFolderHovered) {
+                  return draggableGrid;
+                }
+                return DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border.all(
+                      color: Theme.of(context).colorScheme.primary,
+                      width: 2,
+                    ),
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: draggableGrid,
-              );
-            },
+                  child: draggableGrid,
+                );
+              },
+            ),
           );
         }
 
@@ -2471,6 +2488,71 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Debounces desktop pointer hover over a directory tile (~120 ms) before
+/// triggering elevated-priority speculative folder prefetching.
+class _FolderHoverPrefetchRegion extends StatefulWidget {
+  const _FolderHoverPrefetchRegion({
+    required this.folderKey,
+    required this.onHoverIntent,
+    required this.child,
+  });
+
+  final String folderKey;
+  final VoidCallback onHoverIntent;
+  final Widget child;
+
+  @override
+  State<_FolderHoverPrefetchRegion> createState() =>
+      _FolderHoverPrefetchRegionState();
+}
+
+class _FolderHoverPrefetchRegionState
+    extends State<_FolderHoverPrefetchRegion> {
+  static const Duration _hoverDelay = Duration(milliseconds: 120);
+  Timer? _timer;
+
+  void _startTimer() {
+    _timer?.cancel();
+    _timer = Timer(_hoverDelay, () {
+      if (mounted) {
+        widget.onHoverIntent();
+      }
+    });
+  }
+
+  void _cancelTimer() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  @override
+  void didUpdateWidget(covariant _FolderHoverPrefetchRegion oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.folderKey != widget.folderKey) {
+      _cancelTimer();
+    }
+  }
+
+  @override
+  void dispose() {
+    _cancelTimer();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      onEnter: (event) {
+        if (event.buttons == 0) {
+          _startTimer();
+        }
+      },
+      onExit: (_) => _cancelTimer(),
+      child: widget.child,
     );
   }
 }

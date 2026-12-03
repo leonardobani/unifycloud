@@ -1516,4 +1516,58 @@ func TestStartSyncInternal_ReverseAndBidirectionalMirror(t *testing.T) {
 	}
 }
 
+func TestListDirectoryInternal_CachedRootFsAndInvalidation(t *testing.T) {
+	InitRcloneInternal("")
+	tmpDir := t.TempDir()
+
+	rootA := filepath.Join(tmpDir, "root_a")
+	rootB := filepath.Join(tmpDir, "root_b")
+	_ = os.MkdirAll(filepath.Join(rootA, "Sub1", "Deep"), 0755)
+	_ = os.MkdirAll(rootB, 0755)
+	_ = os.WriteFile(filepath.Join(rootA, "Sub1", "Deep", "leaf.txt"), []byte("leaf-a"), 0644)
+	_ = os.WriteFile(filepath.Join(rootB, "from_b.txt"), []byte("root-b"), 0644)
+
+	optsA, _ := json.Marshal(map[string]string{"root": rootA})
+	if resp := SetRemoteConfigInternal("cached_rem", "local", string(optsA)); !resp.Success {
+		t.Fatalf("SetRemoteConfigInternal A failed: %s", resp.Error)
+	}
+	defer DeleteRemoteInternal("cached_rem")
+
+	// 1. Listing nested directories uses cached root Fs and returns accurate relative paths
+	listDeep := ListDirectoryInternal("cached_rem", "Sub1/Deep")
+	if !listDeep.Success {
+		t.Fatalf("ListDirectoryInternal Sub1/Deep failed: %s", listDeep.Error)
+	}
+	itemsDeep := listDeep.Data.([]FileItem)
+	if len(itemsDeep) != 1 || itemsDeep[0].Name != "leaf.txt" || itemsDeep[0].Path != "Sub1/Deep/leaf.txt" {
+		t.Fatalf("Unexpected nested listing: %+v", itemsDeep)
+	}
+
+	// 2. MakeDir + DeleteFile share the cached root Fs seamlessly
+	if mkResp := MakeDirInternal("cached_rem", "Sub1/Created"); !mkResp.Success {
+		t.Fatalf("MakeDirInternal failed: %s", mkResp.Error)
+	}
+	if _, err := os.Stat(filepath.Join(rootA, "Sub1", "Created")); err != nil {
+		t.Fatalf("Expected Sub1/Created to exist on disk: %v", err)
+	}
+	if delResp := DeleteFileInternal("cached_rem", "Sub1/Created"); !delResp.Success {
+		t.Fatalf("DeleteFileInternal failed: %s", delResp.Error)
+	}
+
+	// 3. Reconfiguring remote clears cached root Fs immediately
+	optsB, _ := json.Marshal(map[string]string{"root": rootB})
+	if resp := SetRemoteConfigInternal("cached_rem", "local", string(optsB)); !resp.Success {
+		t.Fatalf("SetRemoteConfigInternal B failed: %s", resp.Error)
+	}
+	listB := ListDirectoryInternal("cached_rem", "")
+	if !listB.Success {
+		t.Fatalf("ListDirectoryInternal after reconfigure failed: %s", listB.Error)
+	}
+	itemsB := listB.Data.([]FileItem)
+	if len(itemsB) != 1 || itemsB[0].Name != "from_b.txt" {
+		t.Fatalf("Expected updated root_b contents after cache invalidation, got %+v", itemsB)
+	}
+}
+
+
 

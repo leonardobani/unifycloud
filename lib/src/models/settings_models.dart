@@ -32,6 +32,18 @@ enum SidebarShortcut {
   settings,
 }
 
+/// Controls speculative background subfolder preloading in File Explorer.
+enum NavigationPrefetchMode {
+  /// Disables speculative background prefetching (visited-folder LRU cache still applies).
+  off,
+
+  /// Pre-warms remote roots, preloads top 12 subfolders (+ Depth 2 on lean folders), and desktop hover prefetch.
+  balanced,
+
+  /// Pre-warms remote roots and aggressively preloads Depth 1 & Depth 2 subtrees.
+  aggressive,
+}
+
 /// Representation of user-configurable application preferences.
 class AppSettings {
   static const Set<SidebarShortcut> defaultSidebarShortcuts = {
@@ -61,6 +73,7 @@ class AppSettings {
     this.errorNotificationsEnabled = true,
     this.language = 'en',
     this.longPressAction = LongPressAction.select,
+    this.navigationPrefetchMode = NavigationPrefetchMode.balanced,
   });
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -86,6 +99,15 @@ class AppSettings {
     for (final action in LongPressAction.values) {
       if (action.name == longPressStr) {
         longPressAction = action;
+        break;
+      }
+    }
+
+    NavigationPrefetchMode prefetchMode = NavigationPrefetchMode.balanced;
+    final prefetchStr = json['navigation_prefetch_mode'] as String?;
+    for (final candidate in NavigationPrefetchMode.values) {
+      if (candidate.name == prefetchStr) {
+        prefetchMode = candidate;
         break;
       }
     }
@@ -134,6 +156,7 @@ class AppSettings {
           json['error_notifications_enabled'] as bool? ?? true,
       language: json['language'] as String? ?? 'en',
       longPressAction: longPressAction,
+      navigationPrefetchMode: prefetchMode,
     );
   }
   final ThemeMode themeMode;
@@ -155,6 +178,7 @@ class AppSettings {
   final bool errorNotificationsEnabled;
   final String language; // 'en', 'it', 'fr', 'pl', 'es', 'ar', or 'system'
   final LongPressAction longPressAction;
+  final NavigationPrefetchMode navigationPrefetchMode;
 
   static const Set<String> supportedLanguageCodes = {
     'en',
@@ -202,6 +226,7 @@ class AppSettings {
     bool? errorNotificationsEnabled,
     String? language,
     LongPressAction? longPressAction,
+    NavigationPrefetchMode? navigationPrefetchMode,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
@@ -232,6 +257,8 @@ class AppSettings {
           errorNotificationsEnabled ?? this.errorNotificationsEnabled,
       language: language ?? this.language,
       longPressAction: longPressAction ?? this.longPressAction,
+      navigationPrefetchMode:
+          navigationPrefetchMode ?? this.navigationPrefetchMode,
     );
   }
 
@@ -256,6 +283,7 @@ class AppSettings {
       'error_notifications_enabled': errorNotificationsEnabled,
       'language': language,
       'long_press_action': longPressAction.name,
+      'navigation_prefetch_mode': navigationPrefetchMode.name,
     };
   }
 
@@ -281,7 +309,8 @@ class AppSettings {
         other.syncNotificationsEnabled == syncNotificationsEnabled &&
         other.errorNotificationsEnabled == errorNotificationsEnabled &&
         other.language == language &&
-        other.longPressAction == longPressAction;
+        other.longPressAction == longPressAction &&
+        other.navigationPrefetchMode == navigationPrefetchMode;
   }
 
   @override
@@ -305,5 +334,6 @@ class AppSettings {
         errorNotificationsEnabled,
         language,
         longPressAction,
+        navigationPrefetchMode,
       );
 }

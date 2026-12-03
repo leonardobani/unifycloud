@@ -10,6 +10,7 @@ import '../../l10n/l10n_extension.dart';
 import '../models/cloud_error.dart';
 import '../models/transfer_models.dart';
 import '../services/background_service.dart';
+import '../services/directory_cache_service.dart';
 import '../services/file_opener_service.dart';
 import '../services/notification_service.dart';
 import '../services/rclone_service.dart';
@@ -357,6 +358,7 @@ class TransferNotifier extends Notifier<TransferState> {
             previous != null &&
             previous != TransferStatus.completed) {
           _completedInBatch.add(job);
+          _invalidateTransferCache(job);
         } else if (job.status == TransferStatus.failed &&
             previous != TransferStatus.failed &&
             settings.errorNotificationsEnabled) {
@@ -388,6 +390,26 @@ class TransferNotifier extends Notifier<TransferState> {
         _lastKnownStatuses[job.id] = job.status;
       }
     }
+  }
+
+  void _invalidateTransferCache(TransferJob job) {
+    try {
+      final cache = ref.read(directoryCacheServiceProvider);
+      if (job.dstRemote.isNotEmpty) {
+        final dstDir = p.dirname(DirectoryCacheService.normalizePath(job.dstPath));
+        cache.invalidateDirectory(
+          job.dstRemote,
+          (dstDir == '.' || dstDir == '/') ? '' : dstDir,
+        );
+      }
+      if (job.isMove && job.srcRemote.isNotEmpty) {
+        final srcDir = p.dirname(DirectoryCacheService.normalizePath(job.srcPath));
+        cache.invalidateDirectory(
+          job.srcRemote,
+          (srcDir == '.' || srcDir == '/') ? '' : srcDir,
+        );
+      }
+    } catch (_) {}
   }
 
   void _checkPollingStatus() {

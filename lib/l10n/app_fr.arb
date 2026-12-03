@@ -740,5 +740,12 @@
   "syncScheduledTimeLabel": "Heure planifiée",
   "syncScheduledTimeHint": "Appuyez pour choisir l'heure d'exécution quotidienne",
   "trayStatusSyncing": "{count, plural, =1{Synchronisation ({detail})} other{Synchronisation de {count} règles ({detail})}}",
-  "trayStatusSyncingSimple": "{count, plural, =1{Synchronisation en cours} other{Synchronisation de {count} règles}}"
+  "trayStatusSyncingSimple": "{count, plural, =1{Synchronisation en cours} other{Synchronisation de {count} règles}}",
+  "navigationPrefetchTitle": "Précharger les sous-dossiers",
+  "prefetchModeOff": "Désactivé",
+  "prefetchModeBalanced": "Équilibré",
+  "prefetchModeAggressive": "Agressif",
+  "prefetchModeOffDesc": "Charge les dossiers uniquement à l'ouverture (les dossiers visités restent en cache RAM).",
+  "prefetchModeBalancedDesc": "Précharge en RAM les sous-dossiers visibles et survolés pour une navigation instantanée.",
+  "prefetchModeAggressiveDesc": "Précharge davantage de sous-dossiers et de niveaux imbriqués à l'avance pour une navigation ultra-rapide."
 }

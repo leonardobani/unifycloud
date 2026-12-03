@@ -25,6 +25,7 @@ import (
 	"github.com/rclone/rclone/cmd/bisync/bilib"
 	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/accounting"
+	"github.com/rclone/rclone/fs/cache"
 	"github.com/rclone/rclone/fs/config"
 	"github.com/rclone/rclone/fs/config/configfile"
 	"github.com/rclone/rclone/fs/config/obscure"
@@ -380,6 +381,7 @@ func InitRcloneInternal(configPath string) Response {
 	})
 
 	cfg := strings.TrimSpace(configPath)
+	cache.Clear()
 	if cfg != "" {
 		config.SetConfigPath(cfg)
 		configfile.Install()
@@ -409,6 +411,7 @@ func LoadConfigInMemoryInternal(content string) Response {
 		return ResponseError(fmt.Errorf("failed to parse INI config: %w", err))
 	}
 	config.SetData(currentMemStorage)
+	cache.Clear()
 
 	return ResponseSuccess(map[string]interface{}{
 		"message": "Config loaded into memory successfully",
@@ -485,6 +488,7 @@ func SetRemoteConfigInternal(remoteName, remoteType, optionsJson string) Respons
 	for k, v := range opts {
 		currentMemStorage.SetValue(rName, k, v)
 	}
+	cache.ClearConfig(rName)
 
 	return ResponseSuccess(map[string]string{
 		"message": "Remote configured successfully",
@@ -501,6 +505,7 @@ func DeleteRemoteInternal(remoteName string) Response {
 	if currentMemStorage != nil {
 		currentMemStorage.DeleteSection(rName)
 	}
+	cache.ClearConfig(rName)
 	return ResponseSuccess(map[string]string{
 		"message": "Remote deleted from config",
 		"remote":  rName,
@@ -538,11 +543,54 @@ type AboutInfo struct {
 	Free  int64 `json:"free"`
 }
 
-func GetRemoteAboutInternal(remote string) Response {
-	target := makeFsTarget(remote, "")
-	ctx := context.Background()
+// resolveRemoteFsAndRelPath returns a cached root fs.Fs for named remotes (keeping
+// Google Drive dircache, SFTP SSH sessions, and HTTP pools warm across clicks) along
+// with the relative path inside that Fs. Falls back to fs.NewFs for raw local paths.
+func resolveRemoteFsAndRelPath(ctx context.Context, remote, p string) (fs.Fs, string, string, error) {
+	trimmedRemote := strings.TrimSpace(remote)
+	raw := strings.TrimSpace(p)
+	target := makeFsTarget(trimmedRemote, raw)
 
-	f, err := fs.NewFs(ctx, target)
+	if trimmedRemote == "" {
+		f, err := fs.NewFs(ctx, target)
+		return f, "", target, err
+	}
+
+	// If remote already embeds a subpath (e.g. "gdrive:folder"), fall back to NewFs
+	if strings.Contains(trimmedRemote, ":") {
+		f, err := fs.NewFs(ctx, target)
+		return f, "", target, err
+	}
+
+	relPath := strings.Trim(raw, "/")
+	if isLocalRemote(trimmedRemote) {
+		base := getLocalBaseDir(trimmedRemote)
+		if base != "/" && raw != "" {
+			normBase := strings.TrimRight(strings.ReplaceAll(base, `\`, "/"), "/")
+			normRaw := strings.ReplaceAll(raw, `\`, "/")
+			if normRaw == normBase {
+				relPath = ""
+			} else if strings.HasPrefix(normRaw, normBase+"/") {
+				relPath = strings.Trim(strings.TrimPrefix(normRaw, normBase+"/"), "/")
+			} else if strings.HasPrefix(normRaw, "/") {
+				// Absolute path outside the local remote's base root
+				f, err := fs.NewFs(ctx, target)
+				return f, "", target, err
+			}
+		}
+	}
+
+	rootTarget := makeFsTarget(trimmedRemote, "")
+	fRoot, err := cache.Get(ctx, rootTarget)
+	if err != nil {
+		return nil, "", target, err
+	}
+	return fRoot, relPath, target, nil
+}
+
+func GetRemoteAboutInternal(remote string) Response {
+	ctx := context.Background()
+	f, _, target, err := resolveRemoteFsAndRelPath(ctx, remote, "")
 	if err != nil {
 		return ResponseError(fmt.Errorf("failed to open remote %q: %w", target, err))
 	}
@@ -578,10 +626,9 @@ func GetRemoteAboutInternal(remote string) Response {
 }
 
 func ListDirectoryInternal(remote, dirPath string) Response {
-	target := makeFsTarget(remote, dirPath)
 	ctx := context.Background()
 
-	f, err := fs.NewFs(ctx, target)
+	f, listDir, target, err := resolveRemoteFsAndRelPath(ctx, remote, dirPath)
 	if err != nil {
 		return ResponseError(fmt.Errorf("failed to access remote %q: %w", target, err))
 	}
@@ -594,7 +641,7 @@ func ListDirectoryInternal(remote, dirPath string) Response {
 
 	cleanDir := strings.Trim(dirPath, "/")
 
-	err = operations.ListJSON(ctx, f, "", opt, func(item *operations.ListJSONItem) error {
+	err = operations.ListJSON(ctx, f, listDir, opt, func(item *operations.ListJSONItem) error {
 		modTime := ""
 		if !item.ModTime.When.IsZero() {
 			modTime = item.ModTime.When.Format("2006-01-02T15:04:05Z07:00")
@@ -691,6 +738,35 @@ func CopyFileInternal(srcRemote, srcPath, dstRemote, dstPath string) Response {
 func DeleteFileInternal(remote, filePath string) Response {
 	ctx := context.Background()
 	trimmed := strings.TrimSpace(filePath)
+	trimmedRemote := strings.TrimSpace(remote)
+
+	if trimmedRemote != "" && !strings.Contains(trimmedRemote, ":") {
+		fRoot, relPath, target, err := resolveRemoteFsAndRelPath(ctx, trimmedRemote, trimmed)
+		if err != nil {
+			return ResponseError(fmt.Errorf("failed to open remote %q: %w", target, err))
+		}
+		if relPath != "" {
+			obj, err := fRoot.NewObject(ctx, relPath)
+			if err != nil {
+				if err == fs.ErrorIsDir {
+					if pErr := operations.Purge(ctx, fRoot, relPath); pErr != nil {
+						return ResponseError(fmt.Errorf("failed to purge directory %q: %w", relPath, pErr))
+					}
+					return ResponseSuccess(map[string]string{
+						"message": "Directory deleted successfully",
+					})
+				}
+				return ResponseError(fmt.Errorf("file not found %q: %w", relPath, err))
+			}
+			if err := operations.DeleteFile(ctx, obj); err != nil {
+				return ResponseError(fmt.Errorf("failed to delete file %q: %w", relPath, err))
+			}
+			return ResponseSuccess(map[string]string{
+				"message": "File deleted successfully",
+			})
+		}
+	}
+
 	isAbs := strings.HasPrefix(trimmed, "/")
 	dir, fileName := path.Split(strings.Trim(trimmed, "/"))
 	if isAbs {
@@ -730,6 +806,24 @@ func DeleteFileInternal(remote, filePath string) Response {
 func MakeDirInternal(remote, dirPath string) Response {
 	ctx := context.Background()
 	trimmed := strings.TrimSpace(dirPath)
+	trimmedRemote := strings.TrimSpace(remote)
+
+	if trimmedRemote != "" && !strings.Contains(trimmedRemote, ":") {
+		fRoot, relPath, target, err := resolveRemoteFsAndRelPath(ctx, trimmedRemote, trimmed)
+		if err != nil {
+			return ResponseError(fmt.Errorf("failed to open remote %q: %w", target, err))
+		}
+		if relPath != "" {
+			if err := operations.Mkdir(ctx, fRoot, relPath); err != nil {
+				return ResponseError(fmt.Errorf("failed to create directory %q: %w", dirPath, err))
+			}
+			return ResponseSuccess(map[string]string{
+				"message": "Directory created successfully",
+				"dir":     dirPath,
+			})
+		}
+	}
+
 	isAbs := strings.HasPrefix(trimmed, "/")
 	parentDir, newDir := path.Split(strings.Trim(trimmed, "/"))
 	if isAbs {
@@ -764,8 +858,7 @@ func CreatePublicLinkInternal(remote, filePath string, unlink bool) Response {
 	}
 
 	cleanPath := strings.Trim(trimmedPath, "/")
-	target := makeFsTarget(trimmedRemote, "")
-	f, err := fs.NewFs(ctx, target)
+	f, _, target, err := resolveRemoteFsAndRelPath(ctx, trimmedRemote, "")
 	if err != nil {
 		return ResponseError(fmt.Errorf("failed to open remote %q: %w", target, err))
 	}

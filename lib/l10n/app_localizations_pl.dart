@@ -2641,4 +2641,28 @@ class AppLocalizationsPl extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get navigationPrefetchTitle => 'Wstępne ładowanie podfolderów';
+
+  @override
+  String get prefetchModeOff => 'Wyłączone';
+
+  @override
+  String get prefetchModeBalanced => 'Zrównoważone';
+
+  @override
+  String get prefetchModeAggressive => 'Agresywne';
+
+  @override
+  String get prefetchModeOffDesc =>
+      'Ładuje foldery dopiero po otwarciu (odwiedzone foldery pozostają w pamięci RAM).';
+
+  @override
+  String get prefetchModeBalancedDesc =>
+      'Wstępnie ładuje widoczne i wskazane kursorem podfoldery w RAM dla natychmiastowej nawigacji.';
+
+  @override
+  String get prefetchModeAggressiveDesc =>
+      'Wstępnie ładuje więcej podfolderów i zagnieżdżonych poziomów dla najszybszego przeglądania.';
 }

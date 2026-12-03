@@ -8,6 +8,7 @@ import '../models/cloud_error.dart';
 import '../models/cloud_models.dart';
 import '../models/transfer_models.dart';
 import '../services/bug_report_service.dart';
+import '../services/directory_cache_service.dart';
 import '../services/notification_service.dart';
 import '../services/rclone_service.dart';
 import 'settings_provider.dart';
@@ -47,6 +48,7 @@ class FileExplorerState {
     this.currentPath = '',
     this.items = const [],
     this.isLoading = false,
+    this.isRefreshing = false,
     this.error,
     this.viewMode = FileViewMode.list,
     this.sortMode = FileSortMode.nameAsc,
@@ -60,6 +62,7 @@ class FileExplorerState {
   final String currentPath;
   final List<CloudItem> items;
   final bool isLoading;
+  final bool isRefreshing;
   final String? error;
   final FileViewMode viewMode;
   final FileSortMode sortMode;
@@ -74,6 +77,7 @@ class FileExplorerState {
     String? currentPath,
     List<CloudItem>? items,
     bool? isLoading,
+    bool? isRefreshing,
     String? error,
     FileViewMode? viewMode,
     FileSortMode? sortMode,
@@ -88,6 +92,7 @@ class FileExplorerState {
       currentPath: currentPath ?? this.currentPath,
       items: items ?? this.items,
       isLoading: isLoading ?? this.isLoading,
+      isRefreshing: isRefreshing ?? this.isRefreshing,
       error: error,
       viewMode: viewMode ?? this.viewMode,
       sortMode: sortMode ?? this.sortMode,
@@ -184,6 +189,8 @@ class FileExplorerState {
 /// State notifier for [FileExplorerState] in Riverpod 3.
 class FileExplorerNotifier extends Notifier<FileExplorerState> {
   RcloneService get _rcloneService => ref.read(rcloneServiceProvider);
+  DirectoryCacheService get _cache => ref.read(directoryCacheServiceProvider);
+  int _navRequestId = 0;
 
   @override
   FileExplorerState build() {
@@ -197,33 +204,28 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
     return FileExplorerState(showHiddenFiles: initialHidden);
   }
 
-  /// Sets the active remote and loads its root directory.
+  /// Sets the active remote and loads its root (or specified) directory.
   Future<void> openRemote(String remote, {String path = ''}) async {
-    state = state.copyWith(
-      currentRemote: remote,
-      currentPath: path,
-      items: const [],
-      isLoading: true,
-      searchQuery: '',
-      isSearching: false,
-      selectedPaths: const {},
-      selectionModeActive: false,
+    final normalizedPath = DirectoryCacheService.normalizePath(path);
+    await _loadDirectory(
+      remote: remote,
+      path: normalizedPath,
+      forceRefresh: false,
+      resetViewFilters: true,
     );
-    await refresh();
   }
 
   /// Navigates to a specific subfolder within the current remote.
   Future<void> navigateTo(String path) async {
-    state = state.copyWith(
-      currentPath: path,
-      items: const [],
-      isLoading: true,
-      searchQuery: '',
-      isSearching: false,
-      selectedPaths: const {},
-      selectionModeActive: false,
+    final remote = state.currentRemote;
+    if (remote == null) return;
+    final normalizedPath = DirectoryCacheService.normalizePath(path);
+    await _loadDirectory(
+      remote: remote,
+      path: normalizedPath,
+      forceRefresh: false,
+      resetViewFilters: true,
     );
-    await refresh();
   }
 
   /// Navigates up one directory level.
@@ -234,24 +236,152 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
     await navigateTo(nextPath);
   }
 
-  /// Refreshes items in the current remote and path.
+  /// Refreshes items in the current remote and path, bypassing the RAM cache.
   Future<void> refresh() async {
     final remote = state.currentRemote;
     if (remote == null) return;
+    final normalizedPath = DirectoryCacheService.normalizePath(state.currentPath);
+    await _loadDirectory(
+      remote: remote,
+      path: normalizedPath,
+      forceRefresh: true,
+      resetViewFilters: false,
+    );
+  }
+
+  /// Speculatively prefetches a single hovered subfolder at elevated priority.
+  void prefetchFolderOnHover(String folderPath) {
+    final remote = state.currentRemote;
+    if (remote == null || remote.isEmpty) return;
+    _cache.prefetchSingleFolder(
+      remote: remote,
+      path: folderPath,
+    );
+  }
+
+  bool _isActiveRequest(int requestId, String remote, String path) {
+    if (!ref.mounted) return false;
+    return requestId == _navRequestId &&
+        state.currentRemote == remote &&
+        DirectoryCacheService.normalizePath(state.currentPath) == path;
+  }
+
+  void _schedulePrefetchFor({
+    required String remote,
+    required String path,
+    required List<CloudItem> items,
+  }) {
+    if (!ref.mounted) return;
+    _cache.scheduleSubfolderPrefetch(
+      remote: remote,
+      parentPath: path,
+      items: items,
+      showHiddenFiles: state.showHiddenFiles,
+    );
+  }
+
+  Future<void> _loadDirectory({
+    required String remote,
+    required String path,
+    required bool forceRefresh,
+    required bool resetViewFilters,
+  }) async {
+    final requestId = ++_navRequestId;
+    final lookup = forceRefresh
+        ? const DirectoryCacheLookup.miss()
+        : _cache.lookup(remote, path);
+
+    // Cache hit (fresh or stale) -> render immediately without blocking spinner.
+    if (!forceRefresh && lookup.hasData) {
+      final cachedItems = lookup.items!;
+      state = state.copyWith(
+        currentRemote: remote,
+        currentPath: path,
+        items: cachedItems,
+        isLoading: false,
+        isRefreshing: lookup.isStale,
+        searchQuery: resetViewFilters ? '' : state.searchQuery,
+        isSearching: resetViewFilters ? false : state.isSearching,
+        selectedPaths: const {},
+        selectionModeActive: false,
+      );
+
+      _schedulePrefetchFor(remote: remote, path: path, items: cachedItems);
+
+      if (lookup.isStale) {
+        unawaited(
+          _revalidateInBackground(
+            remote: remote,
+            path: path,
+            requestId: requestId,
+          ),
+        );
+      }
+      return;
+    }
+
+    final isSameDirectory = state.currentRemote == remote &&
+        DirectoryCacheService.normalizePath(state.currentPath) == path;
+    final keepExistingItems =
+        forceRefresh && isSameDirectory && state.items.isNotEmpty;
 
     state = state.copyWith(
-      isLoading: true,
+      currentRemote: remote,
+      currentPath: path,
+      items: keepExistingItems ? state.items : const [],
+      isLoading: !keepExistingItems,
+      isRefreshing: keepExistingItems,
+      searchQuery: resetViewFilters ? '' : state.searchQuery,
+      isSearching: resetViewFilters ? false : state.isSearching,
       selectedPaths: const {},
       selectionModeActive: false,
     );
+
     try {
-      final items = await _rcloneService.listDirectory(
+      final items = await _cache.fetchDirectory(
         remote: remote,
-        path: state.currentPath,
+        path: path,
+        forceRefresh: forceRefresh,
       );
-      state = state.copyWith(items: items, isLoading: false);
+      if (!_isActiveRequest(requestId, remote, path)) return;
+      state = state.copyWith(
+        items: items,
+        isLoading: false,
+        isRefreshing: false,
+      );
+      _schedulePrefetchFor(remote: remote, path: path, items: items);
     } catch (e) {
-      state = state.copyWith(isLoading: false, error: e.toString());
+      if (!_isActiveRequest(requestId, remote, path)) return;
+      state = state.copyWith(
+        isLoading: false,
+        isRefreshing: false,
+        error: e.toString(),
+      );
+    }
+  }
+
+  Future<void> _revalidateInBackground({
+    required String remote,
+    required String path,
+    required int requestId,
+  }) async {
+    try {
+      final freshItems = await _cache.fetchDirectory(
+        remote: remote,
+        path: path,
+        forceRefresh: true,
+      );
+      if (!_isActiveRequest(requestId, remote, path)) return;
+      state = state.copyWith(
+        items: freshItems,
+        isLoading: false,
+        isRefreshing: false,
+      );
+      _schedulePrefetchFor(remote: remote, path: path, items: freshItems);
+    } catch (_) {
+      // Keep stale cached listing visible quietly if background revalidation fails.
+      if (!_isActiveRequest(requestId, remote, path)) return;
+      state = state.copyWith(isRefreshing: false);
     }
   }
 
@@ -327,7 +457,11 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
     try {
       for (final item in itemsToDelete) {
         await _rcloneService.deleteFile(remote: remote, filePath: item.path);
+        if (item.isDir) {
+          _cache.invalidateSubtree(remote, item.path);
+        }
       }
+      _cache.invalidateDirectory(remote, state.currentPath);
       clearSelection();
       await refresh();
     } catch (e, stack) {
@@ -390,6 +524,7 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
     state = state.copyWith(isLoading: true);
     try {
       await _rcloneService.makeDir(remote: remote, dirPath: targetPath);
+      _cache.invalidateDirectory(remote, state.currentPath);
       await refresh();
     } catch (e, stack) {
       state = state.copyWith(isLoading: false, error: e.toString());
@@ -411,6 +546,10 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
     state = state.copyWith(isLoading: true);
     try {
       await _rcloneService.deleteFile(remote: remote, filePath: item.path);
+      _cache.invalidateDirectory(remote, state.currentPath);
+      if (item.isDir) {
+        _cache.invalidateSubtree(remote, item.path);
+      }
       await refresh();
     } catch (e, stack) {
       state = state.copyWith(isLoading: false, error: e.toString());
@@ -441,6 +580,11 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
         dstPath: targetPath,
       );
       await _rcloneService.deleteFile(remote: remote, filePath: item.path);
+      _cache.invalidateDirectory(remote, state.currentPath);
+      if (item.isDir) {
+        _cache.invalidateSubtree(remote, item.path);
+        _cache.invalidateSubtree(remote, targetPath);
+      }
       await refresh();
     } catch (e, stack) {
       state = state.copyWith(isLoading: false, error: e.toString());
@@ -481,7 +625,18 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
       launchedJobs.add(job);
     }
 
+    _cache.invalidateDirectory(dstRemote, dstPath);
     if (isMove) {
+      _cache.invalidateDirectory(remote, state.currentPath);
+      for (final item in items) {
+        if (item.isDir) {
+          final src = (state.currentPath.isNotEmpty &&
+                  !item.path.startsWith(state.currentPath))
+              ? '${state.currentPath}/${item.path}'
+              : item.path;
+          _cache.invalidateSubtree(remote, src);
+        }
+      }
       clearSelection();
       await refresh();
     }

@@ -2675,4 +2675,28 @@ class AppLocalizationsFr extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get navigationPrefetchTitle => 'Précharger les sous-dossiers';
+
+  @override
+  String get prefetchModeOff => 'Désactivé';
+
+  @override
+  String get prefetchModeBalanced => 'Équilibré';
+
+  @override
+  String get prefetchModeAggressive => 'Agressif';
+
+  @override
+  String get prefetchModeOffDesc =>
+      'Charge les dossiers uniquement à l\'ouverture (les dossiers visités restent en cache RAM).';
+
+  @override
+  String get prefetchModeBalancedDesc =>
+      'Précharge en RAM les sous-dossiers visibles et survolés pour une navigation instantanée.';
+
+  @override
+  String get prefetchModeAggressiveDesc =>
+      'Précharge davantage de sous-dossiers et de niveaux imbriqués à l\'avance pour une navigation ultra-rapide.';
 }

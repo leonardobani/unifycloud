@@ -165,6 +165,7 @@ void main() {
       expect(settings.errorNotificationsEnabled, isTrue);
       expect(settings.language, 'en');
       expect(settings.longPressAction, LongPressAction.select);
+      expect(settings.navigationPrefetchMode, NavigationPrefetchMode.balanced);
     });
 
     test('toJson and fromJson preserve every field across modes and enum values', () {
@@ -221,6 +222,7 @@ void main() {
       expect(restored.themeMode, ThemeMode.system);
       expect(restored.themePreset, AppThemePreset.logo);
       expect(restored.longPressAction, LongPressAction.select);
+      expect(restored.navigationPrefetchMode, NavigationPrefetchMode.balanced);
       expect(restored.confirmDelete, isTrue);
       expect(restored.maxConcurrentTransfers, 4);
     });
@@ -240,10 +242,23 @@ void main() {
       final b = a.copyWith(maxConcurrentTransfers: 8);
       final c = a.copyWith(dualPaneEnabled: false);
       final d = a.copyWith(longPressAction: LongPressAction.cut);
+      final e = a.copyWith(
+        navigationPrefetchMode: NavigationPrefetchMode.aggressive,
+      );
 
       expect(a, isNot(equals(b)));
       expect(a, isNot(equals(c)));
       expect(a, isNot(equals(d)));
+      expect(a, isNot(equals(e)));
+      expect(
+        AppSettings.fromJson(e.toJson()).navigationPrefetchMode,
+        NavigationPrefetchMode.aggressive,
+      );
+      expect(
+        AppSettings.fromJson(const {'navigation_prefetch_mode': 'invalid'})
+            .navigationPrefetchMode,
+        NavigationPrefetchMode.balanced,
+      );
       expect(a, equals(a.copyWith()));
       expect(a.hashCode, equals(a.copyWith().hashCode));
     });
@@ -964,6 +979,64 @@ void main() {
       expect(
         tester.getTopLeft(autoLockDropdown).dy,
         greaterThan(tester.getBottomLeft(autoLockTitle).dy),
+      );
+
+      final prefetchDropdown =
+          find.byKey(const ValueKey('settings_navigation_prefetch_dropdown'));
+      await tester.scrollUntilVisible(
+        prefetchDropdown,
+        -300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      final prefetchTitle = find.text(l10n.navigationPrefetchTitle);
+      expect(
+        tester.getTopLeft(prefetchDropdown).dy,
+        greaterThan(tester.getBottomLeft(prefetchTitle).dy),
+      );
+    });
+
+    testWidgets(
+        'Preload subfolders dropdown persists Off / Balanced / Aggressive mode',
+        (tester) async {
+      final storage = _InMemorySecureStorage();
+      await tester.pumpWidget(
+        createSettingsApp(storage: storage),
+      );
+      await tester.pumpAndSettle();
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(SettingsScreen)),
+      );
+      final l10n =
+          AppLocalizations.of(tester.element(find.byType(SettingsScreen)))!;
+
+      expect(
+        container.read(settingsProvider).navigationPrefetchMode,
+        NavigationPrefetchMode.balanced,
+      );
+
+      final dropdown =
+          find.byKey(const ValueKey('settings_navigation_prefetch_dropdown'));
+      await tester.scrollUntilVisible(
+        dropdown,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(dropdown);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text(l10n.prefetchModeAggressive).last);
+      await tester.pumpAndSettle();
+
+      expect(
+        container.read(settingsProvider).navigationPrefetchMode,
+        NavigationPrefetchMode.aggressive,
+      );
+      expect(
+        jsonDecode(storage.data[SettingsNotifier.settingsStorageKey]!)['navigation_prefetch_mode'],
+        'aggressive',
       );
     });
   });

@@ -2661,4 +2661,28 @@ class AppLocalizationsEs extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get navigationPrefetchTitle => 'Precargar subcarpetas';
+
+  @override
+  String get prefetchModeOff => 'Desactivado';
+
+  @override
+  String get prefetchModeBalanced => 'Equilibrado';
+
+  @override
+  String get prefetchModeAggressive => 'Agresivo';
+
+  @override
+  String get prefetchModeOffDesc =>
+      'Carga las carpetas solo al abrirlas (las carpetas visitadas siguen en caché RAM).';
+
+  @override
+  String get prefetchModeBalancedDesc =>
+      'Precarga en RAM las subcarpetas visibles y al pasar el cursor para navegar al instante.';
+
+  @override
+  String get prefetchModeAggressiveDesc =>
+      'Precarga más subcarpetas y niveles anidados con antelación para la navegación más rápida.';
 }
