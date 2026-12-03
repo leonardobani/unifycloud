@@ -502,6 +502,14 @@
   "@showSidebarShortcutsSubtitle": {
     "description": "Settings toggle subtitle explaining sidebar quick shortcuts."
   },
+  "sidebarShortcutsDialogDescription": "Choose which quick shortcuts appear in the wide-screen navigation sidebar.",
+  "@sidebarShortcutsDialogDescription": {
+    "description": "Description text inside the sidebar quick shortcuts picker dialog."
+  },
+  "sidebarShortcutsNone": "None (hidden)",
+  "@sidebarShortcutsNone": {
+    "description": "Summary text when all sidebar quick shortcuts are disabled."
+  },
   "storageOverview": "Storage Overview",
   "@storageOverview": {
     "description": "Localized message for storage overview."
@@ -2097,7 +2105,7 @@
       }
     }
   },
-  "noSyncRulesEmptyDesc": "Configure a rule to run automatic backups at regular intervals or on demand with the \"Sync now\" button.",
+  "noSyncRulesEmptyDesc": "Create a rule to back up local folders, mirror a remote folder to your device, or keep both sides mirrored in two directions — on a schedule, daily at a set time, or on demand.",
   "@noSyncRulesEmptyDesc": {
     "description": "Localized message for no sync rules empty desc."
   },
@@ -3619,5 +3627,47 @@
   "bidirectionalConflictHint": "First run merges both folders safely without deleting files. Subsequent runs mirror edits and deletions in both directions.",
   "@bidirectionalConflictHint": {
     "description": "Informational banner shown when Two-Way Mirror is selected."
+  },
+  "freqDailyAt": "Daily at a set time",
+  "@freqDailyAt": {
+    "description": "Sync frequency option to trigger once per day at a user-selected clock time."
+  },
+  "freqDailyAtTime": "Daily at {time}",
+  "@freqDailyAtTime": {
+    "description": "Badge showing a daily scheduled sync rule and its configured time of day.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "syncScheduledTimeLabel": "Scheduled time of day",
+  "@syncScheduledTimeLabel": {
+    "description": "Label for the time-of-day picker when dailyAt frequency is chosen."
+  },
+  "syncScheduledTimeHint": "Tap to choose when the rule runs each day",
+  "@syncScheduledTimeHint": {
+    "description": "Subtitle under the scheduled time picker tile."
+  },
+  "trayStatusSyncing": "{count, plural, =1{Syncing ({detail})} other{Syncing {count} rules ({detail})}}",
+  "@trayStatusSyncing": {
+    "description": "Desktop tray status showing active sync jobs with progress details.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "trayStatusSyncingSimple": "{count, plural, =1{Syncing in progress} other{Syncing {count} rules}}",
+  "@trayStatusSyncingSimple": {
+    "description": "Desktop tray status showing active sync jobs when speed/progress detail is not yet available.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   }
 }

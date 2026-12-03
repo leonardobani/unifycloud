@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../models/settings_models.dart';
 import '../../providers/file_explorer_provider.dart';
 import '../../providers/search_provider.dart';
 import '../../providers/settings_provider.dart';
@@ -170,7 +171,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
     required AppLocalizations l10n,
     required bool isExtended,
     required bool isDualPane,
-    required bool showSidebarShortcuts,
+    required Set<SidebarShortcut> sidebarShortcuts,
   }) {
     _syncRailAnimation(isExtended);
     final theme = Theme.of(context);
@@ -247,7 +248,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
                               isActive: currentIndex == 2,
                               onTap: () => _onDestinationSelected(2),
                             ),
-                            if (showSidebarShortcuts) ...[
+                            if (sidebarShortcuts.isNotEmpty) ...[
                               const Padding(
                                 padding: EdgeInsets.symmetric(
                                   horizontal: 4.0,
@@ -255,60 +256,12 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
                                 ),
                                 child: Divider(height: 1),
                               ),
-                              _buildSidebarItem(
+                              ..._buildEnabledSidebarShortcuts(
                                 context: context,
+                                l10n: l10n,
                                 animationValue: t,
-                                icon: Icons.search_rounded,
-                                label: l10n.globalSearch,
-                                onTap: () {
-                                  ref
-                                      .read(searchProvider.notifier)
-                                      .requestOpenGlobalSearch();
-                                  context.go('/explorer');
-                                },
-                              ),
-                              const SizedBox(height: 4),
-                              _buildSidebarItem(
-                                context: context,
-                                animationValue: t,
-                                icon: Icons.add_circle_outline_rounded,
-                                label: l10n.addCloud,
-                                onTap: () {
-                                  Navigator.of(
-                                    context,
-                                    rootNavigator: true,
-                                  ).push<void>(
-                                    MaterialPageRoute(
-                                      builder: (_) => const AddCloudScreen(),
-                                    ),
-                                  );
-                                },
-                              ),
-                              const SizedBox(height: 4),
-                              _buildSidebarItem(
-                                context: context,
-                                animationValue: t,
-                                icon: isDualPane
-                                    ? Icons.splitscreen
-                                    : Icons.view_sidebar_outlined,
-                                label: l10n.dualPaneMode,
-                                tooltip: isDualPane
-                                    ? l10n.disableDualPaneTooltip
-                                    : l10n.enableDualPaneTooltip,
-                                isActive: isDualPane,
-                                onTap: () {
-                                  ref
-                                      .read(dualPaneActiveProvider.notifier)
-                                      .toggle();
-                                },
-                              ),
-                              const SizedBox(height: 4),
-                              _buildSidebarItem(
-                                context: context,
-                                animationValue: t,
-                                icon: Icons.settings_outlined,
-                                label: l10n.settingsTitle,
-                                onTap: () => context.push('/settings'),
+                                isDualPane: isDualPane,
+                                sidebarShortcuts: sidebarShortcuts,
                               ),
                             ],
                             const Spacer(),
@@ -347,6 +300,88 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
     );
   }
 
+  List<Widget> _buildEnabledSidebarShortcuts({
+    required BuildContext context,
+    required AppLocalizations l10n,
+    required double animationValue,
+    required bool isDualPane,
+    required Set<SidebarShortcut> sidebarShortcuts,
+  }) {
+    final items = <Widget>[];
+
+    void addItem(Widget item) {
+      if (items.isNotEmpty) {
+        items.add(const SizedBox(height: 4));
+      }
+      items.add(item);
+    }
+
+    if (sidebarShortcuts.contains(SidebarShortcut.globalSearch)) {
+      addItem(
+        _buildSidebarItem(
+          context: context,
+          animationValue: animationValue,
+          icon: Icons.search_rounded,
+          label: l10n.globalSearch,
+          onTap: () {
+            ref.read(searchProvider.notifier).requestOpenGlobalSearch();
+            context.go('/explorer');
+          },
+        ),
+      );
+    }
+
+    if (sidebarShortcuts.contains(SidebarShortcut.addCloud)) {
+      addItem(
+        _buildSidebarItem(
+          context: context,
+          animationValue: animationValue,
+          icon: Icons.add_circle_outline_rounded,
+          label: l10n.addCloud,
+          onTap: () {
+            Navigator.of(context, rootNavigator: true).push<void>(
+              MaterialPageRoute(
+                builder: (_) => const AddCloudScreen(),
+              ),
+            );
+          },
+        ),
+      );
+    }
+
+    if (sidebarShortcuts.contains(SidebarShortcut.dualPaneMode)) {
+      addItem(
+        _buildSidebarItem(
+          context: context,
+          animationValue: animationValue,
+          icon: isDualPane ? Icons.splitscreen : Icons.view_sidebar_outlined,
+          label: l10n.dualPaneMode,
+          tooltip: isDualPane
+              ? l10n.disableDualPaneTooltip
+              : l10n.enableDualPaneTooltip,
+          isActive: isDualPane,
+          onTap: () {
+            ref.read(dualPaneActiveProvider.notifier).toggle();
+          },
+        ),
+      );
+    }
+
+    if (sidebarShortcuts.contains(SidebarShortcut.settings)) {
+      addItem(
+        _buildSidebarItem(
+          context: context,
+          animationValue: animationValue,
+          icon: Icons.settings_outlined,
+          label: l10n.settingsTitle,
+          onTap: () => context.push('/settings'),
+        ),
+      );
+    }
+
+    return items;
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -368,8 +403,8 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
             final isExtended =
                 _isRailExtendedOverride ?? (constraints.maxWidth > 1000);
             final isDualPane = ref.watch(dualPaneActiveProvider);
-            final showSidebarShortcuts = ref.watch(
-              settingsProvider.select((s) => s.showSidebarShortcuts),
+            final sidebarShortcuts = ref.watch(
+              settingsProvider.select((s) => s.sidebarShortcuts),
             );
 
             return Scaffold(
@@ -380,7 +415,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
                     l10n: l10n,
                     isExtended: isExtended,
                     isDualPane: isDualPane,
-                    showSidebarShortcuts: showSidebarShortcuts,
+                    sidebarShortcuts: sidebarShortcuts,
                   ),
                   const VerticalDivider(thickness: 1, width: 1),
                   Expanded(

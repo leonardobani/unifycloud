@@ -412,6 +412,13 @@ class AppLocalizationsFr extends AppLocalizations {
       'Afficher les actions rapides (Recherche, Ajouter un cloud, Mode Commander, Paramètres) dans la barre latérale';
 
   @override
+  String get sidebarShortcutsDialogDescription =>
+      'Choisissez les raccourcis rapides à afficher dans la barre latérale.';
+
+  @override
+  String get sidebarShortcutsNone => 'Aucun (masqués)';
+
+  @override
   String get storageOverview => 'Aperçu du stockage';
 
   @override
@@ -1548,7 +1555,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get noSyncRulesEmptyDesc =>
-      'Configurez une règle pour exécuter des sauvegardes automatiques à intervalles réguliers ou à la demande avec le bouton « Synchroniser maintenant ».';
+      'Créez une règle pour sauvegarder des dossiers locaux, mettre en miroir un dossier distant sur votre appareil ou synchroniser dans les deux sens — à intervalle régulier, chaque jour à heure fixe ou à la demande.';
 
   @override
   String get neverSynced => 'Jamais synchronisé';
@@ -2631,4 +2638,41 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get bidirectionalConflictHint =>
       'La première exécution fusionne les deux dossiers sans supprimer de fichiers. Les suivantes synchronisent modifications et suppressions dans les deux sens.';
+
+  @override
+  String get freqDailyAt => 'Chaque jour à heure fixe';
+
+  @override
+  String freqDailyAtTime(String time) {
+    return 'Chaque jour à $time';
+  }
+
+  @override
+  String get syncScheduledTimeLabel => 'Heure planifiée';
+
+  @override
+  String get syncScheduledTimeHint =>
+      'Appuyez pour choisir l\'heure d\'exécution quotidienne';
+
+  @override
+  String trayStatusSyncing(int count, String detail) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Synchronisation de $count règles ($detail)',
+      one: 'Synchronisation ($detail)',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String trayStatusSyncingSimple(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Synchronisation de $count règles',
+      one: 'Synchronisation en cours',
+    );
+    return '$_temp0';
+  }
 }

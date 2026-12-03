@@ -123,6 +123,8 @@
   "expandSidebar": "توسيع الشريط الجانبي",
   "showSidebarShortcuts": "اختصارات الشريط الجانبي السريعة",
   "showSidebarShortcutsSubtitle": "إظهار الإجراءات السريعة (البحث، إضافة سحابة، وضع Commander، الإعدادات) في الشريط الجانبي",
+  "sidebarShortcutsDialogDescription": "اختر الاختصارات السريعة التي تظهر في الشريط الجانبي.",
+  "sidebarShortcutsNone": "لا شيء (مخفي)",
   "storageOverview": "نظرة عامة على التخزين",
   "connectedClouds": "السحب المتصلة",
   "noCloudsConfigured": "لا توجد حسابات سحابية مهيأة",
@@ -441,7 +443,7 @@
   "pinVerificationError": "خطأ أثناء التحقق: {error}",
   "biometricAuthReason": "قم بالمصادقة للوصول إلى UnifyCloud",
   "syncRulesCount": "قواعد المزامنة ({count})",
-  "noSyncRulesEmptyDesc": "قم بإعداد قاعدة لتشغيل النسخ الاحتياطي التلقائي على فترات منتظمة أو عند الطلب باستخدام زر \"مزامنة الآن\".",
+  "noSyncRulesEmptyDesc": "أنشئ قاعدة لنسخ المجلدات المحلية احتياطياً، أو مطابقة مجلد بعيد على جهازك، أو المزامنة الثنائية في كلا الاتجاهين — بجدول دوري، أو يومياً في وقت محدد، أو عند الطلب.",
   "neverSynced": "لم تتم المزامنة مطلقاً",
   "lastSyncNow": "آخر مزامنة: الآن",
   "lastSyncMinutesAgo": "آخر مزامنة: منذ {minutes} دقيقة",
@@ -732,5 +734,11 @@
   "remoteLocationLabel": "السحابة / قرص الجهاز",
   "remoteFolderPathLabel": "مسار المجلد البعيد",
   "remoteFolderPathHintReverse": "مثل Documents (اتركه فارغاً للجذر)",
-  "bidirectionalConflictHint": "التشغيل الأول يدمج المجلدين بأمان دون حذف ملفات. التشغيلات التالية تطابق التعديلات والحذف في كلا الاتجاهين."
+  "bidirectionalConflictHint": "التشغيل الأول يدمج المجلدين بأمان دون حذف ملفات. التشغيلات التالية تطابق التعديلات والحذف في كلا الاتجاهين.",
+  "freqDailyAt": "يومياً في وقت محدد",
+  "freqDailyAtTime": "يومياً الساعة {time}",
+  "syncScheduledTimeLabel": "الوقت اليومي المحدد",
+  "syncScheduledTimeHint": "اضغط لاختيار وقت التشغيل اليومي",
+  "trayStatusSyncing": "{count, plural, =1{جارٍ المزامنة ({detail})} other{جارٍ مزامنة {count} قواعد ({detail})}}",
+  "trayStatusSyncingSimple": "{count, plural, =1{المزامنة قيد التقدم} other{جارٍ مزامنة {count} قواعد}}"
 }

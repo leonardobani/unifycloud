@@ -123,6 +123,8 @@
   "expandSidebar": "Expandir barra lateral",
   "showSidebarShortcuts": "Accesos rápidos en la barra lateral",
   "showSidebarShortcutsSubtitle": "Mostrar acciones rápidas (Búsqueda, Añadir nube, Modo Commander, Ajustes) en la barra lateral",
+  "sidebarShortcutsDialogDescription": "Elige qué accesos rápidos aparecen en la barra lateral.",
+  "sidebarShortcutsNone": "Ninguno (ocultos)",
   "storageOverview": "Resumen de almacenamiento",
   "connectedClouds": "Nubes conectadas",
   "noCloudsConfigured": "No hay cuentas configuradas",
@@ -441,7 +443,7 @@
   "pinVerificationError": "Error durante la verificación: {error}",
   "biometricAuthReason": "Autentícate para acceder a UnifyCloud",
   "syncRulesCount": "Reglas de sincronización ({count})",
-  "noSyncRulesEmptyDesc": "Configura una regla para ejecutar copias de seguridad automáticas periódicamente o bajo demanda con el botón «Sincronizar ahora».",
+  "noSyncRulesEmptyDesc": "Crea una regla para respaldar carpetas locales, reflejar una carpeta remota en tu dispositivo o mantener ambas sincronizadas en dos direcciones — periódicamente, cada día a una hora fija o bajo demanda.",
   "neverSynced": "Nunca sincronizado",
   "lastSyncNow": "Última sincr.: ahora mismo",
   "lastSyncMinutesAgo": "Última sincr.: hace {minutes} min",
@@ -732,5 +734,11 @@
   "remoteLocationLabel": "Nube / Disco del dispositivo",
   "remoteFolderPathLabel": "Ruta de carpeta remota",
   "remoteFolderPathHintReverse": "ej. Documentos (dejar vacío para la raíz)",
-  "bidirectionalConflictHint": "La primera ejecución combina ambas carpetas de forma segura sin eliminar archivos. Las siguientes reflejan ediciones y eliminaciones en ambos sentidos."
+  "bidirectionalConflictHint": "La primera ejecución combina ambas carpetas de forma segura sin eliminar archivos. Las siguientes reflejan ediciones y eliminaciones en ambos sentidos.",
+  "freqDailyAt": "Cada día a una hora fija",
+  "freqDailyAtTime": "Cada día a las {time}",
+  "syncScheduledTimeLabel": "Hora programada del día",
+  "syncScheduledTimeHint": "Toca para elegir cuándo ejecutar la regla cada día",
+  "trayStatusSyncing": "{count, plural, =1{Sincronizando ({detail})} other{Sincronizando {count} reglas ({detail})}}",
+  "trayStatusSyncingSimple": "{count, plural, =1{Sincronización en curso} other{Sincronizando {count} reglas}}"
 }

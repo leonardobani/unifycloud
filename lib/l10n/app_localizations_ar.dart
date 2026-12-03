@@ -400,6 +400,13 @@ class AppLocalizationsAr extends AppLocalizations {
       'إظهار الإجراءات السريعة (البحث، إضافة سحابة، وضع Commander، الإعدادات) في الشريط الجانبي';
 
   @override
+  String get sidebarShortcutsDialogDescription =>
+      'اختر الاختصارات السريعة التي تظهر في الشريط الجانبي.';
+
+  @override
+  String get sidebarShortcutsNone => 'لا شيء (مخفي)';
+
+  @override
   String get storageOverview => 'نظرة عامة على التخزين';
 
   @override
@@ -1519,7 +1526,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get noSyncRulesEmptyDesc =>
-      'قم بإعداد قاعدة لتشغيل النسخ الاحتياطي التلقائي على فترات منتظمة أو عند الطلب باستخدام زر \"مزامنة الآن\".';
+      'أنشئ قاعدة لنسخ المجلدات المحلية احتياطياً، أو مطابقة مجلد بعيد على جهازك، أو المزامنة الثنائية في كلا الاتجاهين — بجدول دوري، أو يومياً في وقت محدد، أو عند الطلب.';
 
   @override
   String get neverSynced => 'لم تتم المزامنة مطلقاً';
@@ -2584,4 +2591,40 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get bidirectionalConflictHint =>
       'التشغيل الأول يدمج المجلدين بأمان دون حذف ملفات. التشغيلات التالية تطابق التعديلات والحذف في كلا الاتجاهين.';
+
+  @override
+  String get freqDailyAt => 'يومياً في وقت محدد';
+
+  @override
+  String freqDailyAtTime(String time) {
+    return 'يومياً الساعة $time';
+  }
+
+  @override
+  String get syncScheduledTimeLabel => 'الوقت اليومي المحدد';
+
+  @override
+  String get syncScheduledTimeHint => 'اضغط لاختيار وقت التشغيل اليومي';
+
+  @override
+  String trayStatusSyncing(int count, String detail) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'جارٍ مزامنة $count قواعد ($detail)',
+      one: 'جارٍ المزامنة ($detail)',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String trayStatusSyncingSimple(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'جارٍ مزامنة $count قواعد',
+      one: 'المزامنة قيد التقدم',
+    );
+    return '$_temp0';
+  }
 }

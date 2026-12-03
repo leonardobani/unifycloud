@@ -155,7 +155,7 @@ void main() {
       expect(settings.customDownloadPath, isNull);
       expect(settings.maxConcurrentTransfers, 4);
       expect(settings.dualPaneEnabled, isTrue);
-      expect(settings.showSidebarShortcuts, isTrue);
+      expect(settings.sidebarShortcuts, AppSettings.defaultSidebarShortcuts);
       expect(settings.appLockEnabled, isFalse);
       expect(settings.useBiometrics, isTrue);
       expect(settings.autoLockTimeoutMinutes, 0);
@@ -179,7 +179,10 @@ void main() {
               customDownloadPath: '/downloads/unify',
               maxConcurrentTransfers: 7,
               dualPaneEnabled: false,
-              showSidebarShortcuts: false,
+              sidebarShortcuts: const {
+                SidebarShortcut.globalSearch,
+                SidebarShortcut.settings,
+              },
               appLockEnabled: true,
               useBiometrics: false,
               autoLockTimeoutMinutes: 15,
@@ -645,10 +648,26 @@ void main() {
       expect(container.read(settingsProvider).dualPaneEnabled, isFalse);
 
       await tester.tap(
-        find.byKey(const ValueKey('settings_show_sidebar_shortcuts_switch')),
+        find.byKey(const ValueKey('settings_sidebar_shortcuts_tile')),
       );
       await tester.pumpAndSettle();
-      expect(container.read(settingsProvider).showSidebarShortcuts, isFalse);
+      expect(find.text(l10n.sidebarShortcutsDialogDescription), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('sidebar_shortcut_checkbox_addCloud')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('sidebar_shortcut_checkbox_dualPaneMode')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.save));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(settingsProvider).sidebarShortcuts,
+        equals({
+          SidebarShortcut.globalSearch,
+          SidebarShortcut.settings,
+        }),
+      );
 
       await tester.tap(find.byKey(const ValueKey('settings_long_press_dropdown')));
       await tester.pumpAndSettle();

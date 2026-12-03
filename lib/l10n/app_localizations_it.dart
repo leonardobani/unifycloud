@@ -407,6 +407,13 @@ class AppLocalizationsIt extends AppLocalizations {
       'Mostra azioni rapide (Cerca, Aggiungi Cloud, Modalità Commander, Impostazioni) nella barra laterale';
 
   @override
+  String get sidebarShortcutsDialogDescription =>
+      'Scegli quali scorciatoie rapide mostrare nella barra laterale.';
+
+  @override
+  String get sidebarShortcutsNone => 'Nessuna (nascoste)';
+
+  @override
   String get storageOverview => 'Panoramica Spazio';
 
   @override
@@ -1538,7 +1545,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get noSyncRulesEmptyDesc =>
-      'Configura una regola per eseguire il backup automatico a intervalli regolari o su richiesta con il pulsante \"Sincronizza ora\".';
+      'Crea una regola per eseguire backup locali, rispecchiare una cartella remota sul dispositivo o mantenere entrambe le cartelle sincronizzate in due direzioni — a intervalli, ogni giorno a un\'ora fissata o su richiesta.';
 
   @override
   String get neverSynced => 'Mai sincronizzato';
@@ -2612,4 +2619,41 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get bidirectionalConflictHint =>
       'La prima esecuzione unisce in sicurezza entrambe le cartelle senza eliminare file. Le esecuzioni successive rispecchiano modifiche ed eliminazioni in entrambi i sensi.';
+
+  @override
+  String get freqDailyAt => 'Ogni giorno a un\'ora fissata';
+
+  @override
+  String freqDailyAtTime(String time) {
+    return 'Ogni giorno alle $time';
+  }
+
+  @override
+  String get syncScheduledTimeLabel => 'Orario giornaliero';
+
+  @override
+  String get syncScheduledTimeHint =>
+      'Tocca per scegliere a che ora avviare la sincronizzazione ogni giorno';
+
+  @override
+  String trayStatusSyncing(int count, String detail) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Sincronizzazione di $count regole ($detail)',
+      one: 'Sincronizzazione ($detail)',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String trayStatusSyncingSimple(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Sincronizzazione di $count regole',
+      one: 'Sincronizzazione in corso',
+    );
+    return '$_temp0';
+  }
 }

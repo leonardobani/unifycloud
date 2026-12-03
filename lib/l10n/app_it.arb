@@ -123,6 +123,8 @@
   "expandSidebar": "Espandi barra laterale",
   "showSidebarShortcuts": "Scorciatoie rapide barra laterale",
   "showSidebarShortcutsSubtitle": "Mostra azioni rapide (Cerca, Aggiungi Cloud, Modalità Commander, Impostazioni) nella barra laterale",
+  "sidebarShortcutsDialogDescription": "Scegli quali scorciatoie rapide mostrare nella barra laterale.",
+  "sidebarShortcutsNone": "Nessuna (nascoste)",
   "storageOverview": "Panoramica Spazio",
   "connectedClouds": "Cloud Connessi",
   "noCloudsConfigured": "Nessun account cloud configurato",
@@ -441,7 +443,7 @@
   "pinVerificationError": "Errore durante la verifica: {error}",
   "biometricAuthReason": "Autenticati per accedere a UnifyCloud",
   "syncRulesCount": "Regole di Sincronizzazione ({count})",
-  "noSyncRulesEmptyDesc": "Configura una regola per eseguire il backup automatico a intervalli regolari o su richiesta con il pulsante \"Sincronizza ora\".",
+  "noSyncRulesEmptyDesc": "Crea una regola per eseguire backup locali, rispecchiare una cartella remota sul dispositivo o mantenere entrambe le cartelle sincronizzate in due direzioni — a intervalli, ogni giorno a un'ora fissata o su richiesta.",
   "neverSynced": "Mai sincronizzato",
   "lastSyncNow": "Ultima sinc: adesso",
   "lastSyncMinutesAgo": "Ultima sinc: {minutes} minuti fa",
@@ -732,5 +734,11 @@
   "remoteLocationLabel": "Cloud / Disco dispositivo",
   "remoteFolderPathLabel": "Percorso cartella remota",
   "remoteFolderPathHintReverse": "es. Documenti (lascia vuoto per la root)",
-  "bidirectionalConflictHint": "La prima esecuzione unisce in sicurezza entrambe le cartelle senza eliminare file. Le esecuzioni successive rispecchiano modifiche ed eliminazioni in entrambi i sensi."
+  "bidirectionalConflictHint": "La prima esecuzione unisce in sicurezza entrambe le cartelle senza eliminare file. Le esecuzioni successive rispecchiano modifiche ed eliminazioni in entrambi i sensi.",
+  "freqDailyAt": "Ogni giorno a un'ora fissata",
+  "freqDailyAtTime": "Ogni giorno alle {time}",
+  "syncScheduledTimeLabel": "Orario giornaliero",
+  "syncScheduledTimeHint": "Tocca per scegliere a che ora avviare la sincronizzazione ogni giorno",
+  "trayStatusSyncing": "{count, plural, =1{Sincronizzazione ({detail})} other{Sincronizzazione di {count} regole ({detail})}}",
+  "trayStatusSyncingSimple": "{count, plural, =1{Sincronizzazione in corso} other{Sincronizzazione di {count} regole}}"
 }

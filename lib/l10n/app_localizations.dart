@@ -844,6 +844,18 @@ abstract class AppLocalizations {
   /// **'Show quick actions (Search, Add Cloud, Commander Mode, Settings) in the wide-screen sidebar'**
   String get showSidebarShortcutsSubtitle;
 
+  /// Description text inside the sidebar quick shortcuts picker dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose which quick shortcuts appear in the wide-screen navigation sidebar.'**
+  String get sidebarShortcutsDialogDescription;
+
+  /// Summary text when all sidebar quick shortcuts are disabled.
+  ///
+  /// In en, this message translates to:
+  /// **'None (hidden)'**
+  String get sidebarShortcutsNone;
+
   /// Localized message for storage overview.
   ///
   /// In en, this message translates to:
@@ -2755,7 +2767,7 @@ abstract class AppLocalizations {
   /// Localized message for no sync rules empty desc.
   ///
   /// In en, this message translates to:
-  /// **'Configure a rule to run automatic backups at regular intervals or on demand with the \"Sync now\" button.'**
+  /// **'Create a rule to back up local folders, mirror a remote folder to your device, or keep both sides mirrored in two directions — on a schedule, daily at a set time, or on demand.'**
   String get noSyncRulesEmptyDesc;
 
   /// Localized message for never synced.
@@ -4503,6 +4515,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'First run merges both folders safely without deleting files. Subsequent runs mirror edits and deletions in both directions.'**
   String get bidirectionalConflictHint;
+
+  /// Sync frequency option to trigger once per day at a user-selected clock time.
+  ///
+  /// In en, this message translates to:
+  /// **'Daily at a set time'**
+  String get freqDailyAt;
+
+  /// Badge showing a daily scheduled sync rule and its configured time of day.
+  ///
+  /// In en, this message translates to:
+  /// **'Daily at {time}'**
+  String freqDailyAtTime(String time);
+
+  /// Label for the time-of-day picker when dailyAt frequency is chosen.
+  ///
+  /// In en, this message translates to:
+  /// **'Scheduled time of day'**
+  String get syncScheduledTimeLabel;
+
+  /// Subtitle under the scheduled time picker tile.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to choose when the rule runs each day'**
+  String get syncScheduledTimeHint;
+
+  /// Desktop tray status showing active sync jobs with progress details.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Syncing ({detail})} other{Syncing {count} rules ({detail})}}'**
+  String trayStatusSyncing(int count, String detail);
+
+  /// Desktop tray status showing active sync jobs when speed/progress detail is not yet available.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Syncing in progress} other{Syncing {count} rules}}'**
+  String trayStatusSyncingSimple(int count);
 }
 
 class _AppLocalizationsDelegate

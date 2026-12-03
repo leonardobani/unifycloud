@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Color preset / visual theme style for UnifyCloud.
@@ -23,8 +24,22 @@ enum LongPressAction {
   cut,
 }
 
+/// Quick-action shortcuts available in the wide-screen navigation sidebar.
+enum SidebarShortcut {
+  globalSearch,
+  addCloud,
+  dualPaneMode,
+  settings,
+}
+
 /// Representation of user-configurable application preferences.
 class AppSettings {
+  static const Set<SidebarShortcut> defaultSidebarShortcuts = {
+    SidebarShortcut.globalSearch,
+    SidebarShortcut.addCloud,
+    SidebarShortcut.dualPaneMode,
+    SidebarShortcut.settings,
+  };
 
   const AppSettings({
     this.themeMode = ThemeMode.system,
@@ -35,7 +50,7 @@ class AppSettings {
     this.customDownloadPath,
     this.maxConcurrentTransfers = 4,
     this.dualPaneEnabled = true,
-    this.showSidebarShortcuts = true,
+    this.sidebarShortcuts = defaultSidebarShortcuts,
     this.appLockEnabled = false,
     this.useBiometrics = true,
     this.autoLockTimeoutMinutes = 0,
@@ -75,6 +90,25 @@ class AppSettings {
       }
     }
 
+    Set<SidebarShortcut> sidebarShortcuts = defaultSidebarShortcuts;
+    final rawShortcuts = json['sidebar_shortcuts'];
+    if (rawShortcuts is List) {
+      final parsed = <SidebarShortcut>{};
+      for (final item in rawShortcuts) {
+        if (item is String) {
+          for (final candidate in SidebarShortcut.values) {
+            if (candidate.name == item) {
+              parsed.add(candidate);
+              break;
+            }
+          }
+        }
+      }
+      sidebarShortcuts = Set<SidebarShortcut>.unmodifiable(parsed);
+    } else if (json['show_sidebar_shortcuts'] == false) {
+      sidebarShortcuts = const <SidebarShortcut>{};
+    }
+
     return AppSettings(
       themeMode: mode,
       themePreset: preset,
@@ -85,7 +119,7 @@ class AppSettings {
       maxConcurrentTransfers:
           json['max_concurrent_transfers'] as int? ?? 4,
       dualPaneEnabled: json['dual_pane_enabled'] as bool? ?? true,
-      showSidebarShortcuts: json['show_sidebar_shortcuts'] as bool? ?? true,
+      sidebarShortcuts: sidebarShortcuts,
       appLockEnabled: json['app_lock_enabled'] as bool? ?? false,
       useBiometrics: json['use_biometrics'] as bool? ?? true,
       autoLockTimeoutMinutes:
@@ -110,7 +144,7 @@ class AppSettings {
   final String? customDownloadPath;
   final int maxConcurrentTransfers;
   final bool dualPaneEnabled;
-  final bool showSidebarShortcuts;
+  final Set<SidebarShortcut> sidebarShortcuts;
   final bool appLockEnabled;
   final bool useBiometrics;
   final int autoLockTimeoutMinutes;
@@ -157,7 +191,7 @@ class AppSettings {
     String? Function()? customDownloadPath,
     int? maxConcurrentTransfers,
     bool? dualPaneEnabled,
-    bool? showSidebarShortcuts,
+    Set<SidebarShortcut>? sidebarShortcuts,
     bool? appLockEnabled,
     bool? useBiometrics,
     int? autoLockTimeoutMinutes,
@@ -181,7 +215,9 @@ class AppSettings {
       maxConcurrentTransfers:
           maxConcurrentTransfers ?? this.maxConcurrentTransfers,
       dualPaneEnabled: dualPaneEnabled ?? this.dualPaneEnabled,
-      showSidebarShortcuts: showSidebarShortcuts ?? this.showSidebarShortcuts,
+      sidebarShortcuts: sidebarShortcuts != null
+          ? Set<SidebarShortcut>.unmodifiable(sidebarShortcuts)
+          : this.sidebarShortcuts,
       appLockEnabled: appLockEnabled ?? this.appLockEnabled,
       useBiometrics: useBiometrics ?? this.useBiometrics,
       autoLockTimeoutMinutes:
@@ -209,7 +245,7 @@ class AppSettings {
       'custom_download_path': customDownloadPath,
       'max_concurrent_transfers': maxConcurrentTransfers,
       'dual_pane_enabled': dualPaneEnabled,
-      'show_sidebar_shortcuts': showSidebarShortcuts,
+      'sidebar_shortcuts': sidebarShortcuts.map((s) => s.name).toList(),
       'app_lock_enabled': appLockEnabled,
       'use_biometrics': useBiometrics,
       'auto_lock_timeout_minutes': autoLockTimeoutMinutes,
@@ -235,7 +271,7 @@ class AppSettings {
         other.customDownloadPath == customDownloadPath &&
         other.maxConcurrentTransfers == maxConcurrentTransfers &&
         other.dualPaneEnabled == dualPaneEnabled &&
-        other.showSidebarShortcuts == showSidebarShortcuts &&
+        setEquals(other.sidebarShortcuts, sidebarShortcuts) &&
         other.appLockEnabled == appLockEnabled &&
         other.useBiometrics == useBiometrics &&
         other.autoLockTimeoutMinutes == autoLockTimeoutMinutes &&
@@ -258,7 +294,7 @@ class AppSettings {
         customDownloadPath,
         maxConcurrentTransfers,
         dualPaneEnabled,
-        showSidebarShortcuts,
+        Object.hashAllUnordered(sidebarShortcuts),
         appLockEnabled,
         useBiometrics,
         autoLockTimeoutMinutes,

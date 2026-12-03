@@ -723,13 +723,20 @@ class SettingsScreen extends ConsumerWidget {
             onChanged: (val) => notifier.setDualPaneEnabled(val),
           ),
           const Divider(height: 1),
-          SwitchListTile(
-            key: const ValueKey('settings_show_sidebar_shortcuts_switch'),
+          ListTile(
+            key: const ValueKey('settings_sidebar_shortcuts_tile'),
+            leading: const Icon(Icons.dashboard_customize_outlined),
             title: Text(l10n.showSidebarShortcuts),
-            subtitle: Text(l10n.showSidebarShortcutsSubtitle),
-            secondary: const Icon(Icons.dashboard_customize_outlined),
-            value: settings.showSidebarShortcuts,
-            onChanged: (val) => notifier.setShowSidebarShortcuts(val),
+            subtitle: Text(
+              _sidebarShortcutsSummary(settings.sidebarShortcuts, l10n),
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _showSidebarShortcutsDialog(
+              context,
+              settings,
+              notifier,
+              l10n,
+            ),
           ),
           const Divider(height: 1),
           _buildResponsiveSettingRow(
@@ -922,6 +929,116 @@ class SettingsScreen extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  String _sidebarShortcutLabel(
+    SidebarShortcut shortcut,
+    AppLocalizations l10n,
+  ) {
+    switch (shortcut) {
+      case SidebarShortcut.globalSearch:
+        return l10n.globalSearch;
+      case SidebarShortcut.addCloud:
+        return l10n.addCloud;
+      case SidebarShortcut.dualPaneMode:
+        return l10n.dualPaneMode;
+      case SidebarShortcut.settings:
+        return l10n.settingsTitle;
+    }
+  }
+
+  IconData _sidebarShortcutIcon(SidebarShortcut shortcut) {
+    switch (shortcut) {
+      case SidebarShortcut.globalSearch:
+        return Icons.search_rounded;
+      case SidebarShortcut.addCloud:
+        return Icons.add_circle_outline_rounded;
+      case SidebarShortcut.dualPaneMode:
+        return Icons.splitscreen;
+      case SidebarShortcut.settings:
+        return Icons.settings_outlined;
+    }
+  }
+
+  String _sidebarShortcutsSummary(
+    Set<SidebarShortcut> shortcuts,
+    AppLocalizations l10n,
+  ) {
+    if (shortcuts.isEmpty) {
+      return l10n.sidebarShortcutsNone;
+    }
+    return SidebarShortcut.values
+        .where(shortcuts.contains)
+        .map((s) => _sidebarShortcutLabel(s, l10n))
+        .join(', ');
+  }
+
+  Future<void> _showSidebarShortcutsDialog(
+    BuildContext context,
+    AppSettings settings,
+    SettingsNotifier notifier,
+    AppLocalizations l10n,
+  ) async {
+    final selected = Set<SidebarShortcut>.of(settings.sidebarShortcuts);
+
+    final result = await showDialog<Set<SidebarShortcut>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(l10n.showSidebarShortcuts),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    l10n.sidebarShortcutsDialogDescription,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  for (final shortcut in SidebarShortcut.values)
+                    CheckboxListTile(
+                      key: ValueKey('sidebar_shortcut_checkbox_${shortcut.name}'),
+                      contentPadding: EdgeInsets.zero,
+                      secondary: Icon(_sidebarShortcutIcon(shortcut)),
+                      title: Text(_sidebarShortcutLabel(shortcut, l10n)),
+                      value: selected.contains(shortcut),
+                      onChanged: (checked) {
+                        setDialogState(() {
+                          if (checked == true) {
+                            selected.add(shortcut);
+                          } else {
+                            selected.remove(shortcut);
+                          }
+                        });
+                      },
+                    ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(selected),
+              child: Text(l10n.save),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (result != null) {
+      await notifier.setSidebarShortcuts(result);
+    }
   }
 
   /// Opens an external URL and shows a snackbar if launching fails.

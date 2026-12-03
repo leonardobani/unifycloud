@@ -123,6 +123,8 @@
   "expandSidebar": "Développer la barre latérale",
   "showSidebarShortcuts": "Raccourcis rapides de la barre latérale",
   "showSidebarShortcutsSubtitle": "Afficher les actions rapides (Recherche, Ajouter un cloud, Mode Commander, Paramètres) dans la barre latérale",
+  "sidebarShortcutsDialogDescription": "Choisissez les raccourcis rapides à afficher dans la barre latérale.",
+  "sidebarShortcutsNone": "Aucun (masqués)",
   "storageOverview": "Aperçu du stockage",
   "connectedClouds": "Clouds connectés",
   "noCloudsConfigured": "Aucun compte cloud configuré",
@@ -441,7 +443,7 @@
   "pinVerificationError": "Erreur lors de la vérification : {error}",
   "biometricAuthReason": "Authentifiez-vous pour accéder à UnifyCloud",
   "syncRulesCount": "Règles de synchronisation ({count})",
-  "noSyncRulesEmptyDesc": "Configurez une règle pour exécuter des sauvegardes automatiques à intervalles réguliers ou à la demande avec le bouton « Synchroniser maintenant ».",
+  "noSyncRulesEmptyDesc": "Créez une règle pour sauvegarder des dossiers locaux, mettre en miroir un dossier distant sur votre appareil ou synchroniser dans les deux sens — à intervalle régulier, chaque jour à heure fixe ou à la demande.",
   "neverSynced": "Jamais synchronisé",
   "lastSyncNow": "Dernière synchro : à l'instant",
   "lastSyncMinutesAgo": "Dernière synchro : il y a {minutes} min",
@@ -732,5 +734,11 @@
   "remoteLocationLabel": "Cloud / Disque de l'appareil",
   "remoteFolderPathLabel": "Chemin du dossier distant",
   "remoteFolderPathHintReverse": "ex. Documents (laisser vide pour la racine)",
-  "bidirectionalConflictHint": "La première exécution fusionne les deux dossiers sans supprimer de fichiers. Les suivantes synchronisent modifications et suppressions dans les deux sens."
+  "bidirectionalConflictHint": "La première exécution fusionne les deux dossiers sans supprimer de fichiers. Les suivantes synchronisent modifications et suppressions dans les deux sens.",
+  "freqDailyAt": "Chaque jour à heure fixe",
+  "freqDailyAtTime": "Chaque jour à {time}",
+  "syncScheduledTimeLabel": "Heure planifiée",
+  "syncScheduledTimeHint": "Appuyez pour choisir l'heure d'exécution quotidienne",
+  "trayStatusSyncing": "{count, plural, =1{Synchronisation ({detail})} other{Synchronisation de {count} règles ({detail})}}",
+  "trayStatusSyncingSimple": "{count, plural, =1{Synchronisation en cours} other{Synchronisation de {count} règles}}"
 }

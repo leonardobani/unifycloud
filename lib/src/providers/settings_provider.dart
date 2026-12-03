@@ -154,9 +154,9 @@ class SettingsNotifier extends Notifier<AppSettings> {
     await _persist(state.copyWith(dualPaneEnabled: enabled));
   }
 
-  /// Updates preference for showing quick shortcuts in the wide-screen sidebar.
-  Future<void> setShowSidebarShortcuts(bool enabled) async {
-    await _persist(state.copyWith(showSidebarShortcuts: enabled));
+  /// Updates which quick shortcuts are displayed in the wide-screen sidebar.
+  Future<void> setSidebarShortcuts(Set<SidebarShortcut> shortcuts) async {
+    await _persist(state.copyWith(sidebarShortcuts: shortcuts));
   }
 
   /// Enables or disables App Lock (Biometrics/PIN).

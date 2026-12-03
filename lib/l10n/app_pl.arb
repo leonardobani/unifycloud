@@ -123,6 +123,8 @@
   "expandSidebar": "Rozwiń pasek boczny",
   "showSidebarShortcuts": "Szybkie skróty paska bocznego",
   "showSidebarShortcutsSubtitle": "Pokaż szybkie akcje (Szukaj, Dodaj chmurę, Tryb Commander, Ustawienia) na pasku bocznym",
+  "sidebarShortcutsDialogDescription": "Wybierz, które szybkie skróty mają być wyświetlane na pasku bocznym.",
+  "sidebarShortcutsNone": "Brak (ukryte)",
   "storageOverview": "Przegląd pamięci",
   "connectedClouds": "Połączone chmury",
   "noCloudsConfigured": "Brak skonfigurowanych chmur",
@@ -441,7 +443,7 @@
   "pinVerificationError": "Błąd podczas weryfikacji: {error}",
   "biometricAuthReason": "Uwierzytelnij się, aby uzyskać dostęp do UnifyCloud",
   "syncRulesCount": "Reguły synchronizacji ({count})",
-  "noSyncRulesEmptyDesc": "Skonfiguruj regułę, aby uruchamiać automatyczne kopie zapasowe w regularnych odstępach lub na żądanie przyciskiem „Synchronizuj teraz”.",
+  "noSyncRulesEmptyDesc": "Utwórz regułę, aby tworzyć kopie lokalnych folderów, odzwierciedlać zdalny folder na urządzeniu lub utrzymywać dwukierunkowe lustro — cyklicznie, codziennie o ustalonej godzinie lub na żądanie.",
   "neverSynced": "Nigdy nie synchronizowano",
   "lastSyncNow": "Ostatnia synchr.: przed chwilą",
   "lastSyncMinutesAgo": "Ostatnia synchr.: {minutes} min temu",
@@ -732,5 +734,11 @@
   "remoteLocationLabel": "Chmura / Dysk urządzenia",
   "remoteFolderPathLabel": "Ścieżka folderu zdalnego",
   "remoteFolderPathHintReverse": "np. Dokumenty (zostaw puste dla katalogu głównego)",
-  "bidirectionalConflictHint": "Pierwsze uruchomienie bezpiecznie łączy oba foldery bez usuwania plików. Kolejne synchronizują edycje i usunięcia w obie strony."
+  "bidirectionalConflictHint": "Pierwsze uruchomienie bezpiecznie łączy oba foldery bez usuwania plików. Kolejne synchronizują edycje i usunięcia w obie strony.",
+  "freqDailyAt": "Codziennie o ustalonej godzinie",
+  "freqDailyAtTime": "Codziennie o {time}",
+  "syncScheduledTimeLabel": "Zaplanowana godzina",
+  "syncScheduledTimeHint": "Kliknij, aby wybrać godzinę codziennego uruchomienia",
+  "trayStatusSyncing": "{count, plural, =1{Synchronizacja ({detail})} other{Synchronizacja {count} reguł ({detail})}}",
+  "trayStatusSyncingSimple": "{count, plural, =1{Trwa synchronizacja} other{Synchronizacja {count} reguł}}"
 }

@@ -404,6 +404,13 @@ class AppLocalizationsPl extends AppLocalizations {
       'Pokaż szybkie akcje (Szukaj, Dodaj chmurę, Tryb Commander, Ustawienia) na pasku bocznym';
 
   @override
+  String get sidebarShortcutsDialogDescription =>
+      'Wybierz, które szybkie skróty mają być wyświetlane na pasku bocznym.';
+
+  @override
+  String get sidebarShortcutsNone => 'Brak (ukryte)';
+
+  @override
   String get storageOverview => 'Przegląd pamięci';
 
   @override
@@ -1526,7 +1533,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get noSyncRulesEmptyDesc =>
-      'Skonfiguruj regułę, aby uruchamiać automatyczne kopie zapasowe w regularnych odstępach lub na żądanie przyciskiem „Synchronizuj teraz”.';
+      'Utwórz regułę, aby tworzyć kopie lokalnych folderów, odzwierciedlać zdalny folder na urządzeniu lub utrzymywać dwukierunkowe lustro — cyklicznie, codziennie o ustalonej godzinie lub na żądanie.';
 
   @override
   String get neverSynced => 'Nigdy nie synchronizowano';
@@ -2597,4 +2604,41 @@ class AppLocalizationsPl extends AppLocalizations {
   @override
   String get bidirectionalConflictHint =>
       'Pierwsze uruchomienie bezpiecznie łączy oba foldery bez usuwania plików. Kolejne synchronizują edycje i usunięcia w obie strony.';
+
+  @override
+  String get freqDailyAt => 'Codziennie o ustalonej godzinie';
+
+  @override
+  String freqDailyAtTime(String time) {
+    return 'Codziennie o $time';
+  }
+
+  @override
+  String get syncScheduledTimeLabel => 'Zaplanowana godzina';
+
+  @override
+  String get syncScheduledTimeHint =>
+      'Kliknij, aby wybrać godzinę codziennego uruchomienia';
+
+  @override
+  String trayStatusSyncing(int count, String detail) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Synchronizacja $count reguł ($detail)',
+      one: 'Synchronizacja ($detail)',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String trayStatusSyncingSimple(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Synchronizacja $count reguł',
+      one: 'Trwa synchronizacja',
+    );
+    return '$_temp0';
+  }
 }

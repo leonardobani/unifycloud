@@ -403,6 +403,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Show quick actions (Search, Add Cloud, Commander Mode, Settings) in the wide-screen sidebar';
 
   @override
+  String get sidebarShortcutsDialogDescription =>
+      'Choose which quick shortcuts appear in the wide-screen navigation sidebar.';
+
+  @override
+  String get sidebarShortcutsNone => 'None (hidden)';
+
+  @override
   String get storageOverview => 'Storage Overview';
 
   @override
@@ -1521,7 +1528,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get noSyncRulesEmptyDesc =>
-      'Configure a rule to run automatic backups at regular intervals or on demand with the \"Sync now\" button.';
+      'Create a rule to back up local folders, mirror a remote folder to your device, or keep both sides mirrored in two directions — on a schedule, daily at a set time, or on demand.';
 
   @override
   String get neverSynced => 'Never synced';
@@ -2586,4 +2593,41 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get bidirectionalConflictHint =>
       'First run merges both folders safely without deleting files. Subsequent runs mirror edits and deletions in both directions.';
+
+  @override
+  String get freqDailyAt => 'Daily at a set time';
+
+  @override
+  String freqDailyAtTime(String time) {
+    return 'Daily at $time';
+  }
+
+  @override
+  String get syncScheduledTimeLabel => 'Scheduled time of day';
+
+  @override
+  String get syncScheduledTimeHint =>
+      'Tap to choose when the rule runs each day';
+
+  @override
+  String trayStatusSyncing(int count, String detail) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Syncing $count rules ($detail)',
+      one: 'Syncing ($detail)',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String trayStatusSyncingSimple(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Syncing $count rules',
+      one: 'Syncing in progress',
+    );
+    return '$_temp0';
+  }
 }

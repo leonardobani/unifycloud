@@ -407,6 +407,13 @@ class AppLocalizationsEs extends AppLocalizations {
       'Mostrar acciones rápidas (Búsqueda, Añadir nube, Modo Commander, Ajustes) en la barra lateral';
 
   @override
+  String get sidebarShortcutsDialogDescription =>
+      'Elige qué accesos rápidos aparecen en la barra lateral.';
+
+  @override
+  String get sidebarShortcutsNone => 'Ninguno (ocultos)';
+
+  @override
   String get storageOverview => 'Resumen de almacenamiento';
 
   @override
@@ -1539,7 +1546,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get noSyncRulesEmptyDesc =>
-      'Configura una regla para ejecutar copias de seguridad automáticas periódicamente o bajo demanda con el botón «Sincronizar ahora».';
+      'Crea una regla para respaldar carpetas locales, reflejar una carpeta remota en tu dispositivo o mantener ambas sincronizadas en dos direcciones — periódicamente, cada día a una hora fija o bajo demanda.';
 
   @override
   String get neverSynced => 'Nunca sincronizado';
@@ -2617,4 +2624,41 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get bidirectionalConflictHint =>
       'La primera ejecución combina ambas carpetas de forma segura sin eliminar archivos. Las siguientes reflejan ediciones y eliminaciones en ambos sentidos.';
+
+  @override
+  String get freqDailyAt => 'Cada día a una hora fija';
+
+  @override
+  String freqDailyAtTime(String time) {
+    return 'Cada día a las $time';
+  }
+
+  @override
+  String get syncScheduledTimeLabel => 'Hora programada del día';
+
+  @override
+  String get syncScheduledTimeHint =>
+      'Toca para elegir cuándo ejecutar la regla cada día';
+
+  @override
+  String trayStatusSyncing(int count, String detail) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Sincronizando $count reglas ($detail)',
+      one: 'Sincronizando ($detail)',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String trayStatusSyncingSimple(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Sincronizando $count reglas',
+      one: 'Sincronización en curso',
+    );
+    return '$_temp0';
+  }
 }

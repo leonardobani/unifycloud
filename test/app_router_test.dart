@@ -309,23 +309,39 @@ void main() {
       await tester.pump();
       expect(find.byIcon(Icons.splitscreen), findsOneWidget);
 
-      // Disabling sidebar shortcuts in settings hides them while keeping collapse button
+      // Customizing sidebar shortcuts in settings shows only the chosen subset
       final container = ProviderScope.containerOf(
         tester.element(sidebarFinder),
       );
-      await container
-          .read(settingsProvider.notifier)
-          .setShowSidebarShortcuts(false);
+      await container.read(settingsProvider.notifier).setSidebarShortcuts({
+        SidebarShortcut.settings,
+      });
       await tester.pump();
       expect(searchTextInSidebar, findsNothing);
       expect(
         find.descendant(of: sidebarFinder, matching: find.text('Add Cloud')),
         findsNothing,
       );
+      expect(
+        find.descendant(of: sidebarFinder, matching: find.text('Settings')),
+        findsOneWidget,
+      );
       expect(find.text('Collapse sidebar'), findsOneWidget);
+
+      // Clearing all shortcuts hides the entire shortcut group while keeping collapse button
       await container
           .read(settingsProvider.notifier)
-          .setShowSidebarShortcuts(true);
+          .setSidebarShortcuts(const {});
+      await tester.pump();
+      expect(
+        find.descendant(of: sidebarFinder, matching: find.text('Settings')),
+        findsNothing,
+      );
+      expect(find.text('Collapse sidebar'), findsOneWidget);
+
+      await container
+          .read(settingsProvider.notifier)
+          .setSidebarShortcuts(AppSettings.defaultSidebarShortcuts);
       await tester.pump();
 
       // Switch tab via desktop sidebar
