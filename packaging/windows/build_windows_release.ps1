@@ -12,7 +12,7 @@
     Flutter, Inno Setup) and exits without building.
 
 .PARAMETER Version
-    Override release version (e.g. "1.0.2"). Defaults to the version in pubspec.yaml.
+    Override release version (e.g. "2.0.0"). Defaults to the version in pubspec.yaml.
 
 .PARAMETER SkipInstaller
     Build the Flutter release and portable ZIP only, skipping Inno Setup compilation.
@@ -23,7 +23,7 @@
 .EXAMPLE
     .\packaging\windows\build_windows_release.ps1 -CheckEnv
     .\packaging\windows\build_windows_release.ps1
-    .\packaging\windows\build_windows_release.ps1 -Version 1.0.2
+    .\packaging\windows\build_windows_release.ps1 -Version 2.0.0
 #>
 [CmdletBinding()]
 param(

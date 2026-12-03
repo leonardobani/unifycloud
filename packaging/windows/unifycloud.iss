@@ -1,9 +1,9 @@
 ; UnifyCloud Windows Installer Script (Inno Setup 6)
 ; Compiled automatically by packaging/windows/build_windows_release.ps1
-; or manually via: ISCC.exe /DMyAppVersion=1.0.1 packaging\windows\unifycloud.iss
+; or manually via: ISCC.exe /DMyAppVersion=2.0.0 packaging\windows\unifycloud.iss
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.1"
+  #define MyAppVersion "2.0.0"
 #endif
 
 #ifndef SourceDir

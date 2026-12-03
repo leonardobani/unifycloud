@@ -454,7 +454,7 @@
   "@aboutUnifyCloud": {
     "description": "Localized message for about unify cloud."
   },
-  "appVersion": "App Version: 1.0.2",
+  "appVersion": "App Version: 2.0.0",
   "@appVersion": {
     "description": "Localized message for app version."
   },
@@ -462,7 +462,7 @@
   "@developerInfo": {
     "description": "Localized message for developer info."
   },
-  "engineInfo": "Engine: Rclone Core CGO (Go v1.22+ / C FFI)",
+  "engineInfo": "Engine: Rclone v1.75.1 CGO (Go 1.26+ / C FFI)",
   "@engineInfo": {
     "description": "Localized message for engine info."
   },

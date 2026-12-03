@@ -775,7 +775,7 @@ abstract class AppLocalizations {
   /// Localized message for app version.
   ///
   /// In en, this message translates to:
-  /// **'App Version: 1.0.2'**
+  /// **'App Version: 2.0.0'**
   String get appVersion;
 
   /// Localized message for developer info.
@@ -787,7 +787,7 @@ abstract class AppLocalizations {
   /// Localized message for engine info.
   ///
   /// In en, this message translates to:
-  /// **'Engine: Rclone Core CGO (Go v1.22+ / C FFI)'**
+  /// **'Engine: Rclone v1.75.1 CGO (Go 1.26+ / C FFI)'**
   String get engineInfo;
 
   /// Localized message for framework info.

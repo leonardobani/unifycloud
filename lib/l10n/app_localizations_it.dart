@@ -369,13 +369,13 @@ class AppLocalizationsIt extends AppLocalizations {
   String get aboutUnifyCloud => 'Informazioni su UnifyCloud';
 
   @override
-  String get appVersion => 'Versione App: 1.0.2';
+  String get appVersion => 'Versione App: 2.0.0';
 
   @override
   String get developerInfo => 'Sviluppatore: Leonardo Bani (@leonardobani)';
 
   @override
-  String get engineInfo => 'Motore: Rclone Core CGO (Go v1.22+ / C FFI)';
+  String get engineInfo => 'Motore: Rclone v1.75.1 CGO (Go 1.26+ / C FFI)';
 
   @override
   String get frameworkInfo => 'Framework: Flutter (Material 3 Responsive)';
