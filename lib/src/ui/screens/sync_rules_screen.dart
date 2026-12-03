@@ -8,23 +8,25 @@ import '../../models/transfer_models.dart';
 import '../../providers/device_mounts_provider.dart';
 import '../../providers/sync_provider.dart';
 import '../theme/app_theme.dart';
-import '../widgets/sync_rule_dialog.dart';
+import 'sync_rule_form_screen.dart';
 
 /// Screen allowing users to configure and manage automated and on-demand folder sync rules.
 class SyncRulesScreen extends ConsumerWidget {
   const SyncRulesScreen({super.key});
 
-  void _openAddRuleDialog(BuildContext context) {
-    showDialog<bool>(
-      context: context,
-      builder: (context) => const SyncRuleDialog(),
+  void _openAddRuleScreen(BuildContext context) {
+    Navigator.of(context, rootNavigator: true).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => const SyncRuleFormScreen(),
+      ),
     );
   }
 
-  void _openEditRuleDialog(BuildContext context, SyncRule rule) {
-    showDialog<bool>(
-      context: context,
-      builder: (context) => SyncRuleDialog(existingRule: rule),
+  void _openEditRuleScreen(BuildContext context, SyncRule rule) {
+    Navigator.of(context, rootNavigator: true).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => SyncRuleFormScreen(existingRule: rule),
+      ),
     );
   }
 
@@ -108,7 +110,7 @@ class SyncRulesScreen extends ConsumerWidget {
           IconButton(
             icon: const Icon(Icons.add),
             tooltip: l10n.newRuleTooltip,
-            onPressed: () => _openAddRuleDialog(context),
+            onPressed: () => _openAddRuleScreen(context),
           ),
           const SizedBox(width: 8),
         ],
@@ -116,7 +118,7 @@ class SyncRulesScreen extends ConsumerWidget {
       floatingActionButton: FloatingActionButton.extended(
         icon: const Icon(Icons.add),
         label: Text(l10n.newRule),
-        onPressed: () => _openAddRuleDialog(context),
+        onPressed: () => _openAddRuleScreen(context),
       ),
       body: ListView(
         padding: const EdgeInsets.all(20),
@@ -206,7 +208,7 @@ class SyncRulesScreen extends ConsumerWidget {
                   FilledButton.icon(
                     icon: const Icon(Icons.add),
                     label: Text(l10n.createNewRule),
-                    onPressed: () => _openAddRuleDialog(context),
+                    onPressed: () => _openAddRuleScreen(context),
                   ),
                 ],
               ),
@@ -250,15 +252,23 @@ class SyncRulesScreen extends ConsumerWidget {
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final isInProgress = rule.lastStatus == SyncStatus.inProgress;
+    final direction = rule.effectiveDirection;
     final isDeviceMountDest = DeviceMount.isDeviceMountRemoteName(rule.remote);
     final destIcon = isDeviceMountDest
         ? (deviceMount != null
             ? AppTheme.getMountIcon(deviceMount.kind)
             : Icons.storage_outlined)
         : Icons.cloud_outlined;
+    final remotePathDisplay = rule.remotePath.trim();
     final destLabel = isDeviceMountDest
-        ? '${deviceMount?.label ?? l10n.syncDeviceDiskOffline}:${rule.remotePath}'
-        : '${rule.remote}:${rule.remotePath}';
+        ? '${deviceMount?.label ?? l10n.syncDeviceDiskOffline}:$remotePathDisplay'
+        : '${rule.remote}:$remotePathDisplay';
+    final headerIcon = switch (direction) {
+      SyncDirection.bidirectional => Icons.sync_alt,
+      SyncDirection.remoteToLocal => Icons.cloud_download_outlined,
+      SyncDirection.localToRemote =>
+        rule.mode == SyncMode.sync ? Icons.sync : Icons.backup_outlined,
+    };
 
     return Card(
       margin: const EdgeInsets.only(bottom: 14),
@@ -281,9 +291,7 @@ class SyncRulesScreen extends ConsumerWidget {
             Row(
               children: [
                 Icon(
-                  rule.mode == SyncMode.sync
-                      ? Icons.sync
-                      : Icons.backup_outlined,
+                  headerIcon,
                   color: rule.isEnabled
                       ? colorScheme.primary
                       : Colors.grey,
@@ -339,7 +347,7 @@ class SyncRulesScreen extends ConsumerWidget {
                   ],
                   onSelected: (action) {
                     if (action == 'edit') {
-                      _openEditRuleDialog(context, rule);
+                      _openEditRuleScreen(context, rule);
                     } else if (action == 'delete') {
                       _confirmDelete(context, ref, rule, l10n);
                     }
@@ -349,7 +357,7 @@ class SyncRulesScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 12),
 
-            // Path mapping: Local Folder -> Cloud Remote Folder
+            // Path mapping: direction-aware Local <-> Cloud/Device Disk
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
@@ -357,55 +365,125 @@ class SyncRulesScreen extends ConsumerWidget {
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Row(
-                children: [
-                  const Icon(Icons.folder_outlined, size: 18),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      rule.localPath,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontFamily: 'monospace',
-                        fontWeight: FontWeight.w500,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 8.0),
-                    child: Icon(Icons.arrow_forward, size: 16, color: Colors.grey),
-                  ),
-                  Icon(
-                    destIcon,
-                    size: 18,
-                    color: deviceMount != null
-                        ? AppTheme.getMountColor(deviceMount.kind)
-                        : null,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      destLabel,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontFamily: 'monospace',
-                        fontWeight: FontWeight.w600,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
+                children: direction == SyncDirection.remoteToLocal
+                    ? [
+                        Icon(
+                          destIcon,
+                          size: 18,
+                          color: deviceMount != null
+                              ? AppTheme.getMountColor(deviceMount.kind)
+                              : null,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            destLabel,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontFamily: 'monospace',
+                              fontWeight: FontWeight.w600,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 8.0),
+                          child: Icon(
+                            Icons.arrow_forward,
+                            size: 16,
+                            color: Colors.grey,
+                          ),
+                        ),
+                        const Icon(Icons.folder_outlined, size: 18),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            rule.localPath,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontFamily: 'monospace',
+                              fontWeight: FontWeight.w500,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ]
+                    : [
+                        const Icon(Icons.folder_outlined, size: 18),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            rule.localPath,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontFamily: 'monospace',
+                              fontWeight: FontWeight.w500,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8.0),
+                          child: Icon(
+                            direction == SyncDirection.bidirectional
+                                ? Icons.sync_alt
+                                : Icons.arrow_forward,
+                            size: 16,
+                            color: direction == SyncDirection.bidirectional
+                                ? colorScheme.primary
+                                : Colors.grey,
+                          ),
+                        ),
+                        Icon(
+                          destIcon,
+                          size: 18,
+                          color: deviceMount != null
+                              ? AppTheme.getMountColor(deviceMount.kind)
+                              : null,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            destLabel,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontFamily: 'monospace',
+                              fontWeight: FontWeight.w600,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
               ),
             ),
             const SizedBox(height: 12),
 
-            // Badges: Frequency, Mode, Last Status
+            // Badges: Direction, Frequency, Mode, Last Status
             Wrap(
               spacing: 8,
               runSpacing: 6,
               children: [
+                // Direction Badge (shown for reverse and bidirectional, or always clear)
+                if (direction != SyncDirection.localToRemote)
+                  Chip(
+                    avatar: Icon(
+                      direction == SyncDirection.bidirectional
+                          ? Icons.sync_alt
+                          : Icons.cloud_download_outlined,
+                      size: 14,
+                    ),
+                    label: Text(
+                      direction.localizedLabel(l10n),
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                    backgroundColor: colorScheme.secondaryContainer,
+                    visualDensity: VisualDensity.compact,
+                    side: BorderSide.none,
+                  ),
                 // Frequency Badge
                 Chip(
                   avatar: const Icon(Icons.schedule, size: 14),
@@ -417,20 +495,21 @@ class SyncRulesScreen extends ConsumerWidget {
                   visualDensity: VisualDensity.compact,
                   side: BorderSide.none,
                 ),
-                // Mode Badge
-                Chip(
-                  avatar: Icon(
-                    rule.mode == SyncMode.sync ? Icons.sync : Icons.backup,
-                    size: 14,
+                // Mode Badge (for one-way rules; bidirectional already shows Two-Way Mirror)
+                if (direction != SyncDirection.bidirectional)
+                  Chip(
+                    avatar: Icon(
+                      rule.mode == SyncMode.sync ? Icons.sync : Icons.backup,
+                      size: 14,
+                    ),
+                    label: Text(
+                      rule.mode.localizedLabel(l10n),
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                    backgroundColor: colorScheme.surfaceContainerHighest,
+                    visualDensity: VisualDensity.compact,
+                    side: BorderSide.none,
                   ),
-                  label: Text(
-                    rule.mode.localizedLabel(l10n),
-                    style: const TextStyle(fontSize: 11),
-                  ),
-                  backgroundColor: colorScheme.surfaceContainerHighest,
-                  visualDensity: VisualDensity.compact,
-                  side: BorderSide.none,
-                ),
                 // Status Badge
                 _buildStatusChip(rule, colorScheme, l10n),
               ],

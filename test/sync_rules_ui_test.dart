@@ -15,8 +15,8 @@ import 'package:unifycloud/src/providers/device_mounts_provider.dart';
 import 'package:unifycloud/src/providers/settings_provider.dart';
 import 'package:unifycloud/src/providers/sync_provider.dart';
 import 'package:unifycloud/src/services/rclone_service.dart';
+import 'package:unifycloud/src/ui/screens/sync_rule_form_screen.dart';
 import 'package:unifycloud/src/ui/screens/sync_rules_screen.dart';
-import 'package:unifycloud/src/ui/widgets/sync_rule_dialog.dart';
 
 class _InMemorySyncStorage extends FlutterSecureStorage {
   final Map<String, String> data = {};
@@ -183,7 +183,7 @@ void main() {
     );
   }
 
-  group('SyncRulesScreen & SyncRuleDialog Widget Tests', () {
+  group('SyncRulesScreen & SyncRuleFormScreen Widget Tests', () {
     testWidgets('Renders empty state and configured rule cards accurately',
         (tester) async {
       await tester.pumpWidget(createTestApp());
@@ -216,7 +216,7 @@ void main() {
     });
 
     testWidgets(
-        'Creating, editing, toggling, and deleting a sync rule via SyncRuleDialog & menus',
+        'Creating, editing, toggling, and deleting a sync rule via full-screen SyncRuleFormScreen & menus',
         (tester) async {
       await tester.binding.setSurfaceSize(const Size(900, 1100));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -237,16 +237,19 @@ void main() {
         tester.element(find.byType(SyncRulesScreen)),
       )!;
 
-      // 1. Open dialog -> submitting without local folder triggers validator
+      // 1. Open full-screen form (NOT a Dialog) -> submitting without local folder triggers validator
       await tester.tap(find.text(l10n.newRule));
       await tester.pumpAndSettle();
-      expect(find.byType(SyncRuleDialog), findsOneWidget);
+      expect(find.byType(SyncRuleFormScreen), findsOneWidget);
+      expect(find.byType(Dialog), findsNothing);
 
-      await tester.tap(find.text(l10n.saveRule));
+      final saveBtn0 = find.widgetWithText(FilledButton, l10n.saveRule);
+      await tester.ensureVisible(saveBtn0);
+      await tester.tap(saveBtn0);
       await tester.pumpAndSettle();
       expect(find.text(l10n.selectLocalFolderError), findsOneWidget);
 
-      // 2. Fill rule fields and save -> rule card appears
+      // 2. Fill rule fields and save -> returns to SyncRulesScreen with new card
       await tester.enterText(
         find.widgetWithText(TextFormField, l10n.ruleNameOptional),
         'Work Docs Backup',
@@ -265,7 +268,7 @@ void main() {
       await tester.tap(saveBtn);
       await tester.pumpAndSettle();
 
-      expect(find.byType(SyncRuleDialog), findsNothing);
+      expect(find.byType(SyncRuleFormScreen), findsNothing);
       expect(find.text('Work Docs Backup'), findsOneWidget);
       expect(find.text('gdrive:/Backups/Work/'), findsOneWidget);
 
@@ -479,6 +482,83 @@ void main() {
         find.textContaining('50% • 5.0 MB / 10.0 MB • 3/10 files • 1.0 MB/s • ETA 5s'),
         findsOneWidget,
       );
+    });
+
+    testWidgets(
+        'SyncRuleFormScreen allows creating Reverse (Remote -> Local) and Two-Way Mirror rules',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(900, 1200));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        createTestApp(
+          initialRemotes: const [CloudRemote(name: 'gdrive', type: 'drive')],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(SyncRulesScreen)),
+      )!;
+
+      // 1. Create a Reverse (Remote -> Local) rule
+      await tester.tap(find.text(l10n.newRule));
+      await tester.pumpAndSettle();
+      expect(find.byType(SyncRuleFormScreen), findsOneWidget);
+
+      await tester.tap(find.text(l10n.syncDirRemoteToLocal));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, l10n.ruleNameOptional),
+        'Cloud to PC Mirror',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, l10n.localFolderLabel),
+        '/home/user/DriveLocal',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, l10n.remoteFolderPathLabel),
+        'Projects',
+      );
+
+      final saveReverseBtn = find.widgetWithText(FilledButton, l10n.saveRule);
+      await tester.ensureVisible(saveReverseBtn);
+      await tester.tap(saveReverseBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Cloud to PC Mirror'), findsOneWidget);
+      expect(find.text(l10n.syncDirRemoteToLocal), findsOneWidget);
+      expect(find.text('gdrive:Projects'), findsOneWidget);
+
+      // 2. Create a Two-Way Bidirectional Mirror rule
+      await tester.tap(find.text(l10n.newRule));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.syncDirBidirectional));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.bidirectionalConflictHint), findsOneWidget);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, l10n.ruleNameOptional),
+        'Phone & PC Notes',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, l10n.sourceLocalFolder),
+        '/home/user/Notes',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, l10n.remoteDestinationPath),
+        'Notes',
+      );
+
+      final saveBiBtn = find.widgetWithText(FilledButton, l10n.saveRule);
+      await tester.ensureVisible(saveBiBtn);
+      await tester.tap(saveBiBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Phone & PC Notes'), findsOneWidget);
+      expect(find.text(l10n.syncDirBidirectional), findsOneWidget);
+      expect(find.byIcon(Icons.sync_alt), findsWidgets);
     });
   });
 }

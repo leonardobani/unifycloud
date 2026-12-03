@@ -13,6 +13,7 @@ import (
 	"math"
 	"os"
 	"path"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -20,6 +21,8 @@ import (
 	"time"
 	"unsafe"
 
+	rclonebisync "github.com/rclone/rclone/cmd/bisync"
+	"github.com/rclone/rclone/cmd/bisync/bilib"
 	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/accounting"
 	"github.com/rclone/rclone/fs/config"
@@ -1059,12 +1062,33 @@ func pruneTerminalSyncJobsLocked() {
 	globalTransferManager.jobList = remaining
 }
 
-func StartSyncInternal(srcRemote, srcPath, dstRemote, dstPath, syncMode string) Response {
-	trimmedSrc := strings.TrimSpace(srcPath)
-	if trimmedSrc == "" {
-		return ResponseError(fmt.Errorf("invalid srcPath: must specify a source directory"))
+func resolveBisyncWorkdir(requested string) string {
+	dir := strings.TrimSpace(requested)
+	if dir != "" {
+		if err := os.MkdirAll(dir, 0755); err == nil {
+			return dir
+		}
 	}
-	if strings.TrimSpace(srcRemote) == "" {
+	if rclonebisync.DefaultWorkdir != "" {
+		if err := os.MkdirAll(rclonebisync.DefaultWorkdir, 0755); err == nil {
+			return rclonebisync.DefaultWorkdir
+		}
+	}
+	fallback := filepath.Join(os.TempDir(), "unifycloud_bisync")
+	_ = os.MkdirAll(fallback, 0755)
+	return fallback
+}
+
+func StartSyncInternal(srcRemote, srcPath, dstRemote, dstPath, syncMode string) Response {
+	trimmedSrcRemote := strings.TrimSpace(srcRemote)
+	trimmedDstRemote := strings.TrimSpace(dstRemote)
+	trimmedSrc := strings.TrimSpace(srcPath)
+	trimmedDst := strings.TrimSpace(dstPath)
+
+	if trimmedSrcRemote == "" {
+		if trimmedSrc == "" {
+			return ResponseError(fmt.Errorf("invalid srcPath: must specify a source directory"))
+		}
 		fi, err := os.Stat(trimmedSrc)
 		if err != nil {
 			return ResponseError(fmt.Errorf("failed to open source directory %q: %w", trimmedSrc, err))
@@ -1074,20 +1098,44 @@ func StartSyncInternal(srcRemote, srcPath, dstRemote, dstPath, syncMode string) 
 		}
 	}
 
+	if trimmedDstRemote == "" {
+		if trimmedDst == "" {
+			return ResponseError(fmt.Errorf("invalid dstPath: must specify a local destination directory"))
+		}
+		if fi, err := os.Stat(trimmedDst); err == nil {
+			if !fi.IsDir() {
+				return ResponseError(fmt.Errorf("destination path %q is not a directory", trimmedDst))
+			}
+		} else if os.IsNotExist(err) {
+			if mkErr := os.MkdirAll(trimmedDst, 0755); mkErr != nil {
+				return ResponseError(fmt.Errorf("failed to create destination directory %q: %w", trimmedDst, mkErr))
+			}
+		} else {
+			return ResponseError(fmt.Errorf("failed to open destination directory %q: %w", trimmedDst, err))
+		}
+	}
+
 	jobID := fmt.Sprintf("sync_%d_%d", time.Now().UnixMilli(), atomic.AddInt64(&globalTransferManager.counter, 1))
 	ctx, cancel := context.WithCancel(context.Background())
 
-	normalizedMode := strings.ToLower(strings.TrimSpace(syncMode))
-	if normalizedMode != "copy" && normalizedMode != "sync" {
+	rawMode := strings.TrimSpace(syncMode)
+	modePart := rawMode
+	bisyncWorkdirReq := ""
+	if idx := strings.Index(rawMode, "|"); idx != -1 {
+		modePart = rawMode[:idx]
+		bisyncWorkdirReq = strings.TrimSpace(rawMode[idx+1:])
+	}
+	normalizedMode := strings.ToLower(strings.TrimSpace(modePart))
+	if normalizedMode != "copy" && normalizedMode != "sync" && normalizedMode != "bisync" {
 		normalizedMode = "sync"
 	}
 
 	job := &TransferJob{
 		ID:        jobID,
-		SrcRemote: srcRemote,
+		SrcRemote: trimmedSrcRemote,
 		SrcPath:   trimmedSrc,
-		DstRemote: dstRemote,
-		DstPath:   dstPath,
+		DstRemote: trimmedDstRemote,
+		DstPath:   trimmedDst,
 		IsMove:    false,
 		Status:    "queued",
 		StartTime: time.Now().Format(time.RFC3339),
@@ -1125,8 +1173,8 @@ func StartSyncInternal(srcRemote, srcPath, dstRemote, dstPath, syncMode string) 
 		job.Status = "running"
 		globalTransferManager.mu.Unlock()
 
-		srcTarget := makeFsTarget(srcRemote, trimmedSrc)
-		dstTarget := makeFsTarget(dstRemote, dstPath)
+		srcTarget := makeFsTarget(trimmedSrcRemote, trimmedSrc)
+		dstTarget := makeFsTarget(trimmedDstRemote, trimmedDst)
 
 		jobCtx := accounting.WithStatsGroup(ctx, jobID)
 		stats := accounting.StatsGroup(jobCtx, jobID)
@@ -1175,9 +1223,41 @@ func StartSyncInternal(srcRemote, srcPath, dstRemote, dstPath, syncMode string) 
 				break
 			}
 
-			if normalizedMode == "copy" {
+			switch normalizedMode {
+			case "copy":
 				opErr = rclonesync.CopyDir(jobCtx, fdst, fsrc, false)
-			} else {
+			case "bisync":
+				workDir := resolveBisyncWorkdir(bisyncWorkdirReq)
+				basePath := bilib.BasePath(jobCtx, workDir, fsrc, fdst)
+				listing1 := basePath + ".path1.lst"
+				listing2 := basePath + ".path2.lst"
+				hasPrior := bilib.FileExists(listing1) && bilib.FileExists(listing2)
+				hasBackup := bilib.FileExists(listing1+"-old") && bilib.FileExists(listing2+"-old")
+				needsResync := !hasPrior && !hasBackup
+
+				if needsResync {
+					// Ensure remote/destination directory exists before first-run resync
+					_ = fdst.Mkdir(jobCtx, "")
+				}
+
+				bisyncOpt := &rclonebisync.Options{
+					Workdir:         workDir,
+					Resync:          needsResync,
+					ResyncMode:      rclonebisync.PreferNone,
+					ConflictResolve: rclonebisync.PreferNewer,
+					ConflictLoser:   rclonebisync.ConflictLoserNumber,
+					Resilient:       true,
+					Recover:         true,
+					MaxLock:         fs.Duration(15 * time.Minute),
+					MaxDelete:       100,
+					CheckSync:       rclonebisync.CheckSyncTrue,
+					CompareFlag:     "size,modtime",
+				}
+				if needsResync {
+					bisyncOpt.ResyncMode = rclonebisync.PreferNewer
+				}
+				opErr = rclonebisync.Bisync(jobCtx, fsrc, fdst, bisyncOpt)
+			default:
 				opErr = rclonesync.Sync(jobCtx, fdst, fsrc, false)
 			}
 

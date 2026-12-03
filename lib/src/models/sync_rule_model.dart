@@ -2,13 +2,61 @@ import 'package:flutter/foundation.dart';
 
 import '../../l10n/app_localizations.dart';
 
+/// Direction of synchronization between the local folder and remote/external storage.
+enum SyncDirection {
+  /// Local folder -> Remote / External Disk.
+  localToRemote,
+
+  /// Remote / External Disk -> Local folder (reverse).
+  remoteToLocal,
+
+  /// Two-way bidirectional mirror between Local folder and Remote / External Disk.
+  bidirectional;
+
+  String localizedLabel(AppLocalizations l10n) {
+    switch (this) {
+      case SyncDirection.localToRemote:
+        return l10n.syncDirLocalToRemote;
+      case SyncDirection.remoteToLocal:
+        return l10n.syncDirRemoteToLocal;
+      case SyncDirection.bidirectional:
+        return l10n.syncDirBidirectional;
+    }
+  }
+
+  String localizedDescription(AppLocalizations l10n) {
+    switch (this) {
+      case SyncDirection.localToRemote:
+        return l10n.syncDirLocalToRemoteDesc;
+      case SyncDirection.remoteToLocal:
+        return l10n.syncDirRemoteToLocalDesc;
+      case SyncDirection.bidirectional:
+        return l10n.syncDirBidirectionalDesc;
+    }
+  }
+
+  String get label {
+    switch (this) {
+      case SyncDirection.localToRemote:
+        return 'Local → Remote';
+      case SyncDirection.remoteToLocal:
+        return 'Remote → Local';
+      case SyncDirection.bidirectional:
+        return 'Two-Way Mirror';
+    }
+  }
+}
+
 /// Supported synchronization operating modes.
 enum SyncMode {
-  /// Incremental backup: copies new/modified files from local to cloud without deleting anything on cloud.
+  /// Incremental backup: copies new/modified files without deleting anything on destination.
   copy,
 
-  /// Mirror synchronization: makes destination cloud folder identical to local source, removing deleted files.
-  sync;
+  /// Mirror synchronization: makes destination identical to source, removing deleted files.
+  sync,
+
+  /// Bidirectional mirror (rclone bisync): mirrors edits and deletions in both directions.
+  bisync;
 
   String localizedLabel(AppLocalizations l10n) {
     switch (this) {
@@ -16,15 +64,30 @@ enum SyncMode {
         return l10n.syncModeCopy;
       case SyncMode.sync:
         return l10n.syncModeSync;
+      case SyncMode.bisync:
+        return l10n.syncModeBisync;
     }
   }
 
-  String localizedDescription(AppLocalizations l10n) {
+  String localizedDescription(
+    AppLocalizations l10n, {
+    SyncDirection direction = SyncDirection.localToRemote,
+  }) {
+    if (this == SyncMode.bisync || direction == SyncDirection.bidirectional) {
+      return l10n.syncModeBisyncDesc;
+    }
+    if (direction == SyncDirection.remoteToLocal) {
+      return this == SyncMode.copy
+          ? l10n.syncModeCopyReverseDesc
+          : l10n.syncModeSyncReverseDesc;
+    }
     switch (this) {
       case SyncMode.copy:
         return l10n.syncModeCopyDesc;
       case SyncMode.sync:
         return l10n.syncModeSyncDesc;
+      case SyncMode.bisync:
+        return l10n.syncModeBisyncDesc;
     }
   }
 
@@ -34,6 +97,8 @@ enum SyncMode {
         return 'Incremental Backup';
       case SyncMode.sync:
         return 'Mirror Synchronization';
+      case SyncMode.bisync:
+        return 'Two-Way Mirror';
     }
   }
 
@@ -43,6 +108,8 @@ enum SyncMode {
         return 'Uploads new and modified files, preserving existing cloud files.';
       case SyncMode.sync:
         return 'Makes the remote destination identical to the local folder (deletions locally are deleted on cloud).';
+      case SyncMode.bisync:
+        return 'Mirrors edits and deletions in both directions between local and remote folders.';
     }
   }
 }
@@ -160,6 +227,7 @@ class SyncRule {
     required this.remote,
     required this.remotePath,
     this.mode = SyncMode.copy,
+    this.direction = SyncDirection.localToRemote,
     this.frequency = SyncFrequency.hourly,
     this.isEnabled = true,
     this.lastSyncTime,
@@ -171,8 +239,25 @@ class SyncRule {
   factory SyncRule.fromJson(Map<String, dynamic> json) {
     SyncMode syncMode = SyncMode.copy;
     final modeStr = json['mode'] as String?;
-    if (modeStr == 'sync') {
-      syncMode = SyncMode.sync;
+    for (final m in SyncMode.values) {
+      if (m.name == modeStr) {
+        syncMode = m;
+        break;
+      }
+    }
+
+    SyncDirection dir = syncMode == SyncMode.bisync
+        ? SyncDirection.bidirectional
+        : SyncDirection.localToRemote;
+    final dirStr = json['direction'] as String?;
+    for (final d in SyncDirection.values) {
+      if (d.name == dirStr) {
+        dir = d;
+        break;
+      }
+    }
+    if (dir == SyncDirection.bidirectional) {
+      syncMode = SyncMode.bisync;
     }
 
     SyncFrequency freq = SyncFrequency.hourly;
@@ -206,6 +291,7 @@ class SyncRule {
       remote: json['remote'] as String? ?? '',
       remotePath: json['remote_path'] as String? ?? '',
       mode: syncMode,
+      direction: dir,
       frequency: freq,
       isEnabled: json['is_enabled'] as bool? ?? true,
       lastSyncTime: lastTime,
@@ -220,12 +306,17 @@ class SyncRule {
   final String remote;
   final String remotePath;
   final SyncMode mode;
+  final SyncDirection direction;
   final SyncFrequency frequency;
   final bool isEnabled;
   final DateTime? lastSyncTime;
   final SyncStatus lastStatus;
   final String? lastError;
   final String? activeJobId;
+
+  /// Effective sync direction (treats `SyncMode.bisync` as bidirectional).
+  SyncDirection get effectiveDirection =>
+      mode == SyncMode.bisync ? SyncDirection.bidirectional : direction;
 
   /// Whether this rule is currently due for automated periodic execution.
   bool isDue([DateTime? nowTime]) {
@@ -248,6 +339,7 @@ class SyncRule {
     String? remote,
     String? remotePath,
     SyncMode? mode,
+    SyncDirection? direction,
     SyncFrequency? frequency,
     bool? isEnabled,
     DateTime? Function()? lastSyncTime,
@@ -262,6 +354,7 @@ class SyncRule {
       remote: remote ?? this.remote,
       remotePath: remotePath ?? this.remotePath,
       mode: mode ?? this.mode,
+      direction: direction ?? this.direction,
       frequency: frequency ?? this.frequency,
       isEnabled: isEnabled ?? this.isEnabled,
       lastSyncTime: lastSyncTime != null ? lastSyncTime() : this.lastSyncTime,
@@ -279,6 +372,7 @@ class SyncRule {
       'remote': remote,
       'remote_path': remotePath,
       'mode': mode.name,
+      'direction': direction.name,
       'frequency': frequency.name,
       'is_enabled': isEnabled,
       'last_sync_time': lastSyncTime?.toIso8601String(),
@@ -298,6 +392,7 @@ class SyncRule {
         other.remote == remote &&
         other.remotePath == remotePath &&
         other.mode == mode &&
+        other.direction == direction &&
         other.frequency == frequency &&
         other.isEnabled == isEnabled &&
         other.lastSyncTime == lastSyncTime &&
@@ -314,6 +409,7 @@ class SyncRule {
         remote,
         remotePath,
         mode,
+        direction,
         frequency,
         isEnabled,
         lastSyncTime,

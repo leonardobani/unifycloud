@@ -113,9 +113,50 @@ void main() {
       });
       expect(fallback.id, equals(''));
       expect(fallback.mode, equals(SyncMode.copy));
+      expect(fallback.direction, equals(SyncDirection.localToRemote));
       expect(fallback.frequency, equals(SyncFrequency.hourly));
       expect(fallback.lastStatus, equals(SyncStatus.idle));
       expect(fallback.lastSyncTime, isNull);
+
+      // Reverse and bidirectional round-trips
+      final reverseRule = SyncRule.fromJson(const {
+        'id': 'rev_1',
+        'name': 'Reverse Mirror',
+        'local_path': '/tmp/local',
+        'remote': 'gdrive',
+        'remote_path': 'Notes',
+        'mode': 'sync',
+        'direction': 'remoteToLocal',
+      });
+      expect(reverseRule.direction, equals(SyncDirection.remoteToLocal));
+      expect(reverseRule.effectiveDirection, equals(SyncDirection.remoteToLocal));
+      expect(reverseRule.toJson()['direction'], equals('remoteToLocal'));
+
+      final biRule = SyncRule.fromJson(const {
+        'id': 'bi_1',
+        'name': 'Two-Way',
+        'local_path': '/tmp/local',
+        'remote': 'gdrive',
+        'remote_path': 'Shared',
+        'mode': 'bisync',
+      });
+      expect(biRule.mode, equals(SyncMode.bisync));
+      expect(biRule.direction, equals(SyncDirection.bidirectional));
+      expect(biRule.effectiveDirection, equals(SyncDirection.bidirectional));
+      expect(biRule.toJson()['mode'], equals('bisync'));
+      expect(biRule.toJson()['direction'], equals('bidirectional'));
+
+      final en = resolveAppLocalizations(const Locale('en'));
+      for (final d in SyncDirection.values) {
+        expect(d.localizedLabel(en), isNotEmpty);
+        expect(d.localizedDescription(en), isNotEmpty);
+        expect(d.label, isNotEmpty);
+      }
+      expect(
+        SyncMode.sync.localizedDescription(en, direction: SyncDirection.remoteToLocal),
+        contains('local folder identical'),
+      );
+      expect(SyncMode.bisync.localizedLabel(en), equals('Two-Way Mirror'));
     });
 
     test('isDue enforces exact interval boundaries across frequencies and statuses', () {

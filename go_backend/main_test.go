@@ -1393,3 +1393,127 @@ func TestStartSyncInternal_ReliabilityAndStatsIsolation(t *testing.T) {
 	}
 }
 
+func waitForTransferDone(t *testing.T, jobID string) TransferJob {
+	t.Helper()
+	var last TransferJob
+	for i := 0; i < 100; i++ {
+		p := GetTransferProgressInternal(jobID)
+		if p.Success {
+			last = *(p.Data.(*TransferJob))
+			if last.Status == "completed" || last.Status == "failed" || last.Status == "cancelled" {
+				return last
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("Timed out waiting for job %s (last status=%q, err=%q)", jobID, last.Status, last.Error)
+	return last
+}
+
+func TestStartSyncInternal_ReverseAndBidirectionalMirror(t *testing.T) {
+	InitRcloneInternal("")
+	tmpDir := t.TempDir()
+
+	// Register a local remote to emulate a cloud drive root
+	remoteRoot := filepath.Join(tmpDir, "cloud_drive")
+	_ = os.MkdirAll(filepath.Join(remoteRoot, "Notes"), 0755)
+	opts, _ := json.Marshal(map[string]string{"root": remoteRoot})
+	if resp := SetRemoteConfigInternal("test_cloud", "local", string(opts)); !resp.Success {
+		t.Fatalf("SetRemoteConfigInternal failed: %s", resp.Error)
+	}
+	defer DeleteRemoteInternal("test_cloud")
+
+	// --- 1. Reverse Mirror (Remote -> Local) ---
+	localReverseDir := filepath.Join(tmpDir, "local_mirror_target")
+	_ = os.MkdirAll(localReverseDir, 0755)
+	_ = os.WriteFile(filepath.Join(remoteRoot, "Notes", "cloud_note.txt"), []byte("from-cloud-v1"), 0644)
+	_ = os.WriteFile(filepath.Join(localReverseDir, "extra_local.txt"), []byte("should-be-removed"), 0644)
+
+	revResp := StartSyncInternal("test_cloud", "Notes", "", localReverseDir, "sync")
+	if !revResp.Success {
+		t.Fatalf("Reverse StartSyncInternal failed: %s", revResp.Error)
+	}
+	revJob := waitForTransferDone(t, revResp.Data.(*TransferJob).ID)
+	if revJob.Status != "completed" {
+		t.Fatalf("Expected reverse sync to complete, got %s (%s)", revJob.Status, revJob.Error)
+	}
+	gotRev, err := os.ReadFile(filepath.Join(localReverseDir, "cloud_note.txt"))
+	if err != nil || string(gotRev) != "from-cloud-v1" {
+		t.Fatalf("Expected cloud_note.txt in local folder, got %q (err=%v)", string(gotRev), err)
+	}
+	if _, err := os.Stat(filepath.Join(localReverseDir, "extra_local.txt")); !os.IsNotExist(err) {
+		t.Errorf("Expected extra_local.txt to be removed by reverse mirror sync")
+	}
+
+	// --- 2. Bidirectional Mirror (Bisync) ---
+	localBiDir := filepath.Join(tmpDir, "bi_local")
+	remoteBiSub := filepath.Join(remoteRoot, "Shared")
+	workDir := filepath.Join(tmpDir, "bisync_work")
+	_ = os.MkdirAll(localBiDir, 0755)
+	_ = os.MkdirAll(remoteBiSub, 0755)
+
+	// Initial unique files on each side
+	_ = os.WriteFile(filepath.Join(localBiDir, "pc_file.txt"), []byte("pc-initial"), 0644)
+	_ = os.WriteFile(filepath.Join(remoteBiSub, "phone_file.txt"), []byte("phone-initial"), 0644)
+
+	biMode := "bisync|" + workDir
+
+	// Pass 1: First-run auto-resync merges both sides without deleting either
+	p1 := StartSyncInternal("", localBiDir, "test_cloud", "Shared", biMode)
+	if !p1.Success {
+		t.Fatalf("Bisync pass 1 failed to start: %s", p1.Error)
+	}
+	j1 := waitForTransferDone(t, p1.Data.(*TransferJob).ID)
+	if j1.Status != "completed" {
+		t.Fatalf("Expected bisync pass 1 to complete, got %s (%s)", j1.Status, j1.Error)
+	}
+	if data, err := os.ReadFile(filepath.Join(localBiDir, "phone_file.txt")); err != nil || string(data) != "phone-initial" {
+		t.Fatalf("Pass 1: expected phone_file.txt on local, got %q (err=%v)", string(data), err)
+	}
+	if data, err := os.ReadFile(filepath.Join(remoteBiSub, "pc_file.txt")); err != nil || string(data) != "pc-initial" {
+		t.Fatalf("Pass 1: expected pc_file.txt on remote, got %q (err=%v)", string(data), err)
+	}
+
+	// Pass 2: Modify phone_file.txt on cloud (phone edit) AND pc_file.txt on local (PC edit)
+	future := time.Now().Add(5 * time.Second)
+	_ = os.WriteFile(filepath.Join(remoteBiSub, "phone_file.txt"), []byte("phone-edited-v2"), 0644)
+	_ = os.Chtimes(filepath.Join(remoteBiSub, "phone_file.txt"), future, future)
+	_ = os.WriteFile(filepath.Join(localBiDir, "pc_file.txt"), []byte("pc-edited-v2"), 0644)
+	_ = os.Chtimes(filepath.Join(localBiDir, "pc_file.txt"), future, future)
+
+	p2 := StartSyncInternal("", localBiDir, "test_cloud", "Shared", biMode)
+	if !p2.Success {
+		t.Fatalf("Bisync pass 2 failed to start: %s", p2.Error)
+	}
+	j2 := waitForTransferDone(t, p2.Data.(*TransferJob).ID)
+	if j2.Status != "completed" {
+		t.Fatalf("Expected bisync pass 2 to complete, got %s (%s)", j2.Status, j2.Error)
+	}
+	if data, err := os.ReadFile(filepath.Join(localBiDir, "phone_file.txt")); err != nil || string(data) != "phone-edited-v2" {
+		t.Errorf("Pass 2: expected cloud edit to propagate to local, got %q (err=%v)", string(data), err)
+	}
+	if data, err := os.ReadFile(filepath.Join(remoteBiSub, "pc_file.txt")); err != nil || string(data) != "pc-edited-v2" {
+		t.Errorf("Pass 2: expected local edit to propagate to cloud, got %q (err=%v)", string(data), err)
+	}
+
+	// Pass 3: Delete phone_file.txt on cloud -> must delete on local; delete pc_file.txt on local -> must delete on cloud
+	_ = os.Remove(filepath.Join(remoteBiSub, "phone_file.txt"))
+	_ = os.Remove(filepath.Join(localBiDir, "pc_file.txt"))
+
+	p3 := StartSyncInternal("", localBiDir, "test_cloud", "Shared", biMode)
+	if !p3.Success {
+		t.Fatalf("Bisync pass 3 failed to start: %s", p3.Error)
+	}
+	j3 := waitForTransferDone(t, p3.Data.(*TransferJob).ID)
+	if j3.Status != "completed" {
+		t.Fatalf("Expected bisync pass 3 to complete, got %s (%s)", j3.Status, j3.Error)
+	}
+	if _, err := os.Stat(filepath.Join(localBiDir, "phone_file.txt")); !os.IsNotExist(err) {
+		t.Errorf("Pass 3: expected cloud deletion to propagate to local")
+	}
+	if _, err := os.Stat(filepath.Join(remoteBiSub, "pc_file.txt")); !os.IsNotExist(err) {
+		t.Errorf("Pass 3: expected local deletion to propagate to cloud")
+	}
+}
+
+

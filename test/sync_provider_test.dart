@@ -747,5 +747,147 @@ void main() {
       );
       expect(fakeRclone.startSyncCalls, isEmpty);
     });
+
+    test('executeSync dispatches Reverse (Remote -> Local) and Bidirectional (bisync) correctly', () async {
+      final storage = _InMemorySecureStorage();
+      final fakeRclone = _FakeSyncRcloneService();
+      final reverseLocalDir = Directory('${tempDir.path}/not_created_yet');
+      final biLocalDir = Directory('${tempDir.path}/bi_local')..createSync();
+      final workdir = Directory('${tempDir.path}/bisync_work')..createSync();
+
+      final rules = [
+        SyncRule(
+          id: 'rev_rule',
+          name: 'Reverse Drive Mirror',
+          localPath: reverseLocalDir.path,
+          remote: 'gdrive',
+          remotePath: 'CloudNotes',
+          mode: SyncMode.sync,
+          direction: SyncDirection.remoteToLocal,
+        ),
+        SyncRule(
+          id: 'bi_rule',
+          name: 'Two-Way Notes',
+          localPath: biLocalDir.path,
+          remote: 'gdrive',
+          remotePath: 'SharedNotes',
+          mode: SyncMode.bisync,
+          direction: SyncDirection.bidirectional,
+        ),
+      ];
+
+      final container = ProviderContainer(
+        overrides: [
+          settingsStorageProvider.overrideWithValue(storage),
+          rcloneServiceProvider.overrideWithValue(fakeRclone),
+          syncProvider.overrideWith(() => SyncNotifier(rules, workdir.path)),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final notifier = container.read(syncProvider.notifier);
+      await Future<void>.delayed(Duration.zero);
+
+      // Reverse sync creates missing local directory and swaps src/dst
+      expect(await notifier.executeSync('rev_rule'), isTrue);
+      expect(reverseLocalDir.existsSync(), isTrue);
+      expect(fakeRclone.startSyncCalls.first['srcRemote'], equals('gdrive'));
+      expect(fakeRclone.startSyncCalls.first['srcPath'], equals('CloudNotes'));
+      expect(fakeRclone.startSyncCalls.first['dstRemote'], equals(''));
+      expect(fakeRclone.startSyncCalls.first['dstPath'], equals(reverseLocalDir.path));
+      expect(fakeRclone.startSyncCalls.first['mode'], equals('sync'));
+
+      // Bidirectional sync dispatches bisync|<workdir>
+      expect(await notifier.executeSync('bi_rule'), isTrue);
+      expect(fakeRclone.startSyncCalls[1]['srcRemote'], equals(''));
+      expect(fakeRclone.startSyncCalls[1]['srcPath'], equals(biLocalDir.path));
+      expect(fakeRclone.startSyncCalls[1]['dstRemote'], equals('gdrive'));
+      expect(fakeRclone.startSyncCalls[1]['dstPath'], equals('SharedNotes'));
+      expect(fakeRclone.startSyncCalls[1]['mode'], equals('bisync|${workdir.path}'));
+    });
+
+    test('executeSync performs real end-to-end Reverse Mirror & Two-Way Mirror via FFI', () async {
+      final rclone = RcloneService();
+      await rclone.init();
+
+      final cloudRoot = Directory('${tempDir.path}/ffi_cloud')..createSync();
+      final cloudNotes = Directory('${cloudRoot.path}/Notes')..createSync();
+      final localRev = Directory('${tempDir.path}/ffi_local_rev')..createSync();
+      final localBi = Directory('${tempDir.path}/ffi_local_bi')..createSync();
+      final cloudShared = Directory('${cloudRoot.path}/Shared')..createSync();
+      final bisyncWork = Directory('${tempDir.path}/ffi_bisync_work')..createSync();
+
+      await rclone.setRemoteConfig(
+        remoteName: 'ffi_cloud_test',
+        remoteType: 'local',
+        options: {'root': cloudRoot.path},
+      );
+      addTearDown(() async {
+        try {
+          await rclone.deleteRemote('ffi_cloud_test');
+        } catch (_) {}
+      });
+
+      File('${cloudNotes.path}/from_drive.txt').writeAsStringSync('drive-content');
+      File('${localRev.path}/stale_local.txt').writeAsStringSync('delete-me');
+
+      File('${localBi.path}/pc.txt').writeAsStringSync('pc-v1');
+      File('${cloudShared.path}/phone.txt').writeAsStringSync('phone-v1');
+
+      final rules = [
+        SyncRule(
+          id: 'ffi_rev',
+          name: 'FFI Reverse',
+          localPath: localRev.path,
+          remote: 'ffi_cloud_test',
+          remotePath: 'Notes',
+          mode: SyncMode.sync,
+          direction: SyncDirection.remoteToLocal,
+        ),
+        SyncRule(
+          id: 'ffi_bi',
+          name: 'FFI Bisync',
+          localPath: localBi.path,
+          remote: 'ffi_cloud_test',
+          remotePath: 'Shared',
+          mode: SyncMode.bisync,
+          direction: SyncDirection.bidirectional,
+        ),
+      ];
+
+      final container = ProviderContainer(
+        overrides: [
+          settingsStorageProvider.overrideWithValue(_InMemorySecureStorage()),
+          rcloneServiceProvider.overrideWithValue(rclone),
+          syncProvider.overrideWith(() => SyncNotifier(rules, bisyncWork.path)),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final notifier = container.read(syncProvider.notifier);
+
+      // 1. Reverse mirror makes local identical to remote
+      expect(await notifier.executeSync('ffi_rev'), isTrue);
+      expect(File('${localRev.path}/from_drive.txt').readAsStringSync(), equals('drive-content'));
+      expect(File('${localRev.path}/stale_local.txt').existsSync(), isFalse);
+
+      // 2. Two-way mirror pass 1 merges both sides
+      expect(await notifier.executeSync('ffi_bi'), isTrue);
+      expect(File('${localBi.path}/phone.txt').readAsStringSync(), equals('phone-v1'));
+      expect(File('${cloudShared.path}/pc.txt').readAsStringSync(), equals('pc-v1'));
+
+      // 3. Edit on cloud (phone) and edit on PC -> pass 2 mirrors both updates
+      final future = DateTime.now().add(const Duration(seconds: 5));
+      File('${cloudShared.path}/phone.txt')
+        ..writeAsStringSync('phone-v2')
+        ..setLastModifiedSync(future);
+      File('${localBi.path}/pc.txt')
+        ..writeAsStringSync('pc-v2')
+        ..setLastModifiedSync(future);
+
+      expect(await notifier.executeSync('ffi_bi'), isTrue);
+      expect(File('${localBi.path}/phone.txt').readAsStringSync(), equals('phone-v2'));
+      expect(File('${cloudShared.path}/pc.txt').readAsStringSync(), equals('pc-v2'));
+    });
   });
 }

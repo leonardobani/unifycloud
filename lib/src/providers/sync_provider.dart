@@ -5,6 +5,8 @@ import 'dart:ui';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import '../../l10n/l10n_extension.dart';
 import '../models/cloud_error.dart';
@@ -50,10 +52,11 @@ final syncProvider =
 /// Riverpod Notifier managing sync rules persistence, scheduling and execution.
 class SyncNotifier extends Notifier<List<SyncRule>> {
 
-  SyncNotifier([this._initialRules]);
+  SyncNotifier([this._initialRules, this._bisyncWorkdirOverride]);
   static const String syncRulesStorageKey = 'unifycloud_sync_rules_v1';
   static const int _maxConsecutivePollFailures = 3;
   final List<SyncRule>? _initialRules;
+  final String? _bisyncWorkdirOverride;
   Timer? _scheduleTimer;
   Future<void> _persistQueue = Future<void>.value();
   final Set<String> _activeSyncRuleIds = {};
@@ -308,6 +311,22 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
     await _persist(updated);
   }
 
+  Future<String?> _resolveBisyncWorkdir() async {
+    if (_bisyncWorkdirOverride != null && _bisyncWorkdirOverride.trim().isNotEmpty) {
+      return _bisyncWorkdirOverride.trim();
+    }
+    try {
+      final supportDir = await getApplicationSupportDirectory();
+      final bisyncDir = Directory(p.join(supportDir.path, 'bisync'));
+      if (!bisyncDir.existsSync()) {
+        await bisyncDir.create(recursive: true);
+      }
+      return bisyncDir.path;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Executes synchronization for the given [ruleId].
   ///
   /// Can be triggered either manually via "Sync now" or automatically by the scheduler.
@@ -327,33 +346,63 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
       unawaited(notifService.requestPermissionsIfNeeded());
     }
 
-    // 1. Validate local source directory
+    final direction = rule.effectiveDirection;
+
+    // 1. Validate or prepare local directory
     final localDir = Directory(rule.localPath);
     if (!localDir.existsSync()) {
-      final errMsg = l10n.localFolderNotFound(rule.localPath);
-      _updateRuleInState(
-        ruleId,
-        (r) => r.copyWith(
-          lastStatus: SyncStatus.failed,
-          lastError: () => errMsg,
-          activeJobId: () => null,
-        ),
-      );
-      if (settings.errorNotificationsEnabled) {
-        unawaited(
-          notifService.notifyError(
-            title: l10n.notifSyncFailedTitle(rule.name),
-            error: errMsg,
-            source: 'Sync',
-            fallbackPayload: AppNotificationService.syncPayload,
-            locale: settings.locale,
+      if (direction == SyncDirection.localToRemote) {
+        final errMsg = l10n.localFolderNotFound(rule.localPath);
+        _updateRuleInState(
+          ruleId,
+          (r) => r.copyWith(
+            lastStatus: SyncStatus.failed,
+            lastError: () => errMsg,
+            activeJobId: () => null,
           ),
         );
+        if (settings.errorNotificationsEnabled) {
+          unawaited(
+            notifService.notifyError(
+              title: l10n.notifSyncFailedTitle(rule.name),
+              error: errMsg,
+              source: 'Sync',
+              fallbackPayload: AppNotificationService.syncPayload,
+              locale: settings.locale,
+            ),
+          );
+        }
+        return false;
+      } else {
+        try {
+          await localDir.create(recursive: true);
+        } catch (e) {
+          final errMsg = l10n.localFolderNotFound(rule.localPath);
+          _updateRuleInState(
+            ruleId,
+            (r) => r.copyWith(
+              lastStatus: SyncStatus.failed,
+              lastError: () => '$errMsg ($e)',
+              activeJobId: () => null,
+            ),
+          );
+          if (settings.errorNotificationsEnabled) {
+            unawaited(
+              notifService.notifyError(
+                title: l10n.notifSyncFailedTitle(rule.name),
+                error: errMsg,
+                source: 'Sync',
+                fallbackPayload: AppNotificationService.syncPayload,
+                locale: settings.locale,
+              ),
+            );
+          }
+          return false;
+        }
       }
-      return false;
     }
 
-    // 2. If targeting an ephemeral Device Disk, verify it is connected and writable
+    // 2. If targeting an ephemeral Device Disk, verify it is connected (and writable unless reverse source)
     if (DeviceMount.isDeviceMountRemoteName(rule.remote)) {
       DeviceMount? mount;
       try {
@@ -367,7 +416,8 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
         mount = null;
       }
 
-      if (mount == null || mount.isReadOnly) {
+      final requiresWrite = direction != SyncDirection.remoteToLocal;
+      if (mount == null || (requiresWrite && mount.isReadOnly)) {
         final errMsg = mount == null
             ? l10n.syncDestinationDiskNotConnected
             : l10n.syncDestinationDiskReadOnly;
@@ -406,13 +456,35 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
         ),
       );
 
-      final job = await _rclone.startSync(
-        srcRemote: '',
-        srcPath: rule.localPath,
-        dstRemote: rule.remote,
-        dstPath: rule.remotePath,
-        mode: rule.mode.name,
-      );
+      final TransferJob job;
+      if (direction == SyncDirection.remoteToLocal) {
+        job = await _rclone.startSync(
+          srcRemote: rule.remote,
+          srcPath: rule.remotePath,
+          dstRemote: '',
+          dstPath: rule.localPath,
+          mode: rule.mode == SyncMode.copy ? 'copy' : 'sync',
+        );
+      } else if (direction == SyncDirection.bidirectional) {
+        final workdir = await _resolveBisyncWorkdir();
+        final bisyncMode =
+            (workdir != null && workdir.isNotEmpty) ? 'bisync|$workdir' : 'bisync';
+        job = await _rclone.startSync(
+          srcRemote: '',
+          srcPath: rule.localPath,
+          dstRemote: rule.remote,
+          dstPath: rule.remotePath,
+          mode: bisyncMode,
+        );
+      } else {
+        job = await _rclone.startSync(
+          srcRemote: '',
+          srcPath: rule.localPath,
+          dstRemote: rule.remote,
+          dstPath: rule.remotePath,
+          mode: rule.mode == SyncMode.copy ? 'copy' : 'sync',
+        );
+      }
 
       _setLiveProgress(ruleId, job);
       _updateSyncBackgroundService(job: job, locale: settings.locale);
