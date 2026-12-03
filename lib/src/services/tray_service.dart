@@ -17,10 +17,7 @@ final trayServiceProvider = Provider<TrayService>((ref) {
   ref.listen<String>(
     settingsProvider.select((s) => s.language),
     (previous, next) {
-      service.updateTransferStatus(
-        activeTransfers: service.activeTransfers,
-        formattedSpeed: service.formattedSpeed,
-      );
+      service.refreshStatus();
     },
   );
   ref.onDispose(service.dispose);
@@ -59,6 +56,10 @@ class TrayService with TrayListener, WindowListener {
   bool _isInitialized = false;
   int _activeTransfers = 0;
   String _formattedSpeed = '';
+  int _activeSyncs = 0;
+  String _syncRuleName = '';
+  String _syncFormattedSpeed = '';
+  int _syncPercentage = 0;
 
   TrayManager get _trayManager => _customTrayManager ?? trayManager;
   WindowManager get _windowManager =>
@@ -77,6 +78,8 @@ class TrayService with TrayListener, WindowListener {
 
   int get activeTransfers => _activeTransfers;
   String get formattedSpeed => _formattedSpeed;
+  int get activeSyncs => _activeSyncs;
+  String get syncFormattedSpeed => _syncFormattedSpeed;
 
   AppLocalizations get _l10n =>
       resolveAppLocalizations(_ref.read(settingsProvider).locale);
@@ -119,17 +122,69 @@ class TrayService with TrayListener, WindowListener {
   }) async {
     _activeTransfers = activeTransfers;
     _formattedSpeed = formattedSpeed ?? '';
+    await refreshStatus();
+  }
+
+  /// Updates active sync metrics in the system tray menu and tooltip.
+  Future<void> updateSyncStatus({
+    required int activeSyncs,
+    String? ruleName,
+    String? formattedSpeed,
+    int? percentage,
+  }) async {
+    _activeSyncs = activeSyncs;
+    if (activeSyncs > 0) {
+      _syncRuleName = ruleName ?? '';
+      _syncFormattedSpeed = formattedSpeed ?? '';
+      _syncPercentage = (percentage ?? 0).clamp(0, 100);
+    } else {
+      _syncRuleName = '';
+      _syncFormattedSpeed = '';
+      _syncPercentage = 0;
+    }
+    await refreshStatus();
+  }
+
+  String _buildSyncStatusLabel(AppLocalizations l10n) {
+    final parts = <String>[
+      if (_activeSyncs == 1 && _syncRuleName.isNotEmpty) _syncRuleName,
+      if (_syncPercentage > 0) '$_syncPercentage%',
+      if (_syncFormattedSpeed.isNotEmpty && _syncFormattedSpeed != '0 B/s')
+        _syncFormattedSpeed,
+    ];
+    if (parts.isEmpty) {
+      return l10n.trayStatusSyncingSimple(_activeSyncs);
+    }
+    return l10n.trayStatusSyncing(_activeSyncs, parts.join(' • '));
+  }
+
+  String _buildCombinedStatusLabel(AppLocalizations l10n) {
+    if (_activeTransfers > 0 && _activeSyncs > 0) {
+      return '${l10n.trayStatusActive(_activeTransfers, _formattedSpeed)} • ${_buildSyncStatusLabel(l10n)}';
+    }
+    if (_activeSyncs > 0) {
+      return _buildSyncStatusLabel(l10n);
+    }
+    if (_activeTransfers > 0) {
+      return l10n.trayStatusActive(_activeTransfers, _formattedSpeed);
+    }
+    return l10n.trayStatusIdle;
+  }
+
+  /// Refreshes both tooltip and context menu to reflect current transfer & sync state.
+  Future<void> refreshStatus() async {
     if (!_isInitialized || !isSupported) return;
 
     try {
       final l10n = _l10n;
-      final tooltip = activeTransfers > 0
-          ? '${l10n.appTitle}: ${l10n.trayStatusActive(activeTransfers, _formattedSpeed)}'
+      final isBusy = _activeTransfers > 0 || _activeSyncs > 0;
+      final tooltip = isBusy
+          ? '${l10n.appTitle}: ${_buildCombinedStatusLabel(l10n)}'
           : l10n.trayTooltip;
       await _trayManager.setToolTip(tooltip);
       await updateTrayMenu();
     } catch (e) {
-      debugPrint('[TrayService] Error updating transfer status: $e');
+      debugPrint('[TrayService] Error updating tray status: $e');
     }
   }
 
@@ -139,9 +194,7 @@ class TrayService with TrayListener, WindowListener {
 
     try {
       final l10n = _l10n;
-      final statusLabel = _activeTransfers > 0
-          ? l10n.trayStatusActive(_activeTransfers, _formattedSpeed)
-          : l10n.trayStatusIdle;
+      final statusLabel = _buildCombinedStatusLabel(l10n);
 
       final menu = Menu(
         items: [

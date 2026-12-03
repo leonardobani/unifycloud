@@ -323,6 +323,54 @@ void main() {
       expect(fakeWin.hideCalls, equals(1));
       expect(fakeWin.showCalls, equals(0));
     });
+
+    test('TrayService shows active sync status in tooltip and menu and coordinates with transfers', () async {
+      final fakeTray = _FakeTrayManager();
+      final fakeWin = _FakeWindowManager();
+      final container = ProviderContainer(
+        overrides: [
+          settingsProvider.overrideWith(() => SettingsNotifier(const AppSettings())),
+          trayServiceProvider.overrideWith(
+            (ref) => TrayService.forTesting(
+              ref,
+              trayManager: fakeTray,
+              windowManager: fakeWin,
+              isSupportedOverride: () => true,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final tray = container.read(trayServiceProvider);
+      await tray.initialize();
+
+      // Active sync shows rule name, percentage, and speed in tooltip and menu
+      await tray.updateSyncStatus(
+        activeSyncs: 1,
+        ruleName: 'Photos Backup',
+        percentage: 42,
+        formattedSpeed: '3.5 MB/s',
+      );
+      expect(tray.activeSyncs, equals(1));
+      expect(fakeTray.lastToolTip, contains('Syncing (Photos Backup • 42% • 3.5 MB/s)'));
+      final syncStatusItem = fakeTray.lastMenu!.items!.firstWhere((i) => i.key == 'status');
+      expect(syncStatusItem.label, contains('Photos Backup'));
+      expect(syncStatusItem.label, contains('42%'));
+
+      // Active transfer + active sync shows both; clearing transfers keeps sync visible
+      await tray.updateTransferStatus(activeTransfers: 2, formattedSpeed: '1.2 MB/s');
+      expect(fakeTray.lastToolTip, contains('2 active transfers'));
+      expect(fakeTray.lastToolTip, contains('Photos Backup'));
+
+      await tray.updateTransferStatus(activeTransfers: 0);
+      expect(fakeTray.lastToolTip, contains('Photos Backup'));
+
+      // Clearing sync returns tray to Idle
+      await tray.updateSyncStatus(activeSyncs: 0);
+      final idleItem = fakeTray.lastMenu!.items!.firstWhere((i) => i.key == 'status');
+      expect(idleItem.label, contains('Idle'));
+    });
   });
 
   group('Background Transfer & Tray Coordination Tests', () {

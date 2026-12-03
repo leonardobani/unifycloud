@@ -122,11 +122,13 @@ enum SyncFrequency {
   hourly,
   hours6,
   hours12,
-  daily;
+  daily,
+  dailyAt;
 
   Duration? get duration {
     switch (this) {
       case SyncFrequency.manual:
+      case SyncFrequency.dailyAt:
         return null;
       case SyncFrequency.minutes15:
         return const Duration(minutes: 15);
@@ -159,6 +161,8 @@ enum SyncFrequency {
         return l10n.freq12Hours;
       case SyncFrequency.daily:
         return l10n.freqDaily;
+      case SyncFrequency.dailyAt:
+        return l10n.freqDailyAt;
     }
   }
 
@@ -178,6 +182,8 @@ enum SyncFrequency {
         return 'Every 12 hours';
       case SyncFrequency.daily:
         return 'Every day (24 hours)';
+      case SyncFrequency.dailyAt:
+        return 'Daily at a set time';
     }
   }
 }
@@ -229,6 +235,8 @@ class SyncRule {
     this.mode = SyncMode.copy,
     this.direction = SyncDirection.localToRemote,
     this.frequency = SyncFrequency.hourly,
+    this.scheduledHour,
+    this.scheduledMinute,
     this.isEnabled = true,
     this.lastSyncTime,
     this.lastStatus = SyncStatus.idle,
@@ -269,6 +277,17 @@ class SyncRule {
       }
     }
 
+    int? parsedHour;
+    final rawHour = json['scheduled_hour'];
+    if (rawHour is num) {
+      parsedHour = rawHour.toInt().clamp(0, 23);
+    }
+    int? parsedMinute;
+    final rawMinute = json['scheduled_minute'];
+    if (rawMinute is num) {
+      parsedMinute = rawMinute.toInt().clamp(0, 59);
+    }
+
     SyncStatus status = SyncStatus.idle;
     final statusStr = json['last_status'] as String?;
     for (final s in SyncStatus.values) {
@@ -293,6 +312,8 @@ class SyncRule {
       mode: syncMode,
       direction: dir,
       frequency: freq,
+      scheduledHour: parsedHour,
+      scheduledMinute: parsedMinute,
       isEnabled: json['is_enabled'] as bool? ?? true,
       lastSyncTime: lastTime,
       lastStatus: status,
@@ -308,6 +329,8 @@ class SyncRule {
   final SyncMode mode;
   final SyncDirection direction;
   final SyncFrequency frequency;
+  final int? scheduledHour;
+  final int? scheduledMinute;
   final bool isEnabled;
   final DateTime? lastSyncTime;
   final SyncStatus lastStatus;
@@ -318,12 +341,39 @@ class SyncRule {
   SyncDirection get effectiveDirection =>
       mode == SyncMode.bisync ? SyncDirection.bidirectional : direction;
 
+  /// Formatted 24-hour clock string (`HH:mm`) for [SyncFrequency.dailyAt] rules.
+  String get formattedScheduledTime {
+    final h = (scheduledHour ?? 22).clamp(0, 23).toString().padLeft(2, '0');
+    final m = (scheduledMinute ?? 0).clamp(0, 59).toString().padLeft(2, '0');
+    return '$h:$m';
+  }
+
+  /// Localized frequency badge label, including the clock time for [SyncFrequency.dailyAt].
+  String localizedFrequencyLabel(AppLocalizations l10n) {
+    if (frequency == SyncFrequency.dailyAt) {
+      return l10n.freqDailyAtTime(formattedScheduledTime);
+    }
+    return frequency.localizedLabel(l10n);
+  }
+
   /// Whether this rule is currently due for automated periodic execution.
   bool isDue([DateTime? nowTime]) {
     if (!isEnabled || frequency == SyncFrequency.manual || lastStatus == SyncStatus.inProgress) {
       return false;
     }
     final now = nowTime ?? DateTime.now();
+    if (frequency == SyncFrequency.dailyAt) {
+      final h = (scheduledHour ?? 22).clamp(0, 23);
+      final m = (scheduledMinute ?? 0).clamp(0, 59);
+      final scheduledToday = DateTime(now.year, now.month, now.day, h, m);
+      if (now.isBefore(scheduledToday)) {
+        return false;
+      }
+      if (lastSyncTime == null) {
+        return true;
+      }
+      return lastSyncTime!.isBefore(scheduledToday);
+    }
     if (lastSyncTime == null) {
       return true;
     }
@@ -341,6 +391,8 @@ class SyncRule {
     SyncMode? mode,
     SyncDirection? direction,
     SyncFrequency? frequency,
+    int? Function()? scheduledHour,
+    int? Function()? scheduledMinute,
     bool? isEnabled,
     DateTime? Function()? lastSyncTime,
     SyncStatus? lastStatus,
@@ -356,6 +408,10 @@ class SyncRule {
       mode: mode ?? this.mode,
       direction: direction ?? this.direction,
       frequency: frequency ?? this.frequency,
+      scheduledHour:
+          scheduledHour != null ? scheduledHour() : this.scheduledHour,
+      scheduledMinute:
+          scheduledMinute != null ? scheduledMinute() : this.scheduledMinute,
       isEnabled: isEnabled ?? this.isEnabled,
       lastSyncTime: lastSyncTime != null ? lastSyncTime() : this.lastSyncTime,
       lastStatus: lastStatus ?? this.lastStatus,
@@ -374,6 +430,8 @@ class SyncRule {
       'mode': mode.name,
       'direction': direction.name,
       'frequency': frequency.name,
+      if (scheduledHour != null) 'scheduled_hour': scheduledHour,
+      if (scheduledMinute != null) 'scheduled_minute': scheduledMinute,
       'is_enabled': isEnabled,
       'last_sync_time': lastSyncTime?.toIso8601String(),
       'last_status': lastStatus.name,
@@ -394,6 +452,8 @@ class SyncRule {
         other.mode == mode &&
         other.direction == direction &&
         other.frequency == frequency &&
+        other.scheduledHour == scheduledHour &&
+        other.scheduledMinute == scheduledMinute &&
         other.isEnabled == isEnabled &&
         other.lastSyncTime == lastSyncTime &&
         other.lastStatus == lastStatus &&
@@ -411,6 +471,8 @@ class SyncRule {
         mode,
         direction,
         frequency,
+        scheduledHour,
+        scheduledMinute,
         isEnabled,
         lastSyncTime,
         lastStatus,

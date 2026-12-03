@@ -560,6 +560,63 @@ void main() {
       expect(find.text(l10n.syncDirBidirectional), findsOneWidget);
       expect(find.byIcon(Icons.sync_alt), findsWidgets);
     });
+
+    testWidgets(
+        'SyncRulesScreen removes explanation banner card, SyncRuleFormScreen has no folder suggestion chips, and Daily at set time saves & renders clock time',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(900, 1200));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        createTestApp(
+          initialRemotes: const [CloudRemote(name: 'gdrive', type: 'drive')],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(SyncRulesScreen)),
+      )!;
+
+      // Explanation banner card is removed; empty state direction chips remain
+      expect(find.text(l10n.backupBannerTitle), findsNothing);
+      expect(find.text(l10n.backupBannerSubtitle), findsNothing);
+      expect(find.text(l10n.noRulesConfigured), findsOneWidget);
+      expect(find.text(l10n.syncDirBidirectional), findsOneWidget);
+
+      // Open SyncRuleFormScreen -> verify no folder suggestion ActionChips exist
+      await tester.tap(find.text(l10n.createNewRule));
+      await tester.pumpAndSettle();
+      expect(find.byType(ActionChip), findsNothing);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, l10n.ruleNameOptional),
+        'Nightly Schedule',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, l10n.sourceLocalFolder),
+        '/home/user/Archive',
+      );
+
+      // Select "Daily at a set time" -> time picker tile appears with default 22:00
+      final freqDropdown = find.byType(DropdownButtonFormField<SyncFrequency>);
+      await tester.ensureVisible(freqDropdown);
+      await tester.tap(freqDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.freqDailyAt).last);
+      await tester.pumpAndSettle();
+
+      expect(find.text(l10n.syncScheduledTimeLabel), findsOneWidget);
+      expect(find.text('22:00'), findsOneWidget);
+
+      final saveBtn = find.widgetWithText(FilledButton, l10n.saveRule);
+      await tester.ensureVisible(saveBtn);
+      await tester.tap(saveBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Nightly Schedule'), findsOneWidget);
+      expect(find.text(l10n.freqDailyAtTime('22:00')), findsOneWidget);
+    });
   });
 }
 

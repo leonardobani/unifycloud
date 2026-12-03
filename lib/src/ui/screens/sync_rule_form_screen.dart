@@ -37,6 +37,7 @@ class _SyncRuleFormScreenState extends ConsumerState<SyncRuleFormScreen> {
   SyncDirection _selectedDirection = SyncDirection.localToRemote;
   SyncMode _selectedMode = SyncMode.copy;
   SyncFrequency _selectedFrequency = SyncFrequency.hourly;
+  TimeOfDay _scheduledTime = const TimeOfDay(hour: 22, minute: 0);
   bool _isEnabled = true;
 
   @override
@@ -53,6 +54,12 @@ class _SyncRuleFormScreenState extends ConsumerState<SyncRuleFormScreen> {
       _selectedDirection = rule.effectiveDirection;
       _selectedMode = rule.mode;
       _selectedFrequency = rule.frequency;
+      if (rule.scheduledHour != null) {
+        _scheduledTime = TimeOfDay(
+          hour: rule.scheduledHour!.clamp(0, 23),
+          minute: (rule.scheduledMinute ?? 0).clamp(0, 59),
+        );
+      }
       _isEnabled = rule.isEnabled;
     }
   }
@@ -99,42 +106,20 @@ class _SyncRuleFormScreenState extends ConsumerState<SyncRuleFormScreen> {
     }
   }
 
-  void _applyLocalPreset(String path, String label, AppLocalizations l10n) {
-    setState(() {
-      _localPathController.text = path;
-      if (_nameController.text.trim().isEmpty) {
-        _nameController.text = l10n.defaultBackupRuleName(label);
-        if (_selectedDirection == SyncDirection.localToRemote &&
-            _remotePathController.text.trim() == 'Backup') {
-          _remotePathController.text = 'Backup/$label';
-        }
-      }
-    });
+  Future<void> _pickScheduledTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _scheduledTime,
+    );
+    if (picked != null && mounted) {
+      setState(() => _scheduledTime = picked);
+    }
   }
 
-  List<Map<String, String>> _getSystemPresets(AppLocalizations l10n) {
-    final home = Platform.environment['HOME'] ?? '';
-    final presets = <Map<String, String>>[];
-
-    if (Platform.isAndroid) {
-      presets.add({
-        'label': l10n.presetPhotosDcim,
-        'path': '/storage/emulated/0/DCIM',
-      });
-      presets.add({
-        'label': l10n.presetDocuments,
-        'path': '/storage/emulated/0/Documents',
-      });
-      presets.add({
-        'label': l10n.presetDownloads,
-        'path': '/storage/emulated/0/Download',
-      });
-    } else if (home.isNotEmpty) {
-      presets.add({'label': l10n.presetPictures, 'path': '$home/Pictures'});
-      presets.add({'label': l10n.presetDocuments, 'path': '$home/Documents'});
-      presets.add({'label': l10n.presetDownloads, 'path': '$home/Downloads'});
-    }
-    return presets;
+  String _formatTime24(TimeOfDay time) {
+    final h = time.hour.toString().padLeft(2, '0');
+    final m = time.minute.toString().padLeft(2, '0');
+    return '$h:$m';
   }
 
   Future<void> _save(AppLocalizations l10n) async {
@@ -152,6 +137,7 @@ class _SyncRuleFormScreenState extends ConsumerState<SyncRuleFormScreen> {
         ? SyncMode.bisync
         : (_selectedMode == SyncMode.bisync ? SyncMode.sync : _selectedMode);
 
+    final isDailyAt = _selectedFrequency == SyncFrequency.dailyAt;
     final rule = SyncRule(
       id: widget.existingRule?.id ??
           'rule_${DateTime.now().millisecondsSinceEpoch}',
@@ -162,6 +148,8 @@ class _SyncRuleFormScreenState extends ConsumerState<SyncRuleFormScreen> {
       mode: effectiveMode,
       direction: _selectedDirection,
       frequency: _selectedFrequency,
+      scheduledHour: isDailyAt ? _scheduledTime.hour : null,
+      scheduledMinute: isDailyAt ? _scheduledTime.minute : null,
       isEnabled: _isEnabled,
       lastSyncTime: widget.existingRule?.lastSyncTime,
       lastStatus: widget.existingRule?.lastStatus ?? SyncStatus.idle,
@@ -272,7 +260,6 @@ class _SyncRuleFormScreenState extends ConsumerState<SyncRuleFormScreen> {
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final isEditing = widget.existingRule != null;
-    final presets = _getSystemPresets(l10n);
     final hasStorageAccess = ref.watch(storageAccessProvider);
 
     final availableRemoteNames = <String>{
@@ -642,24 +629,6 @@ class _SyncRuleFormScreenState extends ConsumerState<SyncRuleFormScreen> {
                     return null;
                   },
                 ),
-                if (presets.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: presets.map((p) {
-                      return ActionChip(
-                        avatar: const Icon(Icons.add, size: 14),
-                        label: Text(
-                          p['label']!,
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                        onPressed: () =>
-                            _applyLocalPreset(p['path']!, p['label']!, l10n),
-                      );
-                    }).toList(),
-                  ),
-                ],
                 const SizedBox(height: 16),
 
                 // 5. Cloud / Device Disk
@@ -754,6 +723,76 @@ class _SyncRuleFormScreenState extends ConsumerState<SyncRuleFormScreen> {
                     }
                   },
                 ),
+                if (_selectedFrequency == SyncFrequency.dailyAt) ...[
+                  const SizedBox(height: 12),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: _pickScheduledTime,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colorScheme.primaryContainer
+                            .withValues(alpha: 0.35),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: colorScheme.primary.withValues(alpha: 0.5),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.access_time, color: colorScheme.primary),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  l10n.syncScheduledTimeLabel,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 13.5,
+                                  ),
+                                ),
+                                Text(
+                                  l10n.syncScheduledTimeHint,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: isDark
+                                        ? Colors.grey[400]
+                                        : Colors.grey[700],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colorScheme.primary,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              _formatTime24(_scheduledTime),
+                              style: TextStyle(
+                                color: colorScheme.onPrimary,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15,
+                                fontFamily: 'monospace',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 12),
 
                 // 8. Enable Switch

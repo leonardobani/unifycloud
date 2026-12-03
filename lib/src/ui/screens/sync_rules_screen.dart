@@ -123,79 +123,35 @@ class SyncRulesScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          // Informational Overview Banner
-          Card(
-            color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: BorderSide(color: colorScheme.outlineVariant),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: colorScheme.primaryContainer,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      Icons.backup,
-                      color: colorScheme.primary,
-                      size: 28,
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          l10n.backupBannerTitle,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          l10n.backupBannerSubtitle,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: isDark ? Colors.grey[400] : Colors.grey[600],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-
           // Rules List or Empty State
           if (rules.isEmpty) ...[
-            const SizedBox(height: 40),
+            const SizedBox(height: 56),
             Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(
-                    Icons.cloud_sync_outlined,
-                    size: 80,
-                    color: colorScheme.primary.withValues(alpha: 0.5),
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: colorScheme.primaryContainer.withValues(alpha: 0.45),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      Icons.cloud_sync_outlined,
+                      size: 56,
+                      color: colorScheme.primary,
+                    ),
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 20),
                   Text(
                     l10n.noRulesConfigured,
                     style: theme.textTheme.titleLarge?.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 420),
+                    constraints: const BoxConstraints(maxWidth: 460),
                     child: Text(
                       l10n.noSyncRulesEmptyDesc,
                       textAlign: TextAlign.center,
@@ -203,6 +159,44 @@ class SyncRulesScreen extends ConsumerWidget {
                         color: isDark ? Colors.grey[400] : Colors.grey[600],
                       ),
                     ),
+                  ),
+                  const SizedBox(height: 16),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      Chip(
+                        avatar: const Icon(Icons.cloud_upload_outlined, size: 15),
+                        label: Text(
+                          l10n.syncDirLocalToRemote,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        backgroundColor: colorScheme.surfaceContainerHighest,
+                        visualDensity: VisualDensity.compact,
+                        side: BorderSide.none,
+                      ),
+                      Chip(
+                        avatar: const Icon(Icons.cloud_download_outlined, size: 15),
+                        label: Text(
+                          l10n.syncDirRemoteToLocal,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        backgroundColor: colorScheme.surfaceContainerHighest,
+                        visualDensity: VisualDensity.compact,
+                        side: BorderSide.none,
+                      ),
+                      Chip(
+                        avatar: const Icon(Icons.sync_alt, size: 15),
+                        label: Text(
+                          l10n.syncDirBidirectional,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        backgroundColor: colorScheme.surfaceContainerHighest,
+                        visualDensity: VisualDensity.compact,
+                        side: BorderSide.none,
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 24),
                   FilledButton.icon(
@@ -486,9 +480,14 @@ class SyncRulesScreen extends ConsumerWidget {
                   ),
                 // Frequency Badge
                 Chip(
-                  avatar: const Icon(Icons.schedule, size: 14),
+                  avatar: Icon(
+                    rule.frequency == SyncFrequency.dailyAt
+                        ? Icons.access_time
+                        : Icons.schedule,
+                    size: 14,
+                  ),
                   label: Text(
-                    rule.frequency.localizedLabel(l10n),
+                    rule.localizedFrequencyLabel(l10n),
                     style: const TextStyle(fontSize: 11),
                   ),
                   backgroundColor: colorScheme.surfaceContainerHighest,

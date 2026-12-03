@@ -17,6 +17,7 @@ import '../services/background_service.dart';
 import '../services/notification_service.dart';
 import '../services/rclone_service.dart';
 import '../services/secure_config_service.dart';
+import '../services/tray_service.dart';
 import '../utils/token_utils.dart';
 import 'cloud_accounts_provider.dart';
 import 'device_mounts_provider.dart';
@@ -180,7 +181,7 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
       for (final (rule, jobId) in jobsToResume) {
         if (!ref.mounted) break;
         _activeSyncRuleIds.add(rule.id);
-        _updateSyncBackgroundService(locale: settings.locale);
+        _updateSyncBackgroundService(ruleName: rule.name, locale: settings.locale);
         unawaited(_monitorJob(rule, jobId));
       }
     } catch (_) {
@@ -221,7 +222,11 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
     } catch (_) {}
   }
 
-  void _updateSyncBackgroundService({TransferJob? job, Locale? locale}) {
+  void _updateSyncBackgroundService({
+    TransferJob? job,
+    String? ruleName,
+    Locale? locale,
+  }) {
     if (!ref.mounted) return;
     try {
       final bg = ref.read(appBackgroundServiceProvider);
@@ -239,6 +244,22 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
         );
       } else {
         unawaited(bg.notifySyncIdle(locale: locale));
+      }
+    } catch (_) {}
+
+    try {
+      final tray = ref.read(trayServiceProvider);
+      if (_activeSyncRuleIds.isNotEmpty) {
+        unawaited(
+          tray.updateSyncStatus(
+            activeSyncs: _activeSyncRuleIds.length,
+            ruleName: ruleName,
+            formattedSpeed: job?.formattedSpeed,
+            percentage: job?.percentage,
+          ),
+        );
+      } else {
+        unawaited(tray.updateSyncStatus(activeSyncs: 0));
       }
     } catch (_) {}
   }
@@ -447,7 +468,7 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
     // 3. Start sync job in native engine
     try {
       _activeSyncRuleIds.add(ruleId);
-      _updateSyncBackgroundService(locale: settings.locale);
+      _updateSyncBackgroundService(ruleName: rule.name, locale: settings.locale);
       _updateRuleInState(
         ruleId,
         (r) => r.copyWith(
@@ -487,7 +508,11 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
       }
 
       _setLiveProgress(ruleId, job);
-      _updateSyncBackgroundService(job: job, locale: settings.locale);
+      _updateSyncBackgroundService(
+        job: job,
+        ruleName: rule.name,
+        locale: settings.locale,
+      );
       _updateRuleInState(
         ruleId,
         (r) => r.copyWith(
@@ -655,7 +680,11 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
           return false;
         } else {
           _setLiveProgress(ruleId, job);
-          _updateSyncBackgroundService(job: job, locale: settings.locale);
+          _updateSyncBackgroundService(
+            job: job,
+            ruleName: rule.name,
+            locale: settings.locale,
+          );
           if (settings.syncNotificationsEnabled) {
             unawaited(
               notifService.showSyncProgress(

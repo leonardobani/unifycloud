@@ -157,6 +157,51 @@ void main() {
         contains('local folder identical'),
       );
       expect(SyncMode.bisync.localizedLabel(en), equals('Two-Way Mirror'));
+
+      // Daily at set time round-trip & scheduling boundaries
+      final dailyAtRule = SyncRule.fromJson(const {
+        'id': 'daily_at_1',
+        'name': 'Nightly Backup',
+        'local_path': '/tmp/local',
+        'remote': 'gdrive',
+        'remote_path': 'Nightly',
+        'frequency': 'dailyAt',
+        'scheduled_hour': 21,
+        'scheduled_minute': 30,
+      });
+      expect(dailyAtRule.frequency, equals(SyncFrequency.dailyAt));
+      expect(dailyAtRule.scheduledHour, equals(21));
+      expect(dailyAtRule.scheduledMinute, equals(30));
+      expect(dailyAtRule.formattedScheduledTime, equals('21:30'));
+      expect(dailyAtRule.localizedFrequencyLabel(en), equals('Daily at 21:30'));
+      expect(dailyAtRule.toJson()['scheduled_hour'], equals(21));
+      expect(dailyAtRule.toJson()['scheduled_minute'], equals(30));
+
+      // Before 21:30 -> not due
+      expect(dailyAtRule.isDue(DateTime(2026, 12, 3, 21, 29)), isFalse);
+      // At 21:30 with no previous sync -> due
+      expect(dailyAtRule.isDue(DateTime(2026, 12, 3, 21, 30)), isTrue);
+      // Already synced earlier today at 10:00 -> due at 21:35
+      expect(
+        dailyAtRule
+            .copyWith(lastSyncTime: () => DateTime(2026, 12, 3, 10))
+            .isDue(DateTime(2026, 12, 3, 21, 35)),
+        isTrue,
+      );
+      // Already synced today at 21:31 -> NOT due again at 23:00
+      expect(
+        dailyAtRule
+            .copyWith(lastSyncTime: () => DateTime(2026, 12, 3, 21, 31))
+            .isDue(DateTime(2026, 12, 3, 23)),
+        isFalse,
+      );
+      // Next day at 21:30 -> due again
+      expect(
+        dailyAtRule
+            .copyWith(lastSyncTime: () => DateTime(2026, 12, 3, 21, 31))
+            .isDue(DateTime(2026, 12, 4, 21, 30)),
+        isTrue,
+      );
     });
 
     test('isDue enforces exact interval boundaries across frequencies and statuses', () {
