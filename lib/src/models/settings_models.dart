@@ -35,6 +35,7 @@ class AppSettings {
     this.customDownloadPath,
     this.maxConcurrentTransfers = 4,
     this.dualPaneEnabled = true,
+    this.showSidebarShortcuts = true,
     this.appLockEnabled = false,
     this.useBiometrics = true,
     this.autoLockTimeoutMinutes = 0,
@@ -84,6 +85,7 @@ class AppSettings {
       maxConcurrentTransfers:
           json['max_concurrent_transfers'] as int? ?? 4,
       dualPaneEnabled: json['dual_pane_enabled'] as bool? ?? true,
+      showSidebarShortcuts: json['show_sidebar_shortcuts'] as bool? ?? true,
       appLockEnabled: json['app_lock_enabled'] as bool? ?? false,
       useBiometrics: json['use_biometrics'] as bool? ?? true,
       autoLockTimeoutMinutes:
@@ -108,6 +110,7 @@ class AppSettings {
   final String? customDownloadPath;
   final int maxConcurrentTransfers;
   final bool dualPaneEnabled;
+  final bool showSidebarShortcuts;
   final bool appLockEnabled;
   final bool useBiometrics;
   final int autoLockTimeoutMinutes;
@@ -154,6 +157,7 @@ class AppSettings {
     String? Function()? customDownloadPath,
     int? maxConcurrentTransfers,
     bool? dualPaneEnabled,
+    bool? showSidebarShortcuts,
     bool? appLockEnabled,
     bool? useBiometrics,
     int? autoLockTimeoutMinutes,
@@ -177,6 +181,7 @@ class AppSettings {
       maxConcurrentTransfers:
           maxConcurrentTransfers ?? this.maxConcurrentTransfers,
       dualPaneEnabled: dualPaneEnabled ?? this.dualPaneEnabled,
+      showSidebarShortcuts: showSidebarShortcuts ?? this.showSidebarShortcuts,
       appLockEnabled: appLockEnabled ?? this.appLockEnabled,
       useBiometrics: useBiometrics ?? this.useBiometrics,
       autoLockTimeoutMinutes:
@@ -204,6 +209,7 @@ class AppSettings {
       'custom_download_path': customDownloadPath,
       'max_concurrent_transfers': maxConcurrentTransfers,
       'dual_pane_enabled': dualPaneEnabled,
+      'show_sidebar_shortcuts': showSidebarShortcuts,
       'app_lock_enabled': appLockEnabled,
       'use_biometrics': useBiometrics,
       'auto_lock_timeout_minutes': autoLockTimeoutMinutes,
@@ -229,6 +235,7 @@ class AppSettings {
         other.customDownloadPath == customDownloadPath &&
         other.maxConcurrentTransfers == maxConcurrentTransfers &&
         other.dualPaneEnabled == dualPaneEnabled &&
+        other.showSidebarShortcuts == showSidebarShortcuts &&
         other.appLockEnabled == appLockEnabled &&
         other.useBiometrics == useBiometrics &&
         other.autoLockTimeoutMinutes == autoLockTimeoutMinutes &&
@@ -251,6 +258,7 @@ class AppSettings {
         customDownloadPath,
         maxConcurrentTransfers,
         dualPaneEnabled,
+        showSidebarShortcuts,
         appLockEnabled,
         useBiometrics,
         autoLockTimeoutMinutes,

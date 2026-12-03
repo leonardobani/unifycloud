@@ -723,6 +723,15 @@ class SettingsScreen extends ConsumerWidget {
             onChanged: (val) => notifier.setDualPaneEnabled(val),
           ),
           const Divider(height: 1),
+          SwitchListTile(
+            key: const ValueKey('settings_show_sidebar_shortcuts_switch'),
+            title: Text(l10n.showSidebarShortcuts),
+            subtitle: Text(l10n.showSidebarShortcutsSubtitle),
+            secondary: const Icon(Icons.dashboard_customize_outlined),
+            value: settings.showSidebarShortcuts,
+            onChanged: (val) => notifier.setShowSidebarShortcuts(val),
+          ),
+          const Divider(height: 1),
           _buildResponsiveSettingRow(
             context: context,
             leadingIcon: Icons.touch_app_outlined,

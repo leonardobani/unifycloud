@@ -396,6 +396,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get expandSidebar => 'Expand sidebar';
 
   @override
+  String get showSidebarShortcuts => 'Sidebar Quick Shortcuts';
+
+  @override
+  String get showSidebarShortcutsSubtitle =>
+      'Show quick actions (Search, Add Cloud, Commander Mode, Settings) in the wide-screen sidebar';
+
+  @override
   String get storageOverview => 'Storage Overview';
 
   @override
@@ -2523,4 +2530,60 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get syncScanningFiles => 'Scanning files...';
+
+  @override
+  String get syncDirection => 'Sync Direction';
+
+  @override
+  String get syncDirLocalToRemote => 'Local → Remote';
+
+  @override
+  String get syncDirRemoteToLocal => 'Remote → Local';
+
+  @override
+  String get syncDirBidirectional => 'Two-Way Mirror';
+
+  @override
+  String get syncDirLocalToRemoteDesc =>
+      'Copy or mirror changes from this device to the cloud or external disk.';
+
+  @override
+  String get syncDirRemoteToLocalDesc =>
+      'Download or mirror changes from the cloud or disk so your local folder matches it.';
+
+  @override
+  String get syncDirBidirectionalDesc =>
+      'Keep both folders truly mirrored: edits, new files, and deletions sync both ways across devices.';
+
+  @override
+  String get syncModeBisync => 'Two-Way Mirror';
+
+  @override
+  String get syncModeBisyncDesc =>
+      'Edits and deletions sync in both directions. If the same file changes on both sides, the newer version is kept and the older copy is saved as a conflict file.';
+
+  @override
+  String get syncModeCopyReverseDesc =>
+      'Downloads new and modified files from the remote without deleting existing local files.';
+
+  @override
+  String get syncModeSyncReverseDesc =>
+      'Makes the local folder identical to the remote folder (files removed on remote are deleted locally).';
+
+  @override
+  String get localFolderLabel => 'Local Folder';
+
+  @override
+  String get remoteLocationLabel => 'Cloud / Device Disk';
+
+  @override
+  String get remoteFolderPathLabel => 'Remote Folder Path';
+
+  @override
+  String get remoteFolderPathHintReverse =>
+      'e.g. Documents (leave empty for root)';
+
+  @override
+  String get bidirectionalConflictHint =>
+      'First run merges both folders safely without deleting files. Subsequent runs mirror edits and deletions in both directions.';
 }

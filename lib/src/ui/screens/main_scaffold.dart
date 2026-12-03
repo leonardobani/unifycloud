@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../providers/file_explorer_provider.dart';
 import '../../providers/search_provider.dart';
+import '../../providers/settings_provider.dart';
 import '../widgets/transfer_panel.dart';
 import '../widgets/unify_cloud_logo.dart';
 import 'add_cloud_screen.dart';
@@ -115,6 +116,9 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
             final isExtended =
                 _isRailExtendedOverride ?? (constraints.maxWidth > 1000);
             final isDualPane = ref.watch(dualPaneActiveProvider);
+            final showSidebarShortcuts = ref.watch(
+              settingsProvider.select((s) => s.showSidebarShortcuts),
+            );
 
             return Scaffold(
               body: Row(
@@ -127,95 +131,121 @@ class _MainScaffoldState extends ConsumerState<MainScaffold> {
                       padding: EdgeInsets.symmetric(vertical: 20.0),
                       child: UnifyCloudLogo(size: 32),
                     ),
-                    trailing: SizedBox(
-                      width: isExtended ? 224 : 56,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: isExtended
-                            ? CrossAxisAlignment.stretch
-                            : CrossAxisAlignment.center,
-                        children: [
-                          const Padding(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: 8.0,
-                              vertical: 8.0,
-                            ),
-                            child: Divider(height: 1),
-                          ),
-                          _buildSidebarShortcut(
-                            context: context,
-                            isExtended: isExtended,
-                            icon: Icons.search_rounded,
-                            label: l10n.globalSearch,
-                            onTap: () {
-                              ref
-                                  .read(searchProvider.notifier)
-                                  .requestOpenGlobalSearch();
-                              context.go('/explorer');
-                            },
-                          ),
-                          const SizedBox(height: 4),
-                          _buildSidebarShortcut(
-                            context: context,
-                            isExtended: isExtended,
-                            icon: Icons.add_circle_outline_rounded,
-                            label: l10n.addCloud,
-                            onTap: () {
-                              Navigator.of(context, rootNavigator: true)
-                                  .push<void>(
-                                MaterialPageRoute(
-                                  builder: (_) => const AddCloudScreen(),
-                                ),
-                              );
-                            },
-                          ),
-                          const SizedBox(height: 4),
-                          _buildSidebarShortcut(
-                            context: context,
-                            isExtended: isExtended,
-                            icon: isDualPane
-                                ? Icons.splitscreen
-                                : Icons.view_sidebar_outlined,
-                            label: l10n.dualPaneMode,
-                            tooltip: isDualPane
-                                ? l10n.disableDualPaneTooltip
-                                : l10n.enableDualPaneTooltip,
-                            isActive: isDualPane,
-                            onTap: () {
-                              ref
-                                  .read(dualPaneActiveProvider.notifier)
-                                  .toggle();
-                            },
-                          ),
-                          const SizedBox(height: 4),
-                          _buildSidebarShortcut(
-                            context: context,
-                            isExtended: isExtended,
-                            icon: Icons.settings_outlined,
-                            label: l10n.settingsTitle,
-                            onTap: () => context.push('/settings'),
-                          ),
-                          const SizedBox(height: 8),
-                          Align(
-                            child: IconButton(
-                              visualDensity: VisualDensity.compact,
-                              icon: Icon(
-                                isExtended
-                                    ? Icons.chevron_left_rounded
-                                    : Icons.chevron_right_rounded,
-                                size: 20,
+                    trailing: Expanded(
+                      child: LayoutBuilder(
+                        builder: (context, railConstraints) {
+                          return SingleChildScrollView(
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                minHeight: railConstraints.maxHeight,
                               ),
-                              tooltip: isExtended
-                                  ? l10n.collapseSidebar
-                                  : l10n.expandSidebar,
-                              onPressed: () {
-                                setState(() {
-                                  _isRailExtendedOverride = !isExtended;
-                                });
-                              },
+                              child: IntrinsicHeight(
+                                child: SizedBox(
+                                  width: isExtended ? 224 : 56,
+                                  child: Column(
+                                    crossAxisAlignment: isExtended
+                                        ? CrossAxisAlignment.stretch
+                                        : CrossAxisAlignment.center,
+                                    children: [
+                                      if (showSidebarShortcuts) ...[
+                                        const Padding(
+                                          padding: EdgeInsets.symmetric(
+                                            horizontal: 8.0,
+                                            vertical: 8.0,
+                                          ),
+                                          child: Divider(height: 1),
+                                        ),
+                                        _buildSidebarShortcut(
+                                          context: context,
+                                          isExtended: isExtended,
+                                          icon: Icons.search_rounded,
+                                          label: l10n.globalSearch,
+                                          onTap: () {
+                                            ref
+                                                .read(searchProvider.notifier)
+                                                .requestOpenGlobalSearch();
+                                            context.go('/explorer');
+                                          },
+                                        ),
+                                        const SizedBox(height: 4),
+                                        _buildSidebarShortcut(
+                                          context: context,
+                                          isExtended: isExtended,
+                                          icon: Icons.add_circle_outline_rounded,
+                                          label: l10n.addCloud,
+                                          onTap: () {
+                                            Navigator.of(
+                                              context,
+                                              rootNavigator: true,
+                                            ).push<void>(
+                                              MaterialPageRoute(
+                                                builder: (_) =>
+                                                    const AddCloudScreen(),
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                        const SizedBox(height: 4),
+                                        _buildSidebarShortcut(
+                                          context: context,
+                                          isExtended: isExtended,
+                                          icon: isDualPane
+                                              ? Icons.splitscreen
+                                              : Icons.view_sidebar_outlined,
+                                          label: l10n.dualPaneMode,
+                                          tooltip: isDualPane
+                                              ? l10n.disableDualPaneTooltip
+                                              : l10n.enableDualPaneTooltip,
+                                          isActive: isDualPane,
+                                          onTap: () {
+                                            ref
+                                                .read(
+                                                  dualPaneActiveProvider
+                                                      .notifier,
+                                                )
+                                                .toggle();
+                                          },
+                                        ),
+                                        const SizedBox(height: 4),
+                                        _buildSidebarShortcut(
+                                          context: context,
+                                          isExtended: isExtended,
+                                          icon: Icons.settings_outlined,
+                                          label: l10n.settingsTitle,
+                                          onTap: () =>
+                                              context.push('/settings'),
+                                        ),
+                                      ],
+                                      const Spacer(),
+                                      Padding(
+                                        padding: const EdgeInsets.only(
+                                          top: 8.0,
+                                          bottom: 12.0,
+                                        ),
+                                        child: _buildSidebarShortcut(
+                                          context: context,
+                                          isExtended: isExtended,
+                                          icon: isExtended
+                                              ? Icons.chevron_left_rounded
+                                              : Icons.chevron_right_rounded,
+                                          label: isExtended
+                                              ? l10n.collapseSidebar
+                                              : l10n.expandSidebar,
+                                          onTap: () {
+                                            setState(() {
+                                              _isRailExtendedOverride =
+                                                  !isExtended;
+                                            });
+                                          },
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                             ),
-                          ),
-                        ],
+                          );
+                        },
                       ),
                     ),
                     destinations: [

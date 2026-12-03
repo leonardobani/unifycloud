@@ -155,6 +155,7 @@ void main() {
       expect(settings.customDownloadPath, isNull);
       expect(settings.maxConcurrentTransfers, 4);
       expect(settings.dualPaneEnabled, isTrue);
+      expect(settings.showSidebarShortcuts, isTrue);
       expect(settings.appLockEnabled, isFalse);
       expect(settings.useBiometrics, isTrue);
       expect(settings.autoLockTimeoutMinutes, 0);
@@ -178,6 +179,7 @@ void main() {
               customDownloadPath: '/downloads/unify',
               maxConcurrentTransfers: 7,
               dualPaneEnabled: false,
+              showSidebarShortcuts: false,
               appLockEnabled: true,
               useBiometrics: false,
               autoLockTimeoutMinutes: 15,
@@ -642,6 +644,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(container.read(settingsProvider).dualPaneEnabled, isFalse);
 
+      await tester.tap(
+        find.byKey(const ValueKey('settings_show_sidebar_shortcuts_switch')),
+      );
+      await tester.pumpAndSettle();
+      expect(container.read(settingsProvider).showSidebarShortcuts, isFalse);
+
       await tester.tap(find.byKey(const ValueKey('settings_long_press_dropdown')));
       await tester.pumpAndSettle();
       await tester.tap(find.text(l10n.longPressActionCut).last);
@@ -739,6 +747,8 @@ void main() {
       await tester.pumpWidget(createSettingsApp(externalContainer: container));
       await tester.pumpAndSettle();
 
+      await tester.ensureVisible(find.text('Change'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Change'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), '  /home/user/Dl  ');
@@ -750,6 +760,8 @@ void main() {
       );
 
       // Open again and click Restore default
+      await tester.ensureVisible(find.text('Change'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Change'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Restore default'));

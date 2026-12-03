@@ -494,6 +494,14 @@
   "@expandSidebar": {
     "description": "Tooltip for button that expands the navigation sidebar to show labels."
   },
+  "showSidebarShortcuts": "Sidebar Quick Shortcuts",
+  "@showSidebarShortcuts": {
+    "description": "Settings toggle label to show or hide quick shortcuts in the wide-screen navigation sidebar."
+  },
+  "showSidebarShortcutsSubtitle": "Show quick actions (Search, Add Cloud, Commander Mode, Settings) in the wide-screen sidebar",
+  "@showSidebarShortcutsSubtitle": {
+    "description": "Settings toggle subtitle explaining sidebar quick shortcuts."
+  },
   "storageOverview": "Storage Overview",
   "@storageOverview": {
     "description": "Localized message for storage overview."
@@ -3547,5 +3555,69 @@
   "syncScanningFiles": "Scanning files...",
   "@syncScanningFiles": {
     "description": "Status label shown while an active sync rule is enumerating files."
+  },
+  "syncDirection": "Sync Direction",
+  "@syncDirection": {
+    "description": "Section title for choosing sync direction."
+  },
+  "syncDirLocalToRemote": "Local → Remote",
+  "@syncDirLocalToRemote": {
+    "description": "Sync direction from local folder to remote/external disk."
+  },
+  "syncDirRemoteToLocal": "Remote → Local",
+  "@syncDirRemoteToLocal": {
+    "description": "Reverse sync direction from remote/external disk to local folder."
+  },
+  "syncDirBidirectional": "Two-Way Mirror",
+  "@syncDirBidirectional": {
+    "description": "Bidirectional mirror sync keeping both folders identical."
+  },
+  "syncDirLocalToRemoteDesc": "Copy or mirror changes from this device to the cloud or external disk.",
+  "@syncDirLocalToRemoteDesc": {
+    "description": "Description for local to remote sync direction."
+  },
+  "syncDirRemoteToLocalDesc": "Download or mirror changes from the cloud or disk so your local folder matches it.",
+  "@syncDirRemoteToLocalDesc": {
+    "description": "Description for remote to local reverse sync direction."
+  },
+  "syncDirBidirectionalDesc": "Keep both folders truly mirrored: edits, new files, and deletions sync both ways across devices.",
+  "@syncDirBidirectionalDesc": {
+    "description": "Description for two-way bidirectional mirror sync."
+  },
+  "syncModeBisync": "Two-Way Mirror",
+  "@syncModeBisync": {
+    "description": "Mode label for bidirectional mirror sync."
+  },
+  "syncModeBisyncDesc": "Edits and deletions sync in both directions. If the same file changes on both sides, the newer version is kept and the older copy is saved as a conflict file.",
+  "@syncModeBisyncDesc": {
+    "description": "Description for bidirectional mirror sync mode."
+  },
+  "syncModeCopyReverseDesc": "Downloads new and modified files from the remote without deleting existing local files.",
+  "@syncModeCopyReverseDesc": {
+    "description": "Description for copy mode when syncing remote to local."
+  },
+  "syncModeSyncReverseDesc": "Makes the local folder identical to the remote folder (files removed on remote are deleted locally).",
+  "@syncModeSyncReverseDesc": {
+    "description": "Description for mirror sync mode when syncing remote to local."
+  },
+  "localFolderLabel": "Local Folder",
+  "@localFolderLabel": {
+    "description": "Field label for the local folder in a sync rule."
+  },
+  "remoteLocationLabel": "Cloud / Device Disk",
+  "@remoteLocationLabel": {
+    "description": "Dropdown label for selecting a cloud account or device disk."
+  },
+  "remoteFolderPathLabel": "Remote Folder Path",
+  "@remoteFolderPathLabel": {
+    "description": "Field label for the remote folder path."
+  },
+  "remoteFolderPathHintReverse": "e.g. Documents (leave empty for root)",
+  "@remoteFolderPathHintReverse": {
+    "description": "Hint text for remote folder path when mirroring from remote to local."
+  },
+  "bidirectionalConflictHint": "First run merges both folders safely without deleting files. Subsequent runs mirror edits and deletions in both directions.",
+  "@bidirectionalConflictHint": {
+    "description": "Informational banner shown when Two-Way Mirror is selected."
   }
 }

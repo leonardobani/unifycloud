@@ -405,6 +405,13 @@ class AppLocalizationsFr extends AppLocalizations {
   String get expandSidebar => 'Développer la barre latérale';
 
   @override
+  String get showSidebarShortcuts => 'Raccourcis rapides de la barre latérale';
+
+  @override
+  String get showSidebarShortcutsSubtitle =>
+      'Afficher les actions rapides (Recherche, Ajouter un cloud, Mode Commander, Paramètres) dans la barre latérale';
+
+  @override
   String get storageOverview => 'Aperçu du stockage';
 
   @override
@@ -2568,4 +2575,60 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get syncScanningFiles => 'Analyse des fichiers...';
+
+  @override
+  String get syncDirection => 'Sens de synchronisation';
+
+  @override
+  String get syncDirLocalToRemote => 'Local → Distant';
+
+  @override
+  String get syncDirRemoteToLocal => 'Distant → Local';
+
+  @override
+  String get syncDirBidirectional => 'Miroir bidirectionnel';
+
+  @override
+  String get syncDirLocalToRemoteDesc =>
+      'Copie ou met en miroir les modifications de cet appareil vers le cloud ou un disque externe.';
+
+  @override
+  String get syncDirRemoteToLocalDesc =>
+      'Télécharge ou met en miroir depuis le cloud ou le disque pour rendre le dossier local identique.';
+
+  @override
+  String get syncDirBidirectionalDesc =>
+      'Garde les deux dossiers en miroir : modifications, nouveaux fichiers et suppressions sont synchronisés dans les deux sens.';
+
+  @override
+  String get syncModeBisync => 'Miroir bidirectionnel';
+
+  @override
+  String get syncModeBisyncDesc =>
+      'Les modifications et suppressions sont synchronisées dans les deux sens. En cas de conflit, la version la plus récente est conservée avec une copie de l\'autre.';
+
+  @override
+  String get syncModeCopyReverseDesc =>
+      'Télécharge les fichiers nouveaux et modifiés depuis le distant sans supprimer les fichiers locaux.';
+
+  @override
+  String get syncModeSyncReverseDesc =>
+      'Rend le dossier local identique au dossier distant (les fichiers supprimés à distance sont supprimés localement).';
+
+  @override
+  String get localFolderLabel => 'Dossier local';
+
+  @override
+  String get remoteLocationLabel => 'Cloud / Disque de l\'appareil';
+
+  @override
+  String get remoteFolderPathLabel => 'Chemin du dossier distant';
+
+  @override
+  String get remoteFolderPathHintReverse =>
+      'ex. Documents (laisser vide pour la racine)';
+
+  @override
+  String get bidirectionalConflictHint =>
+      'La première exécution fusionne les deux dossiers sans supprimer de fichiers. Les suivantes synchronisent modifications et suppressions dans les deux sens.';
 }

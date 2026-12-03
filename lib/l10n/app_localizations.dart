@@ -832,6 +832,18 @@ abstract class AppLocalizations {
   /// **'Expand sidebar'**
   String get expandSidebar;
 
+  /// Settings toggle label to show or hide quick shortcuts in the wide-screen navigation sidebar.
+  ///
+  /// In en, this message translates to:
+  /// **'Sidebar Quick Shortcuts'**
+  String get showSidebarShortcuts;
+
+  /// Settings toggle subtitle explaining sidebar quick shortcuts.
+  ///
+  /// In en, this message translates to:
+  /// **'Show quick actions (Search, Add Cloud, Commander Mode, Settings) in the wide-screen sidebar'**
+  String get showSidebarShortcutsSubtitle;
+
   /// Localized message for storage overview.
   ///
   /// In en, this message translates to:
@@ -4395,6 +4407,102 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Scanning files...'**
   String get syncScanningFiles;
+
+  /// Section title for choosing sync direction.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync Direction'**
+  String get syncDirection;
+
+  /// Sync direction from local folder to remote/external disk.
+  ///
+  /// In en, this message translates to:
+  /// **'Local → Remote'**
+  String get syncDirLocalToRemote;
+
+  /// Reverse sync direction from remote/external disk to local folder.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote → Local'**
+  String get syncDirRemoteToLocal;
+
+  /// Bidirectional mirror sync keeping both folders identical.
+  ///
+  /// In en, this message translates to:
+  /// **'Two-Way Mirror'**
+  String get syncDirBidirectional;
+
+  /// Description for local to remote sync direction.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy or mirror changes from this device to the cloud or external disk.'**
+  String get syncDirLocalToRemoteDesc;
+
+  /// Description for remote to local reverse sync direction.
+  ///
+  /// In en, this message translates to:
+  /// **'Download or mirror changes from the cloud or disk so your local folder matches it.'**
+  String get syncDirRemoteToLocalDesc;
+
+  /// Description for two-way bidirectional mirror sync.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep both folders truly mirrored: edits, new files, and deletions sync both ways across devices.'**
+  String get syncDirBidirectionalDesc;
+
+  /// Mode label for bidirectional mirror sync.
+  ///
+  /// In en, this message translates to:
+  /// **'Two-Way Mirror'**
+  String get syncModeBisync;
+
+  /// Description for bidirectional mirror sync mode.
+  ///
+  /// In en, this message translates to:
+  /// **'Edits and deletions sync in both directions. If the same file changes on both sides, the newer version is kept and the older copy is saved as a conflict file.'**
+  String get syncModeBisyncDesc;
+
+  /// Description for copy mode when syncing remote to local.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloads new and modified files from the remote without deleting existing local files.'**
+  String get syncModeCopyReverseDesc;
+
+  /// Description for mirror sync mode when syncing remote to local.
+  ///
+  /// In en, this message translates to:
+  /// **'Makes the local folder identical to the remote folder (files removed on remote are deleted locally).'**
+  String get syncModeSyncReverseDesc;
+
+  /// Field label for the local folder in a sync rule.
+  ///
+  /// In en, this message translates to:
+  /// **'Local Folder'**
+  String get localFolderLabel;
+
+  /// Dropdown label for selecting a cloud account or device disk.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloud / Device Disk'**
+  String get remoteLocationLabel;
+
+  /// Field label for the remote folder path.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote Folder Path'**
+  String get remoteFolderPathLabel;
+
+  /// Hint text for remote folder path when mirroring from remote to local.
+  ///
+  /// In en, this message translates to:
+  /// **'e.g. Documents (leave empty for root)'**
+  String get remoteFolderPathHintReverse;
+
+  /// Informational banner shown when Two-Way Mirror is selected.
+  ///
+  /// In en, this message translates to:
+  /// **'First run merges both folders safely without deleting files. Subsequent runs mirror edits and deletions in both directions.'**
+  String get bidirectionalConflictHint;
 }
 
 class _AppLocalizationsDelegate

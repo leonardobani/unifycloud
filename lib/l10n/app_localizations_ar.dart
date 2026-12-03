@@ -393,6 +393,13 @@ class AppLocalizationsAr extends AppLocalizations {
   String get expandSidebar => 'توسيع الشريط الجانبي';
 
   @override
+  String get showSidebarShortcuts => 'اختصارات الشريط الجانبي السريعة';
+
+  @override
+  String get showSidebarShortcutsSubtitle =>
+      'إظهار الإجراءات السريعة (البحث، إضافة سحابة، وضع Commander، الإعدادات) في الشريط الجانبي';
+
+  @override
   String get storageOverview => 'نظرة عامة على التخزين';
 
   @override
@@ -2521,4 +2528,60 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get syncScanningFiles => 'جارٍ فحص الملفات...';
+
+  @override
+  String get syncDirection => 'اتجاه المزامنة';
+
+  @override
+  String get syncDirLocalToRemote => 'محلي ← بعيد';
+
+  @override
+  String get syncDirRemoteToLocal => 'بعيد ← محلي';
+
+  @override
+  String get syncDirBidirectional => 'مرآة ثنائية الاتجاه';
+
+  @override
+  String get syncDirLocalToRemoteDesc =>
+      'نسخ أو مطابقة التغييرات من هذا الجهاز إلى السحابة أو القرص الخارجي.';
+
+  @override
+  String get syncDirRemoteToLocalDesc =>
+      'تنزيل أو مطابقة التغييرات من السحابة أو القرص ليكون المجلد المحلي مطابقاً.';
+
+  @override
+  String get syncDirBidirectionalDesc =>
+      'اجعل المجلدين متطابقين تماماً: التعديلات والملفات الجديدة والحذف تتزامن في كلا الاتجاهين.';
+
+  @override
+  String get syncModeBisync => 'مرآة ثنائية الاتجاه';
+
+  @override
+  String get syncModeBisyncDesc =>
+      'تتزامن التعديلات والحذف في كلا الاتجاهين. عند التعارض تُحفظ النسخة الأحدث مع نسخة احتياطية للأقدم.';
+
+  @override
+  String get syncModeCopyReverseDesc =>
+      'ينزّل الملفات الجديدة والمعدّلة من البعيد دون حذف الملفات المحلية الموجودة.';
+
+  @override
+  String get syncModeSyncReverseDesc =>
+      'يجعل المجلد المحلي مطابقاً تماماً للمجلد البعيد (الملفات المحذوفة عن بُعد تُحذف محلياً).';
+
+  @override
+  String get localFolderLabel => 'المجلد المحلي';
+
+  @override
+  String get remoteLocationLabel => 'السحابة / قرص الجهاز';
+
+  @override
+  String get remoteFolderPathLabel => 'مسار المجلد البعيد';
+
+  @override
+  String get remoteFolderPathHintReverse =>
+      'مثل Documents (اتركه فارغاً للجذر)';
+
+  @override
+  String get bidirectionalConflictHint =>
+      'التشغيل الأول يدمج المجلدين بأمان دون حذف ملفات. التشغيلات التالية تطابق التعديلات والحذف في كلا الاتجاهين.';
 }

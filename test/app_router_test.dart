@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:unifycloud/l10n/l10n_extension.dart';
@@ -62,6 +63,53 @@ class _FakeSecureConfigService extends Fake implements SecureConfigService {
   Future<void> saveEncryptedConfig(String configContent) async {}
 }
 
+class _FakeSettingsStorage extends Fake implements FlutterSecureStorage {
+  final Map<String, String> _data = {};
+
+  @override
+  Future<String?> read({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async =>
+      _data[key];
+
+  @override
+  Future<void> write({
+    required String key,
+    required String? value,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async {
+    if (value == null) {
+      _data.remove(key);
+    } else {
+      _data[key] = value;
+    }
+  }
+
+  @override
+  Future<void> delete({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async {
+    _data.remove(key);
+  }
+}
+
 void main() {
   Widget buildRouterTestApp() {
     final fakeRclone = _FakeRcloneService();
@@ -69,6 +117,7 @@ void main() {
       overrides: [
         rcloneServiceProvider.overrideWithValue(fakeRclone),
         secureConfigServiceProvider.overrideWithValue(_FakeSecureConfigService()),
+        settingsStorageProvider.overrideWithValue(_FakeSettingsStorage()),
         settingsProvider.overrideWith(
           () => SettingsNotifier(const AppSettings()),
         ),
@@ -195,7 +244,7 @@ void main() {
         findsOneWidget,
       );
 
-      // Expand button restores extended sidebar with shortcut labels
+      // Expand button restores extended sidebar with shortcut labels and bottom collapse hint
       await tester.tap(find.byIcon(Icons.chevron_right_rounded));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
@@ -204,6 +253,11 @@ void main() {
       expect(find.text('Add Cloud'), findsOneWidget);
       expect(find.text('Dual-Pane Commander Mode'), findsOneWidget);
       expect(find.text('Settings'), findsOneWidget);
+      expect(find.text('Collapse sidebar'), findsOneWidget);
+      expect(
+        tester.getBottomLeft(find.text('Collapse sidebar')).dy,
+        greaterThan(600),
+      );
 
       // Commander Mode toggle switches dual-pane state on/off
       expect(find.byIcon(Icons.splitscreen), findsOneWidget);
@@ -213,6 +267,28 @@ void main() {
       await tester.tap(find.text('Dual-Pane Commander Mode'));
       await tester.pump();
       expect(find.byIcon(Icons.splitscreen), findsOneWidget);
+
+      // Disabling sidebar shortcuts in settings hides them while keeping collapse button
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(NavigationRail)),
+      );
+      await container
+          .read(settingsProvider.notifier)
+          .setShowSidebarShortcuts(false);
+      await tester.pump();
+      expect(
+        find.descendant(of: railFinder, matching: find.text('Global search')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: railFinder, matching: find.text('Add Cloud')),
+        findsNothing,
+      );
+      expect(find.text('Collapse sidebar'), findsOneWidget);
+      await container
+          .read(settingsProvider.notifier)
+          .setShowSidebarShortcuts(true);
+      await tester.pump();
 
       // Switch tab via NavigationRail
       await tester.tap(find.byIcon(Icons.sync_outlined));

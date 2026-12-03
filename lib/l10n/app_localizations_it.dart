@@ -400,6 +400,13 @@ class AppLocalizationsIt extends AppLocalizations {
   String get expandSidebar => 'Espandi barra laterale';
 
   @override
+  String get showSidebarShortcuts => 'Scorciatoie rapide barra laterale';
+
+  @override
+  String get showSidebarShortcutsSubtitle =>
+      'Mostra azioni rapide (Cerca, Aggiungi Cloud, Modalità Commander, Impostazioni) nella barra laterale';
+
+  @override
   String get storageOverview => 'Panoramica Spazio';
 
   @override
@@ -2549,4 +2556,60 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get syncScanningFiles => 'Scansione dei file...';
+
+  @override
+  String get syncDirection => 'Direzione sincronizzazione';
+
+  @override
+  String get syncDirLocalToRemote => 'Locale → Remoto';
+
+  @override
+  String get syncDirRemoteToLocal => 'Remoto → Locale';
+
+  @override
+  String get syncDirBidirectional => 'Mirror bidirezionale';
+
+  @override
+  String get syncDirLocalToRemoteDesc =>
+      'Copia o rispecchia le modifiche da questo dispositivo verso il cloud o un disco esterno.';
+
+  @override
+  String get syncDirRemoteToLocalDesc =>
+      'Scarica o rispecchia le modifiche dal cloud o disco rendendo la cartella locale identica.';
+
+  @override
+  String get syncDirBidirectionalDesc =>
+      'Mantieni entrambe le cartelle rispecchiate: modifiche, nuovi file ed eliminazioni si sincronizzano in entrambe le direzioni.';
+
+  @override
+  String get syncModeBisync => 'Mirror bidirezionale';
+
+  @override
+  String get syncModeBisyncDesc =>
+      'Modifiche ed eliminazioni si sincronizzano in entrambe le direzioni. In caso di conflitto mantiene la versione più recente e salva l\'altra copia.';
+
+  @override
+  String get syncModeCopyReverseDesc =>
+      'Scarica i file nuovi e modificati dal remoto senza eliminare i file locali esistenti.';
+
+  @override
+  String get syncModeSyncReverseDesc =>
+      'Rende la cartella locale identica a quella remota (i file rimossi sul remoto vengono eliminati localmente).';
+
+  @override
+  String get localFolderLabel => 'Cartella locale';
+
+  @override
+  String get remoteLocationLabel => 'Cloud / Disco dispositivo';
+
+  @override
+  String get remoteFolderPathLabel => 'Percorso cartella remota';
+
+  @override
+  String get remoteFolderPathHintReverse =>
+      'es. Documenti (lascia vuoto per la root)';
+
+  @override
+  String get bidirectionalConflictHint =>
+      'La prima esecuzione unisce in sicurezza entrambe le cartelle senza eliminare file. Le esecuzioni successive rispecchiano modifiche ed eliminazioni in entrambi i sensi.';
 }

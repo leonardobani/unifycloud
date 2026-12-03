@@ -397,6 +397,13 @@ class AppLocalizationsPl extends AppLocalizations {
   String get expandSidebar => 'Rozwiń pasek boczny';
 
   @override
+  String get showSidebarShortcuts => 'Szybkie skróty paska bocznego';
+
+  @override
+  String get showSidebarShortcutsSubtitle =>
+      'Pokaż szybkie akcje (Szukaj, Dodaj chmurę, Tryb Commander, Ustawienia) na pasku bocznym';
+
+  @override
   String get storageOverview => 'Przegląd pamięci';
 
   @override
@@ -2534,4 +2541,60 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get syncScanningFiles => 'Skanowanie plików...';
+
+  @override
+  String get syncDirection => 'Kierunek synchronizacji';
+
+  @override
+  String get syncDirLocalToRemote => 'Lokalny → Zdalny';
+
+  @override
+  String get syncDirRemoteToLocal => 'Zdalny → Lokalny';
+
+  @override
+  String get syncDirBidirectional => 'Lustro dwukierunkowe';
+
+  @override
+  String get syncDirLocalToRemoteDesc =>
+      'Kopiuj lub synchronizuj zmiany z tego urządzenia do chmury lub dysku zewnętrznego.';
+
+  @override
+  String get syncDirRemoteToLocalDesc =>
+      'Pobieraj lub synchronizuj zmiany z chmury lub dysku, aby folder lokalny był identyczny.';
+
+  @override
+  String get syncDirBidirectionalDesc =>
+      'Utrzymuj oba foldery jako lustrzane odbicia: edycje, nowe pliki i usunięcia synchronizują się w obie strony.';
+
+  @override
+  String get syncModeBisync => 'Lustro dwukierunkowe';
+
+  @override
+  String get syncModeBisyncDesc =>
+      'Zmiany i usunięcia są synchronizowane w obie strony. W razie konfliktu zachowywana jest nowsza wersja wraz z kopią starszej.';
+
+  @override
+  String get syncModeCopyReverseDesc =>
+      'Pobiera nowe i zmodyfikowane pliki ze zdalnego bez usuwania istniejących plików lokalnych.';
+
+  @override
+  String get syncModeSyncReverseDesc =>
+      'Sprawia, że folder lokalny jest identyczny ze zdalnym (pliki usunięte zdalnie są usuwane lokalnie).';
+
+  @override
+  String get localFolderLabel => 'Folder lokalny';
+
+  @override
+  String get remoteLocationLabel => 'Chmura / Dysk urządzenia';
+
+  @override
+  String get remoteFolderPathLabel => 'Ścieżka folderu zdalnego';
+
+  @override
+  String get remoteFolderPathHintReverse =>
+      'np. Dokumenty (zostaw puste dla katalogu głównego)';
+
+  @override
+  String get bidirectionalConflictHint =>
+      'Pierwsze uruchomienie bezpiecznie łączy oba foldery bez usuwania plików. Kolejne synchronizują edycje i usunięcia w obie strony.';
 }
