@@ -2,8 +2,16 @@
 *.class
 *.log
 *.pyc
+*.pyo
+*.pyd
 *.swp
+*.swo
+*~
+*.bak
+*.orig
 .DS_Store
+Thumbs.db
+Desktop.ini
 .atom/
 .build/
 .buildlog/
@@ -27,11 +35,15 @@ migrate_working_dir/
 **/doc/api/
 **/ios/Flutter/.last_build_id
 .dart_tool/
+.flutter-plugins
 .flutter-plugins-dependencies
 .pub-cache/
 .pub/
 /build/
 /coverage/
+lcov.info
+*.gcda
+*.gcno
 
 # Symbolication related
 app.*.symbols
@@ -48,25 +60,56 @@ app.*.map.json
 .widget_preview/
 
 # Flatpak build artifacts
-/.flatpak-builder/
-/packaging/flatpak/.flatpak-builder/
+**/.flatpak-builder/
 /packaging/flatpak/build-dir/
 /packaging/flatpak/repo/
 /packaging/flatpak/*.flatpak
+/packaging/flatpak/flathub/build-dir/
+/packaging/flatpak/flathub/repo/
+/packaging/flatpak/flathub/*.flatpak
 
-# Python bytecode caches
+# Python caches & virtual environments
 **/__pycache__/
+.venv/
+venv/
 
 # Go backend build artifacts
 go_backend/*.so
 go_backend/*.dll
 go_backend/*.dylib
+go_backend/*.a
+go_backend/*.lib
+go_backend/*.def
+go_backend/*.exp
 go_backend/*.h
+go_backend/*.test
+go_backend/*.out
+go_backend/*.prof
+go_backend/coverage.*
+go_backend/vendor/
+go_backend/examples/test_wrapper
+go_backend/examples/test_wrapper.exe
 
-# Release distribution outputs
+# Release distribution & CI outputs
 /dist/
+/public/
 
-# Android signing keys
+# Local F-Droid build workspace outputs
+/srclibs/
+/tmp/
+
+# Signing keys, certificates & local secrets
 android/key.properties
 *.jks
 *.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*.cer
+*.mobileprovision
+.env
+.env.*
+!.env.example
+rclone.conf
+*.rclone.conf

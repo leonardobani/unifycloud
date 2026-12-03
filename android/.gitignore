@@ -1,14 +1,26 @@
 gradle-wrapper.jar
 /.gradle
+/build/
+/app/build/
+/.kotlin/
 /captures/
 /gradlew
 /gradlew.bat
 /local.properties
 GeneratedPluginRegistrant.java
 .cxx/
+*.hprof
+*.apk
+*.aab
 
 # Remember to never publicly share your keystore.
 # See https://flutter.dev/to/reference-keystore
 key.properties
 **/*.keystore
 **/*.jks
+
+# Compiled Go CGO native libraries for Android (rebuilt by buildGoAndroid / scripts/build_go_android.sh).
+# Directory itself is kept via .gitkeep so F-Droid's `rm: android/app/src/main/jniLibs` stays compatible.
+app/src/main/jniLibs/**/*.so
+app/src/main/jniLibs/**/*.h
+
