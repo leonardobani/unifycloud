@@ -146,7 +146,7 @@ void main() {
       // Starts at HomeScreen with bottom NavigationBar and TransferFloatingBar
       expect(find.byType(HomeScreen), findsOneWidget);
       expect(find.byType(NavigationBar), findsOneWidget);
-      expect(find.byType(NavigationRail), findsNothing);
+      expect(find.byKey(const ValueKey('desktop_sidebar')), findsNothing);
       expect(find.byType(TransferFloatingBar), findsOneWidget);
 
       // Navigate to Explorer via NavigationBar
@@ -200,9 +200,9 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     });
 
-    testWidgets('uses NavigationRail (compact and extended) on tablet/desktop (> 768px and > 1000px)',
+    testWidgets('uses unified desktop sidebar (compact and extended) on tablet/desktop (> 768px and > 1000px)',
         (tester) async {
-      // 900px: NavigationRail non-extended
+      // 900px: desktop sidebar collapsed (80px)
       await tester.binding.setSurfaceSize(const Size(900, 700));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -211,59 +211,83 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      expect(find.byType(NavigationRail), findsOneWidget);
+      final sidebarFinder = find.byKey(const ValueKey('desktop_sidebar'));
+      expect(sidebarFinder, findsOneWidget);
       expect(find.byType(NavigationBar), findsNothing);
-      expect(tester.widget<NavigationRail>(find.byType(NavigationRail)).extended, isFalse);
+      expect(tester.getSize(sidebarFinder).width, moreOrLessEquals(80.0, epsilon: 0.5));
       expect(find.byType(TransferFloatingBar), findsOneWidget);
 
-      // 1100px: NavigationRail extended
+      // 1100px: desktop sidebar extended (256px)
       await tester.binding.setSurfaceSize(const Size(1100, 700));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      final railFinder = find.byType(NavigationRail);
-      expect(tester.widget<NavigationRail>(railFinder).extended, isTrue);
+      expect(tester.getSize(sidebarFinder).width, moreOrLessEquals(256.0, epsilon: 0.5));
 
-      final searchIconInRail = find.descendant(
-        of: railFinder,
+      final homeIconInSidebar = find.descendant(
+        of: sidebarFinder,
+        matching: find.byIcon(Icons.home),
+      );
+      final searchIconInSidebar = find.descendant(
+        of: sidebarFinder,
         matching: find.byIcon(Icons.search_rounded),
       );
-      final expandedIconX = tester.getCenter(searchIconInRail).dx;
+      final homeTextInSidebar = find.descendant(
+        of: sidebarFinder,
+        matching: find.text('Home'),
+      );
+      final searchTextInSidebar = find.descendant(
+        of: sidebarFinder,
+        matching: find.text('Global search'),
+      );
+
+      // Main tabs and quick shortcuts share the exact same icon X center and text start X
+      final expandedIconX = tester.getCenter(searchIconInSidebar).dx;
+      expect(
+        tester.getCenter(homeIconInSidebar).dx,
+        moreOrLessEquals(expandedIconX, epsilon: 0.5),
+      );
+      expect(
+        tester.getTopLeft(homeTextInSidebar).dx,
+        moreOrLessEquals(tester.getTopLeft(searchTextInSidebar).dx, epsilon: 0.5),
+      );
 
       // Collapse button compresses sidebar smoothly to icons-only with icons pinned
       await tester.tap(find.byIcon(Icons.chevron_left_rounded));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100)); // mid-animation
+      await tester.pump(const Duration(milliseconds: 110)); // mid-animation
       await tester.pump(const Duration(milliseconds: 250)); // settled
-      expect(tester.widget<NavigationRail>(railFinder).extended, isFalse);
-      expect(searchIconInRail, findsOneWidget);
+      expect(tester.getSize(sidebarFinder).width, moreOrLessEquals(80.0, epsilon: 0.5));
+      expect(searchIconInSidebar, findsOneWidget);
       expect(
-        tester.getCenter(searchIconInRail).dx,
+        tester.getCenter(searchIconInSidebar).dx,
         moreOrLessEquals(expandedIconX, epsilon: 0.5),
       );
       expect(
-        find.descendant(of: railFinder, matching: find.text('Global search')),
-        findsNothing,
+        tester.getCenter(homeIconInSidebar).dx,
+        moreOrLessEquals(expandedIconX, epsilon: 0.5),
       );
+      expect(homeTextInSidebar, findsNothing);
+      expect(searchTextInSidebar, findsNothing);
       expect(
         find.descendant(
-          of: railFinder,
+          of: sidebarFinder,
           matching: find.byIcon(Icons.add_circle_outline_rounded),
         ),
         findsOneWidget,
       );
       expect(
-        find.descendant(of: railFinder, matching: find.byIcon(Icons.settings_outlined)),
+        find.descendant(of: sidebarFinder, matching: find.byIcon(Icons.settings_outlined)),
         findsOneWidget,
       );
 
       // Expand button restores extended sidebar with shortcut labels and bottom collapse hint
       await tester.tap(find.byIcon(Icons.chevron_right_rounded));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100)); // mid-animation
+      await tester.pump(const Duration(milliseconds: 110)); // mid-animation
       await tester.pump(const Duration(milliseconds: 250)); // settled
-      expect(tester.widget<NavigationRail>(railFinder).extended, isTrue);
+      expect(tester.getSize(sidebarFinder).width, moreOrLessEquals(256.0, epsilon: 0.5));
       expect(
-        tester.getCenter(searchIconInRail).dx,
+        tester.getCenter(searchIconInSidebar).dx,
         moreOrLessEquals(expandedIconX, epsilon: 0.5),
       );
       expect(find.text('Global search'), findsOneWidget);
@@ -287,18 +311,15 @@ void main() {
 
       // Disabling sidebar shortcuts in settings hides them while keeping collapse button
       final container = ProviderScope.containerOf(
-        tester.element(find.byType(NavigationRail)),
+        tester.element(sidebarFinder),
       );
       await container
           .read(settingsProvider.notifier)
           .setShowSidebarShortcuts(false);
       await tester.pump();
+      expect(searchTextInSidebar, findsNothing);
       expect(
-        find.descendant(of: railFinder, matching: find.text('Global search')),
-        findsNothing,
-      );
-      expect(
-        find.descendant(of: railFinder, matching: find.text('Add Cloud')),
+        find.descendant(of: sidebarFinder, matching: find.text('Add Cloud')),
         findsNothing,
       );
       expect(find.text('Collapse sidebar'), findsOneWidget);
@@ -307,14 +328,14 @@ void main() {
           .setShowSidebarShortcuts(true);
       await tester.pump();
 
-      // Switch tab via NavigationRail
+      // Switch tab via desktop sidebar
       await tester.tap(find.byIcon(Icons.sync_outlined));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 200));
       expect(find.byType(SyncRulesScreen), findsOneWidget);
       expect(
-        tester.widget<NavigationRail>(find.byType(NavigationRail)).selectedIndex,
-        equals(2),
+        find.descendant(of: sidebarFinder, matching: find.byIcon(Icons.sync)),
+        findsOneWidget,
       );
 
       await tester.pumpWidget(const SizedBox.shrink());
