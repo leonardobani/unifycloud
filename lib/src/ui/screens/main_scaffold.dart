@@ -1,14 +1,18 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
+import '../../providers/file_explorer_provider.dart';
+import '../../providers/search_provider.dart';
 import '../widgets/transfer_panel.dart';
 import '../widgets/unify_cloud_logo.dart';
+import 'add_cloud_screen.dart';
 
 /// Root scaffold providing an adaptive responsive layout:
-/// - Desktop (> 768px): NavigationRail (side rail)
+/// - Desktop (> 768px): NavigationRail (side rail) with quick shortcuts
 /// - Mobile (<= 768px): NavigationBar (bottom bar)
-class MainScaffold extends StatefulWidget {
+class MainScaffold extends ConsumerStatefulWidget {
   const MainScaffold({
     super.key,
     required this.navigationShell,
@@ -16,16 +20,77 @@ class MainScaffold extends StatefulWidget {
   final StatefulNavigationShell navigationShell;
 
   @override
-  State<MainScaffold> createState() => _MainScaffoldState();
+  ConsumerState<MainScaffold> createState() => _MainScaffoldState();
 }
 
-class _MainScaffoldState extends State<MainScaffold> {
+class _MainScaffoldState extends ConsumerState<MainScaffold> {
   bool? _isRailExtendedOverride;
 
   void _onDestinationSelected(int index) {
     widget.navigationShell.goBranch(
       index,
       initialLocation: index == widget.navigationShell.currentIndex,
+    );
+  }
+
+  Widget _buildSidebarShortcut({
+    required BuildContext context,
+    required bool isExtended,
+    required IconData icon,
+    required String label,
+    String? tooltip,
+    bool isActive = false,
+    required VoidCallback onTap,
+  }) {
+    final cs = Theme.of(context).colorScheme;
+    final fgColor = isActive ? cs.onSecondaryContainer : cs.onSurfaceVariant;
+
+    if (!isExtended) {
+      return IconButton(
+        visualDensity: VisualDensity.compact,
+        style: isActive
+            ? IconButton.styleFrom(
+                backgroundColor: cs.secondaryContainer,
+                foregroundColor: cs.onSecondaryContainer,
+              )
+            : null,
+        icon: Icon(icon, size: 20, color: isActive ? null : fgColor),
+        tooltip: tooltip ?? label,
+        onPressed: onTap,
+      );
+    }
+
+    return Tooltip(
+      message: tooltip ?? label,
+      child: Material(
+        color: isActive ? cs.secondaryContainer : Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              children: [
+                Icon(icon, size: 20, color: fgColor),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: isActive ? FontWeight.w600 : FontWeight.w500,
+                      color: isActive ? cs.onSecondaryContainer : cs.onSurface,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -49,6 +114,7 @@ class _MainScaffoldState extends State<MainScaffold> {
           if (isDesktop) {
             final isExtended =
                 _isRailExtendedOverride ?? (constraints.maxWidth > 1000);
+            final isDualPane = ref.watch(dualPaneActiveProvider);
 
             return Scaffold(
               body: Row(
@@ -61,24 +127,95 @@ class _MainScaffoldState extends State<MainScaffold> {
                       padding: EdgeInsets.symmetric(vertical: 20.0),
                       child: UnifyCloudLogo(size: 32),
                     ),
-                    trailing: Padding(
-                      padding: const EdgeInsets.only(top: 8.0),
-                      child: IconButton(
-                        visualDensity: VisualDensity.compact,
-                        icon: Icon(
-                          isExtended
-                              ? Icons.chevron_left_rounded
-                              : Icons.chevron_right_rounded,
-                          size: 20,
-                        ),
-                        tooltip: isExtended
-                            ? l10n.collapseSidebar
-                            : l10n.expandSidebar,
-                        onPressed: () {
-                          setState(() {
-                            _isRailExtendedOverride = !isExtended;
-                          });
-                        },
+                    trailing: SizedBox(
+                      width: isExtended ? 224 : 56,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: isExtended
+                            ? CrossAxisAlignment.stretch
+                            : CrossAxisAlignment.center,
+                        children: [
+                          const Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 8.0,
+                              vertical: 8.0,
+                            ),
+                            child: Divider(height: 1),
+                          ),
+                          _buildSidebarShortcut(
+                            context: context,
+                            isExtended: isExtended,
+                            icon: Icons.search_rounded,
+                            label: l10n.globalSearch,
+                            onTap: () {
+                              ref
+                                  .read(searchProvider.notifier)
+                                  .requestOpenGlobalSearch();
+                              context.go('/explorer');
+                            },
+                          ),
+                          const SizedBox(height: 4),
+                          _buildSidebarShortcut(
+                            context: context,
+                            isExtended: isExtended,
+                            icon: Icons.add_circle_outline_rounded,
+                            label: l10n.addCloud,
+                            onTap: () {
+                              Navigator.of(context, rootNavigator: true)
+                                  .push<void>(
+                                MaterialPageRoute(
+                                  builder: (_) => const AddCloudScreen(),
+                                ),
+                              );
+                            },
+                          ),
+                          const SizedBox(height: 4),
+                          _buildSidebarShortcut(
+                            context: context,
+                            isExtended: isExtended,
+                            icon: isDualPane
+                                ? Icons.splitscreen
+                                : Icons.view_sidebar_outlined,
+                            label: l10n.dualPaneMode,
+                            tooltip: isDualPane
+                                ? l10n.disableDualPaneTooltip
+                                : l10n.enableDualPaneTooltip,
+                            isActive: isDualPane,
+                            onTap: () {
+                              ref
+                                  .read(dualPaneActiveProvider.notifier)
+                                  .toggle();
+                            },
+                          ),
+                          const SizedBox(height: 4),
+                          _buildSidebarShortcut(
+                            context: context,
+                            isExtended: isExtended,
+                            icon: Icons.settings_outlined,
+                            label: l10n.settingsTitle,
+                            onTap: () => context.push('/settings'),
+                          ),
+                          const SizedBox(height: 8),
+                          Align(
+                            child: IconButton(
+                              visualDensity: VisualDensity.compact,
+                              icon: Icon(
+                                isExtended
+                                    ? Icons.chevron_left_rounded
+                                    : Icons.chevron_right_rounded,
+                                size: 20,
+                              ),
+                              tooltip: isExtended
+                                  ? l10n.collapseSidebar
+                                  : l10n.expandSidebar,
+                              onPressed: () {
+                                setState(() {
+                                  _isRailExtendedOverride = !isExtended;
+                                });
+                              },
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     destinations: [

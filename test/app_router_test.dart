@@ -173,17 +173,46 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(tester.widget<NavigationRail>(find.byType(NavigationRail)).extended, isTrue);
 
-      // Collapse button compresses sidebar to icons-only
+      // Collapse button compresses sidebar to icons-only, keeping shortcut icons accessible
       await tester.tap(find.byIcon(Icons.chevron_left_rounded));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      expect(tester.widget<NavigationRail>(find.byType(NavigationRail)).extended, isFalse);
+      final railFinder = find.byType(NavigationRail);
+      expect(tester.widget<NavigationRail>(railFinder).extended, isFalse);
+      expect(
+        find.descendant(of: railFinder, matching: find.byIcon(Icons.search_rounded)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: railFinder,
+          matching: find.byIcon(Icons.add_circle_outline_rounded),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: railFinder, matching: find.byIcon(Icons.settings_outlined)),
+        findsOneWidget,
+      );
 
-      // Expand button restores extended sidebar
+      // Expand button restores extended sidebar with shortcut labels
       await tester.tap(find.byIcon(Icons.chevron_right_rounded));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       expect(tester.widget<NavigationRail>(find.byType(NavigationRail)).extended, isTrue);
+      expect(find.text('Global search'), findsOneWidget);
+      expect(find.text('Add Cloud'), findsOneWidget);
+      expect(find.text('Dual-Pane Commander Mode'), findsOneWidget);
+      expect(find.text('Settings'), findsOneWidget);
+
+      // Commander Mode toggle switches dual-pane state on/off
+      expect(find.byIcon(Icons.splitscreen), findsOneWidget);
+      await tester.tap(find.text('Dual-Pane Commander Mode'));
+      await tester.pump();
+      expect(find.byIcon(Icons.view_sidebar_outlined), findsOneWidget);
+      await tester.tap(find.text('Dual-Pane Commander Mode'));
+      await tester.pump();
+      expect(find.byIcon(Icons.splitscreen), findsOneWidget);
 
       // Switch tab via NavigationRail
       await tester.tap(find.byIcon(Icons.sync_outlined));
