@@ -11,15 +11,17 @@ set -euo pipefail
 #   - Flatpak Standalone Bundle (.flatpak)
 #   - SHA-256 Checksums (SHA256SUMS-linux-android.txt)
 #
-# Automatically bumps the patch version (+1 from latest git tag / pubspec.yaml),
-# updates pubspec.yaml, creates & pushes the git tag, uploads all artifacts to
-# the GitLab Generic Package Registry, and creates/updates the GitLab Release.
+# Automatically bumps the version (+1 patch from latest git tag / pubspec.yaml),
+# syncs version strings across pubspec.yaml, localizations, BugReportService,
+# Windows installer, and Wiki home, creates & pushes the git tag, uploads all
+# artifacts to the GitLab Generic Package Registry, and creates/updates the
+# GitLab Release.
 #
 # Usage:
-#   export GITLAB_TOKEN="glpat-..."
 #   ./scripts/release.sh
 #   ./scripts/release.sh --bump minor
-#   ./scripts/release.sh --version 1.2.0
+#   ./scripts/release.sh --version 2.0.0 --notes-file dist/RELEASE_NOTES_v2.0.0.md
+#   ./scripts/release.sh --upload-only --version 2.0.0 --notes-file dist/RELEASE_NOTES_v2.0.0.md
 #   ./scripts/release.sh --dry-run
 #   ./scripts/release.sh --build-only
 # ==============================================================================
@@ -28,6 +30,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 DIST_DIR="$PROJECT_ROOT/dist"
 PUBSPEC="$PROJECT_ROOT/pubspec.yaml"
+TOKEN_FILE="${HOME}/.config/unifycloud/gitlab_token"
 
 GITLAB_URL="${GITLAB_URL:-https://gitlab.com}"
 GITLAB_PROJECT="${GITLAB_PROJECT:-leonardobani/unifycloud}"
@@ -35,11 +38,13 @@ GITLAB_TOKEN="${GITLAB_TOKEN:-}"
 
 BUMP_KIND="patch"
 OVERRIDE_VERSION=""
+NOTES_FILE=""
 SKIP_GO_ANDROID=false
 SKIP_APK=false
 SKIP_LINUX=false
 SKIP_FLATPAK=false
 BUILD_ONLY=false
+UPLOAD_ONLY=false
 NO_TAG=false
 DRY_RUN=false
 
@@ -51,15 +56,18 @@ Options:
   --version X.Y.Z       Set explicit release version (default: auto +1 patch)
   --bump patch|minor|major
                         Which semver component to increment (default: patch)
-  --token TOKEN         GitLab Personal Access Token with 'api' scope (or $GITLAB_TOKEN)
+  --notes-file PATH     Use Markdown file contents as GitLab release description
+  --token TOKEN         GitLab Personal Access Token with 'api' scope (prefer $GITLAB_TOKEN,
+                        ~/.config/unifycloud/gitlab_token, or interactive hidden prompt)
   --project PATH        GitLab project path (default: leonardobani/unifycloud)
   --gitlab-url URL      GitLab base URL (default: https://gitlab.com)
   --skip-go-android     Skip rebuilding Android Go jniLibs via scripts/build_go_android.sh
   --skip-apk            Skip building Android universal & split-per-ABI APKs
   --skip-linux          Skip building Linux x64 release tar.gz
   --skip-flatpak        Skip building Flatpak bundle
-  --no-tag              Do not bump pubspec.yaml, commit, or push a git tag
+  --no-tag              Do not bump version files, commit, or push a git tag
   --build-only          Build artifacts into dist/ only (no git tag, push, or GitLab upload)
+  --upload-only         Upload already-built artifacts in dist/ to GitLab (implies --no-tag)
   --dry-run             Print planned version, changelog, builds, and uploads without executing
   -h, --help            Show this help message
 EOF
@@ -73,6 +81,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --bump)
             BUMP_KIND="${2:-patch}"
+            shift 2
+            ;;
+        --notes-file)
+            NOTES_FILE="${2:-}"
             shift 2
             ;;
         --token)
@@ -110,6 +122,11 @@ while [[ $# -gt 0 ]]; do
             ;;
         --build-only)
             BUILD_ONLY=true
+            NO_TAG=true
+            shift
+            ;;
+        --upload-only)
+            UPLOAD_ONLY=true
             NO_TAG=true
             shift
             ;;
@@ -184,10 +201,10 @@ fi
 LATEST_TAG="$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1 || true)"
 LATEST_TAG_VER="${LATEST_TAG#v}"
 
-NEXT_VERSION_INFO="$(python3 - "$PUBSPEC_VER" "$LATEST_TAG_VER" "$CURRENT_BUILD_NUM" "$BUMP_KIND" "$OVERRIDE_VERSION" <<'PY'
+NEXT_VERSION_INFO="$(python3 - "$PUBSPEC_VER" "$LATEST_TAG_VER" "$CURRENT_BUILD_NUM" "$BUMP_KIND" "$OVERRIDE_VERSION" "$NO_TAG" <<'PY'
 import sys
 
-pub_ver, tag_ver, build_num_str, bump_kind, override = sys.argv[1:6]
+pub_ver, tag_ver, build_num_str, bump_kind, override, no_tag = sys.argv[1:7]
 
 def parse(v):
     parts = v.strip().split(".")
@@ -201,8 +218,12 @@ build_num = int(build_num_str) if build_num_str.isdigit() else 1
 if override:
     ov = override.lstrip("v")
     if parse(ov) == (0, 0, 0) and ov != "0.0.0":
-        sys.exit(f"Invalid --version '{override}'. Expected X.Y.Z (e.g. 1.0.2).")
+        sys.exit(f"Invalid --version '{override}'. Expected X.Y.Z (e.g. 2.0.0).")
     next_ver = ov
+    next_build = build_num if (no_tag == "true" and ov == pub_ver) else (build_num + 1)
+elif no_tag == "true":
+    next_ver = pub_ver
+    next_build = build_num
 else:
     major, minor, patch = base
     if bump_kind == "major":
@@ -213,8 +234,8 @@ else:
         next_ver = f"{major}.{minor}.{patch + 1}"
     else:
         sys.exit(f"Invalid --bump '{bump_kind}'. Use patch, minor, or major.")
+    next_build = build_num + 1
 
-next_build = build_num + 1
 print(f"{next_ver} {next_build}")
 PY
 )"
@@ -223,14 +244,25 @@ VERSION="$(echo "$NEXT_VERSION_INFO" | awk '{print $1}')"
 BUILD_NUMBER="$(echo "$NEXT_VERSION_INFO" | awk '{print $2}')"
 TAG="v${VERSION}"
 
-# Generate release notes from commits since previous tag
-if [[ -n "$LATEST_TAG" ]]; then
-    CHANGELOG="$(git log "${LATEST_TAG}..HEAD" --no-merges --pretty=format:'- %s (%h)' || true)"
+# Generate or load release notes
+if [[ -n "$NOTES_FILE" ]]; then
+    [[ -f "$NOTES_FILE" ]] || fail "Notes file not found: $NOTES_FILE"
+    RELEASE_DESC="$(cat "$NOTES_FILE")"
+    CHANGELOG_PREVIEW="Loaded from ${NOTES_FILE}"
 else
-    CHANGELOG="$(git log -n 20 --no-merges --pretty=format:'- %s (%h)' || true)"
-fi
-if [[ -z "$CHANGELOG" ]]; then
-    CHANGELOG="- Maintenance release ${TAG}"
+    if [[ -n "$LATEST_TAG" && "$LATEST_TAG" != "$TAG" ]]; then
+        CHANGELOG="$(git log "${LATEST_TAG}..HEAD" --no-merges --pretty=format:'- %s (%h)' || true)"
+    else
+        CHANGELOG="$(git log -n 20 --no-merges --pretty=format:'- %s (%h)' || true)"
+    fi
+    if [[ -z "$CHANGELOG" ]]; then
+        CHANGELOG="- Maintenance release ${TAG}"
+    fi
+    RELEASE_DESC="## UnifyCloud ${TAG}
+
+### What's Changed
+${CHANGELOG}"
+    CHANGELOG_PREVIEW="$CHANGELOG"
 fi
 
 # Detect Flatpak builder command
@@ -244,16 +276,18 @@ fi
 step "Release Plan"
 echo "  Previous tag:     ${LATEST_TAG:-<none>}"
 echo "  pubspec.yaml:     ${PUBSPEC_FULL} -> ${VERSION}+${BUILD_NUMBER}"
-echo "  New release tag:  ${TAG}"
+echo "  Release tag:      ${TAG}"
 echo "  GitLab project:   ${GITLAB_PROJECT} (${GITLAB_URL})"
-echo "  Targets:"
-echo "    - Android Universal + Split APKs: $([[ "$SKIP_APK" == true ]] && echo "skip" || echo "build")"
-echo "    - Linux x64 tar.gz:               $([[ "$SKIP_LINUX" == true ]] && echo "skip" || echo "build")"
-echo "    - Flatpak bundle:                 $([[ "$SKIP_FLATPAK" == true ]] && echo "skip" || ([[ ${#FLATPAK_BUILDER_CMD[@]} -gt 0 ]] && echo "build (${FLATPAK_BUILDER_CMD[*]})" || echo "MISSING flatpak-builder"))"
-echo "  Upload to GitLab: $([[ "$BUILD_ONLY" == true ]] && echo "no (--build-only)" || echo "yes")"
+echo "  Mode:             $([[ "$UPLOAD_ONLY" == true ]] && echo "upload-only (using dist/)" || ([[ "$BUILD_ONLY" == true ]] && echo "build-only" || echo "build + publish"))"
+if [[ "$UPLOAD_ONLY" == false ]]; then
+    echo "  Targets:"
+    echo "    - Android Universal + Split APKs: $([[ "$SKIP_APK" == true ]] && echo "skip" || echo "build")"
+    echo "    - Linux x64 tar.gz:               $([[ "$SKIP_LINUX" == true ]] && echo "skip" || echo "build")"
+    echo "    - Flatpak bundle:                 $([[ "$SKIP_FLATPAK" == true ]] && echo "skip" || ([[ ${#FLATPAK_BUILDER_CMD[@]} -gt 0 ]] && echo "build (${FLATPAK_BUILDER_CMD[*]})" || echo "MISSING flatpak-builder"))"
+fi
 echo ""
-echo "  Changelog preview:"
-echo "$CHANGELOG" | sed 's/^/    /'
+echo "  Release notes preview:"
+echo "$CHANGELOG_PREVIEW" | head -n 25 | sed 's/^/    /'
 
 if [[ "$DRY_RUN" == true ]]; then
     echo ""
@@ -261,20 +295,32 @@ if [[ "$DRY_RUN" == true ]]; then
     exit 0
 fi
 
-# Validate prerequisites before spending time compiling
-if [[ "$BUILD_ONLY" == false && -z "$GITLAB_TOKEN" ]]; then
-    fail "GITLAB_TOKEN is required to upload to GitLab. Export GITLAB_TOKEN='glpat-...' or pass --token, or use --build-only."
-fi
-
-if [[ "$SKIP_APK" == false || "$SKIP_LINUX" == false || "$SKIP_FLATPAK" == false ]]; then
-    require_cmd flutter
-    require_cmd go
-fi
+# Resolve GitLab token securely when uploading
 if [[ "$BUILD_ONLY" == false ]]; then
+    if [[ -z "$GITLAB_TOKEN" && -f "$TOKEN_FILE" ]]; then
+        GITLAB_TOKEN="$(tr -d '[:space:]' < "$TOKEN_FILE")"
+        export GITLAB_TOKEN
+        ok "Loaded GitLab token from ${TOKEN_FILE}"
+    fi
+    if [[ -z "$GITLAB_TOKEN" && -t 0 ]]; then
+        read -r -s -p "GitLab Personal Access Token (api scope): " GITLAB_TOKEN
+        echo ""
+        export GITLAB_TOKEN
+    fi
+    if [[ -z "$GITLAB_TOKEN" ]]; then
+        fail "GITLAB_TOKEN is required to upload to GitLab. Set \$GITLAB_TOKEN, save it to ${TOKEN_FILE} (chmod 600), or run interactively."
+    fi
     require_cmd curl
 fi
-if [[ "$SKIP_FLATPAK" == false && ${#FLATPAK_BUILDER_CMD[@]} -eq 0 ]]; then
-    fail "flatpak-builder not found (neither 'flatpak-builder' nor 'org.flatpak.Builder'). Install it or pass --skip-flatpak."
+
+if [[ "$UPLOAD_ONLY" == false ]]; then
+    if [[ "$SKIP_APK" == false || "$SKIP_LINUX" == false || "$SKIP_FLATPAK" == false ]]; then
+        require_cmd flutter
+        require_cmd go
+    fi
+    if [[ "$SKIP_FLATPAK" == false && ${#FLATPAK_BUILDER_CMD[@]} -eq 0 ]]; then
+        fail "flatpak-builder not found (neither 'flatpak-builder' nor 'org.flatpak.Builder'). Install it or pass --skip-flatpak."
+    fi
 fi
 
 # Check clean working tree if we are going to bump + tag
@@ -288,29 +334,60 @@ if [[ "$NO_TAG" == false ]]; then
 fi
 
 # ------------------------------------------------------------------------------
-# 2. Bump version in pubspec.yaml, commit, and tag
+# 2. Bump version across project files, commit, and tag
 # ------------------------------------------------------------------------------
 if [[ "$NO_TAG" == false ]]; then
-    step "Bumping pubspec.yaml to ${VERSION}+${BUILD_NUMBER} and tagging ${TAG}"
-    python3 - "$PUBSPEC" "${VERSION}+${BUILD_NUMBER}" <<'PY'
-import re, sys
-path, new_ver = sys.argv[1], sys.argv[2]
-with open(path, "r", encoding="utf-8") as f:
-    text = f.read()
-updated, count = re.subn(r'^version:\s*\S+', f'version: {new_ver}', text, count=1, flags=re.MULTILINE)
-if count != 1:
-    sys.exit("Failed to update version in pubspec.yaml")
-with open(path, "w", encoding="utf-8") as f:
-    f.write(updated)
+    step "Bumping version to ${VERSION}+${BUILD_NUMBER} and tagging ${TAG}"
+    python3 - "$PROJECT_ROOT" "$VERSION" "$BUILD_NUMBER" <<'PY'
+import glob, os, re, sys
+
+root, ver, build = sys.argv[1], sys.argv[2], sys.argv[3]
+full_ver = f"{ver}+{build}"
+
+def patch_file(rel_path, pattern, repl, count=1, flags=re.MULTILINE):
+    path = os.path.join(root, rel_path)
+    if not os.path.isfile(path):
+        return
+    with open(path, "r", encoding="utf-8") as f:
+        text = f.read()
+    updated, n = re.subn(pattern, repl, text, count=count, flags=flags)
+    if n > 0:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(updated)
+
+patch_file("pubspec.yaml", r'^version:\s*\S+', f'version: {full_ver}')
+patch_file(
+    "lib/src/services/bug_report_service.dart",
+    r"static const String appVersion = '[^']+';",
+    f"static const String appVersion = '{full_ver}';",
+)
+patch_file(
+    "packaging/windows/unifycloud.iss",
+    r'#define MyAppVersion "[^"]+"',
+    f'#define MyAppVersion "{ver}"',
+)
+patch_file(
+    "docs/wiki/home.md",
+    r'> \*\*Latest Release:\*\* \*\*v[0-9]+\.[0-9]+\.[0-9]+\*\*',
+    f'> **Latest Release:** **v{ver}**',
+)
+for arb in glob.glob(os.path.join(root, "lib/l10n/app_*.arb")):
+    with open(arb, "r", encoding="utf-8") as f:
+        text = f.read()
+    updated = re.sub(r'("appVersion":\s*"[^"]*?)\d+\.\d+\.\d+(")', rf'\g<1>{ver}\2', text)
+    if updated != text:
+        with open(arb, "w", encoding="utf-8") as f:
+            f.write(updated)
 PY
-    git add "$PUBSPEC"
+    flutter gen-l10n >/dev/null
+    git add "$PUBSPEC" lib/l10n/ lib/src/services/bug_report_service.dart packaging/windows/unifycloud.iss docs/wiki/home.md
     git commit -m "chore(release): bump version to ${TAG}"
     git tag -a "$TAG" -m "Release ${TAG}"
     ok "Created commit and tag ${TAG}"
 fi
 
 # ------------------------------------------------------------------------------
-# 3. Build artifacts into dist/
+# 3. Build or locate artifacts in dist/
 # ------------------------------------------------------------------------------
 mkdir -p "$DIST_DIR"
 BUILT_FILES=()
@@ -318,111 +395,137 @@ BUILT_FILES=()
 # Track artifact specs as "local_path|display_name|direct_filepath|link_type"
 ASSET_SPECS=()
 
-# 3a. Android APKs (Universal + Split-per-ABI)
-if [[ "$SKIP_APK" == false ]]; then
-    if [[ "$SKIP_GO_ANDROID" == false ]]; then
-        step "Building Android Go backend libraries (librclone_wrapper.so)"
-        bash "$PROJECT_ROOT/scripts/build_go_android.sh"
-        ok "Android Go libraries built"
-    fi
-
-    step "Building Android Universal APK (${VERSION}+${BUILD_NUMBER})"
-    flutter build apk --release \
-        --build-name="$VERSION" \
-        --build-number="$BUILD_NUMBER"
-
-    UNIVERSAL_SRC="$PROJECT_ROOT/build/app/outputs/flutter-apk/app-release.apk"
-    UNIVERSAL_DST="$DIST_DIR/unifycloud-${VERSION}-android-universal.apk"
-    [[ -f "$UNIVERSAL_SRC" ]] || fail "Expected universal APK not found: $UNIVERSAL_SRC"
-    cp -f "$UNIVERSAL_SRC" "$UNIVERSAL_DST"
-    BUILT_FILES+=("$UNIVERSAL_DST")
-    ASSET_SPECS+=("${UNIVERSAL_DST}|UnifyCloud ${VERSION} Android Universal APK|/unifycloud-android-universal.apk|package")
-    ok "Universal APK: $UNIVERSAL_DST"
-
-    step "Building Android Split-per-ABI APKs (${VERSION}+${BUILD_NUMBER})"
-    flutter build apk --release --split-per-abi \
-        --build-name="$VERSION" \
-        --build-number="$BUILD_NUMBER"
-
-    for abi in arm64-v8a armeabi-v7a x86_64; do
-        ABI_SRC="$PROJECT_ROOT/build/app/outputs/flutter-apk/app-${abi}-release.apk"
-        if [[ -f "$ABI_SRC" ]]; then
-            ABI_DST="$DIST_DIR/unifycloud-${VERSION}-android-${abi}.apk"
-            cp -f "$ABI_SRC" "$ABI_DST"
-            BUILT_FILES+=("$ABI_DST")
-            ASSET_SPECS+=("${ABI_DST}|UnifyCloud ${VERSION} Android APK (${abi})|/unifycloud-android-${abi}.apk|package")
-            ok "Split APK (${abi}): $ABI_DST"
+if [[ "$UPLOAD_ONLY" == true ]]; then
+    step "Locating pre-built ${VERSION} artifacts in ${DIST_DIR}"
+    add_if_exists() {
+        local local_path="$1" display_name="$2" direct_filepath="$3" link_type="$4"
+        if [[ -f "$local_path" ]]; then
+            BUILT_FILES+=("$local_path")
+            ASSET_SPECS+=("${local_path}|${display_name}|${direct_filepath}|${link_type}")
+            ok "Found $(basename "$local_path")"
         else
-            warn "Split APK not found for ${abi}: $ABI_SRC"
+            warn "Not found (skipping): $(basename "$local_path")"
         fi
+    }
+
+    add_if_exists "$DIST_DIR/unifycloud-${VERSION}-android-universal.apk" "UnifyCloud ${VERSION} Android Universal APK" "/unifycloud-android-universal.apk" "package"
+    for abi in arm64-v8a armeabi-v7a x86_64; do
+        add_if_exists "$DIST_DIR/unifycloud-${VERSION}-android-${abi}.apk" "UnifyCloud ${VERSION} Android APK (${abi})" "/unifycloud-android-${abi}.apk" "package"
     done
-fi
+    add_if_exists "$DIST_DIR/unifycloud-${VERSION}-linux-x64.tar.gz" "UnifyCloud ${VERSION} Linux Portable (x64 .tar.gz)" "/unifycloud-linux-x64.tar.gz" "package"
+    add_if_exists "$DIST_DIR/unifycloud-${VERSION}-x86_64.flatpak" "UnifyCloud ${VERSION} Linux Flatpak (x86_64 .flatpak)" "/unifycloud-x86_64.flatpak" "package"
+    add_if_exists "$DIST_DIR/SHA256SUMS-linux-android.txt" "Linux & Android SHA-256 Checksums (SHA256SUMS-linux-android.txt)" "/SHA256SUMS-linux-android.txt" "other"
 
-# 3b. Linux x64 Release Bundle (also required by Flatpak)
-if [[ "$SKIP_LINUX" == false || "$SKIP_FLATPAK" == false ]]; then
-    step "Building Go CGO shared library for Linux (librclone_wrapper.so)"
-    (
-        cd "$PROJECT_ROOT/go_backend"
-        go build -ldflags="-s -w" -buildmode=c-shared -o librclone_wrapper.so main.go
-    )
-    ok "Linux Go library built"
-
-    step "Building Flutter Linux x64 Release (${VERSION}+${BUILD_NUMBER})"
-    flutter build linux --release \
-        --build-name="$VERSION" \
-        --build-number="$BUILD_NUMBER"
-
-    LINUX_BUNDLE_DIR="$PROJECT_ROOT/build/linux/x64/release/bundle"
-    cp -f "$PROJECT_ROOT/go_backend/librclone_wrapper.so" "$LINUX_BUNDLE_DIR/lib/"
-    ok "Flutter Linux bundle ready"
-
-    if [[ "$SKIP_LINUX" == false ]]; then
-        LINUX_ARCHIVE="$DIST_DIR/unifycloud-${VERSION}-linux-x64.tar.gz"
-        tar -C "$LINUX_BUNDLE_DIR" -czf "$LINUX_ARCHIVE" .
-        BUILT_FILES+=("$LINUX_ARCHIVE")
-        ASSET_SPECS+=("${LINUX_ARCHIVE}|UnifyCloud ${VERSION} Linux Portable (x64 .tar.gz)|/unifycloud-linux-x64.tar.gz|package")
-        ok "Linux archive: $LINUX_ARCHIVE"
+    if [[ ${#ASSET_SPECS[@]} -eq 0 ]]; then
+        fail "No pre-built artifacts for version ${VERSION} found in ${DIST_DIR}."
     fi
-fi
+else
+    # 3a. Android APKs (Universal + Split-per-ABI)
+    if [[ "$SKIP_APK" == false ]]; then
+        if [[ "$SKIP_GO_ANDROID" == false ]]; then
+            step "Building Android Go backend libraries (librclone_wrapper.so)"
+            bash "$PROJECT_ROOT/scripts/build_go_android.sh"
+            ok "Android Go libraries built"
+        fi
 
-# 3c. Flatpak Standalone Bundle
-if [[ "$SKIP_FLATPAK" == false ]]; then
-    step "Building Flatpak standalone bundle (${VERSION})"
-    FLATPAK_DIR="$PROJECT_ROOT/packaging/flatpak"
-    FLATPAK_DST="$DIST_DIR/unifycloud-${VERSION}-x86_64.flatpak"
+        step "Building Android Universal APK (${VERSION}+${BUILD_NUMBER})"
+        flutter build apk --release \
+            --build-name="$VERSION" \
+            --build-number="$BUILD_NUMBER"
+
+        UNIVERSAL_SRC="$PROJECT_ROOT/build/app/outputs/flutter-apk/app-release.apk"
+        UNIVERSAL_DST="$DIST_DIR/unifycloud-${VERSION}-android-universal.apk"
+        [[ -f "$UNIVERSAL_SRC" ]] || fail "Expected universal APK not found: $UNIVERSAL_SRC"
+        cp -f "$UNIVERSAL_SRC" "$UNIVERSAL_DST"
+        BUILT_FILES+=("$UNIVERSAL_DST")
+        ASSET_SPECS+=("${UNIVERSAL_DST}|UnifyCloud ${VERSION} Android Universal APK|/unifycloud-android-universal.apk|package")
+        ok "Universal APK: $UNIVERSAL_DST"
+
+        step "Building Android Split-per-ABI APKs (${VERSION}+${BUILD_NUMBER})"
+        flutter build apk --release --split-per-abi \
+            --build-name="$VERSION" \
+            --build-number="$BUILD_NUMBER"
+
+        for abi in arm64-v8a armeabi-v7a x86_64; do
+            ABI_SRC="$PROJECT_ROOT/build/app/outputs/flutter-apk/app-${abi}-release.apk"
+            if [[ -f "$ABI_SRC" ]]; then
+                ABI_DST="$DIST_DIR/unifycloud-${VERSION}-android-${abi}.apk"
+                cp -f "$ABI_SRC" "$ABI_DST"
+                BUILT_FILES+=("$ABI_DST")
+                ASSET_SPECS+=("${ABI_DST}|UnifyCloud ${VERSION} Android APK (${abi})|/unifycloud-android-${abi}.apk|package")
+                ok "Split APK (${abi}): $ABI_DST"
+            else
+                warn "Split APK not found for ${abi}: $ABI_SRC"
+            fi
+        done
+    fi
+
+    # 3b. Linux x64 Release Bundle (also required by Flatpak)
+    if [[ "$SKIP_LINUX" == false || "$SKIP_FLATPAK" == false ]]; then
+        step "Building Go CGO shared library for Linux (librclone_wrapper.so)"
+        (
+            cd "$PROJECT_ROOT/go_backend"
+            go build -ldflags="-s -w" -buildmode=c-shared -o librclone_wrapper.so main.go
+        )
+        ok "Linux Go library built"
+
+        step "Building Flutter Linux x64 Release (${VERSION}+${BUILD_NUMBER})"
+        flutter build linux --release \
+            --build-name="$VERSION" \
+            --build-number="$BUILD_NUMBER"
+
+        LINUX_BUNDLE_DIR="$PROJECT_ROOT/build/linux/x64/release/bundle"
+        cp -f "$PROJECT_ROOT/go_backend/librclone_wrapper.so" "$LINUX_BUNDLE_DIR/lib/"
+        ok "Flutter Linux bundle ready"
+
+        if [[ "$SKIP_LINUX" == false ]]; then
+            LINUX_ARCHIVE="$DIST_DIR/unifycloud-${VERSION}-linux-x64.tar.gz"
+            tar -C "$LINUX_BUNDLE_DIR" -czf "$LINUX_ARCHIVE" .
+            BUILT_FILES+=("$LINUX_ARCHIVE")
+            ASSET_SPECS+=("${LINUX_ARCHIVE}|UnifyCloud ${VERSION} Linux Portable (x64 .tar.gz)|/unifycloud-linux-x64.tar.gz|package")
+            ok "Linux archive: $LINUX_ARCHIVE"
+        fi
+    fi
+
+    # 3c. Flatpak Standalone Bundle
+    if [[ "$SKIP_FLATPAK" == false ]]; then
+        step "Building Flatpak standalone bundle (${VERSION})"
+        FLATPAK_DIR="$PROJECT_ROOT/packaging/flatpak"
+        FLATPAK_DST="$DIST_DIR/unifycloud-${VERSION}-x86_64.flatpak"
+        (
+            cd "$FLATPAK_DIR"
+            "${FLATPAK_BUILDER_CMD[@]}" --force-clean build-dir dev.leonardobani.unifycloud.yml --repo=repo
+            flatpak build-bundle repo "$FLATPAK_DST" dev.leonardobani.unifycloud
+        )
+        [[ -f "$FLATPAK_DST" ]] || fail "Expected Flatpak bundle not found: $FLATPAK_DST"
+        BUILT_FILES+=("$FLATPAK_DST")
+        ASSET_SPECS+=("${FLATPAK_DST}|UnifyCloud ${VERSION} Linux Flatpak (x86_64 .flatpak)|/unifycloud-x86_64.flatpak|package")
+        ok "Flatpak bundle: $FLATPAK_DST"
+    fi
+
+    # 3d. Generate SHA-256 checksums
+    if [[ ${#BUILT_FILES[@]} -eq 0 ]]; then
+        fail "No artifacts were built."
+    fi
+
+    step "Generating SHA-256 checksums"
+    CHECKSUM_FILE="$DIST_DIR/SHA256SUMS-linux-android.txt"
     (
-        cd "$FLATPAK_DIR"
-        "${FLATPAK_BUILDER_CMD[@]}" --force-clean build-dir dev.leonardobani.unifycloud.yml --repo=repo
-        flatpak build-bundle repo "$FLATPAK_DST" dev.leonardobani.unifycloud
+        cd "$DIST_DIR"
+        BASENAMES=()
+        for f in "${BUILT_FILES[@]}"; do
+            BASENAMES+=("$(basename "$f")")
+        done
+        sha256sum "${BASENAMES[@]}" > "$(basename "$CHECKSUM_FILE")"
     )
-    [[ -f "$FLATPAK_DST" ]] || fail "Expected Flatpak bundle not found: $FLATPAK_DST"
-    BUILT_FILES+=("$FLATPAK_DST")
-    ASSET_SPECS+=("${FLATPAK_DST}|UnifyCloud ${VERSION} Linux Flatpak (x86_64 .flatpak)|/unifycloud-x86_64.flatpak|package")
-    ok "Flatpak bundle: $FLATPAK_DST"
-fi
+    ASSET_SPECS+=("${CHECKSUM_FILE}|Linux & Android SHA-256 Checksums (SHA256SUMS-linux-android.txt)|/SHA256SUMS-linux-android.txt|other")
+    ok "Checksums: $CHECKSUM_FILE"
 
-# 3d. Generate SHA-256 checksums
-if [[ ${#BUILT_FILES[@]} -eq 0 ]]; then
-    fail "No artifacts were built."
-fi
-
-step "Generating SHA-256 checksums"
-CHECKSUM_FILE="$DIST_DIR/SHA256SUMS-linux-android.txt"
-(
-    cd "$DIST_DIR"
-    BASENAMES=()
-    for f in "${BUILT_FILES[@]}"; do
-        BASENAMES+=("$(basename "$f")")
-    done
-    sha256sum "${BASENAMES[@]}" > "$(basename "$CHECKSUM_FILE")"
-)
-ASSET_SPECS+=("${CHECKSUM_FILE}|Linux & Android SHA-256 Checksums (SHA256SUMS-linux-android.txt)|/SHA256SUMS-linux-android.txt|other")
-ok "Checksums: $CHECKSUM_FILE"
-
-if [[ "$BUILD_ONLY" == true ]]; then
-    step "Build complete (--build-only). Artifacts in $DIST_DIR:"
-    ls -lh "$DIST_DIR"
-    exit 0
+    if [[ "$BUILD_ONLY" == true ]]; then
+        step "Build complete (--build-only). Artifacts in $DIST_DIR:"
+        ls -lh "$DIST_DIR"
+        exit 0
+    fi
 fi
 
 # ------------------------------------------------------------------------------
@@ -474,10 +577,6 @@ PY
 done
 
 step "Creating or updating GitLab Release ${TAG}"
-RELEASE_DESC="## UnifyCloud ${TAG}
-
-### What's Changed
-${CHANGELOG}"
 
 HTTP_STATUS="$(gitlab_curl --silent --output /dev/null --write-out '%{http_code}' \
     "${API_BASE}/releases/${ENCODED_TAG}")"
@@ -504,7 +603,18 @@ PY
         "${API_BASE}/releases" >/dev/null
     ok "Created GitLab Release ${TAG}"
 else
-    echo "  Release ${TAG} already exists; updating asset links idempotently..."
+    echo "  Release ${TAG} already exists; updating description and asset links idempotently..."
+    UPDATE_PAYLOAD="$(python3 - "$TAG" "$RELEASE_DESC" <<'PY'
+import json, sys
+print(json.dumps({"name": f"UnifyCloud {sys.argv[1]}", "description": sys.argv[2]}))
+PY
+)"
+    gitlab_curl --fail --silent --show-error \
+        --request PUT \
+        --header "Content-Type: application/json" \
+        --data "$UPDATE_PAYLOAD" \
+        "${API_BASE}/releases/${ENCODED_TAG}" >/dev/null
+
     EXISTING_LINKS="$(gitlab_curl --fail --silent --show-error \
         "${API_BASE}/releases/${ENCODED_TAG}/assets/links")"
 

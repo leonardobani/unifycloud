@@ -6,10 +6,10 @@ Questa cartella contiene tutti i file necessari per pacchettizzare, distribuire 
 
 ## 1. File Inclusi
 
-- [`dev.leonardobani.unifycloud.yml`](./dev.leonardobani.unifycloud.yml): Manifest per `flatpak-builder` con configurazione runtime `org.freedesktop.Platform 24.08`.
+- [`dev.leonardobani.unifycloud.yml`](./dev.leonardobani.unifycloud.yml): Manifest per `flatpak-builder` con configurazione runtime `org.freedesktop.Platform 26.08`.
 - [`dev.leonardobani.unifycloud.desktop`](./dev.leonardobani.unifycloud.desktop): File desktop entry conforme agli standard freedesktop (con categorie, mime types e scorciatoia nel launcher di sistema).
 - [`dev.leonardobani.unifycloud.metainfo.xml`](./dev.leonardobani.unifycloud.metainfo.xml): Metadati AppStream per la visualizzazione su GNOME Software, KDE Discover e Flathub.
-- [`dev.leonardobani.unifycloud.png`](./dev.leonardobani.unifycloud.png): Icona dell'applicazione a 256x256 px.
+- [`dev.leonardobani.unifycloud.png`](./dev.leonardobani.unifycloud.png): Icona dell'applicazione a 512x512 px.
 - [`build_flatpak.sh`](./build_flatpak.sh): Script di automazione per compilare il core Go, compilare la release Flutter Linux ed eseguire il packaging.
 
 ---
@@ -23,7 +23,7 @@ UnifyCloud è configurato con i permessi minimi indispensabili per operare come 
 | `--share=network` | Necessario per la connessione alle API dei cloud provider (Google Drive, OneDrive, Dropbox, SFTP, WebDAV, S3) |
 | `--socket=wayland` / `--socket=fallback-x11` | Rendering grafico nativo su display server Wayland e X11 |
 | `--device=dri` | Accelerazione grafica hardware GPU (OpenGL / Vulkan) |
-| `--filesystem=host` | Accesso al filesystem locale per esplorare, scaricare e sincronizzare cartelle (es. Foto, Documenti) |
+| `--filesystem=home` / `--filesystem=/run/media` | Accesso alla cartella home e ai dischi rimovibili per esplorare, scaricare e sincronizzare cartelle (es. Foto, Documenti, USB/SD) |
 | `--talk-name=org.freedesktop.portal.FileChooser` | Portale nativo per la selezione di file e cartelle del sistema |
 | `--talk-name=org.freedesktop.portal.OpenURI` | Apertura di file con le applicazioni predefinite dell'host e link web |
 | `--talk-name=org.freedesktop.secrets` | Cifratura e persistenza sicura dei token cloud tramite Secret Service / Keyring |
@@ -45,9 +45,9 @@ sudo apt install -y flatpak flatpak-builder
 sudo pacman -S flatpak flatpak-builder
 ```
 
-Installa il runtime e SDK di Freedesktop (versione 24.08):
+Installa il runtime e SDK di Freedesktop (versione 26.08):
 ```bash
-flatpak install flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08
+flatpak install flathub org.freedesktop.Platform//26.08 org.freedesktop.Sdk//26.08
 ```
 
 ---

@@ -1,10 +1,9 @@
-UnifyCloud è un gestore di archiviazione multi-cloud e strumento di sincronizzazione veloce, sicuro e rispettoso della privacy basato su Flutter e Rclone.
+UnifyCloud è un gestore di archiviazione multi-cloud e suite di sincronizzazione veloce, sicura e rispettosa della privacy, basata su Flutter e un motore nativo Go/Rclone integrato.
 
 Caratteristiche principali:
-• Supporto Multi-Cloud: Connetti Google Drive, Microsoft OneDrive, Dropbox, Nextcloud/WebDAV, SFTP, Amazon S3 e Disco Locale.
-• Crittografia End-to-End Client-Side (Crypt): Proteggi qualsiasi cloud con crittografia AES-256 a zero-knowledge. Nemmeno Google, Microsoft o terzi possono leggere i tuoi file o i loro nomi.
-• Vista a Doppio Pannello (Commander View): Trasferisci file direttamente tra due cloud su tablet e schermi ampi con drag-and-drop o pulsanti di azione rapida.
-• Sincronizzazione & Backup Automatico: Configura regole periodiche per salvare foto, documenti o cartelle locali sul tuo cloud preferito.
-• Blocco App & Biometria: Proteggi file e credenziali con PIN a 6 cifre e autenticazione biometrica (impronta digitale / sblocco col volto).
-• Massima Privacy: 100% Software Libero e Open Source (GPL-3.0). Nessun tracciamento o telemetria, credenziali protette e cifrate sul dispositivo.
-
+• Multi-Cloud e Dischi del Dispositivo: Connetti Google Drive, Microsoft OneDrive, Dropbox, Nextcloud/WebDAV, SFTP, Amazon S3 e Disco Locale insieme ai dischi rilevati automaticamente (archiviazione interna, USB, schede SD).
+• Ricerca Globale Cross-Cloud: Cerca simultaneamente su tutti i cloud, i vault Crypt e i dischi locali con wildcard glob, filtri per tipo/dimensione/profondità e risultati in streaming in tempo reale.
+• Crittografia End-to-End Client-Side (Crypt): Proteggi qualsiasi cloud o disco con crittografia AES-256 a zero-knowledge (contenuti, nomi di file e cartelle) e anteprime isolate eliminate automaticamente.
+• Ogni Strategia di Backup e Sincronizzazione: Configura backup incrementali o mirror 1:1 Locale → Remoto, sincronizzazione inversa Remoto → Locale o vero Mirror Bidirezionale (bisync) con preservazione dei conflitti e pianificazione giornaliera a orario fisso.
+• Vista Doppio Pannello (Commander) e Navigazione Istantanea: Trasferisci file direttamente da cloud a cloud senza copie temporanee locali, con cache calda del motore, prefetching speculativo, preferiti in Home e gesture personalizzabili.
+• Blocco App Rafforzato e Massima Privacy: Credenziali solo in RAM, PIN a 6 cifre PBKDF2 + Biometria con blocco anti-brute-force, Android FLAG_SECURE, policy cache anteprime, 4 temi Material 3, 6 lingue e 100% FOSS (GPL-3.0) senza telemetria.

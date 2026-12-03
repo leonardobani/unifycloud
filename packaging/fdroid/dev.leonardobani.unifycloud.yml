@@ -12,9 +12,9 @@ RepoType: git
 Repo: https://gitlab.com/leonardobani/unifycloud.git
 
 Builds:
-  - versionName: 1.0.1
-    versionCode: 21
-    commit: v1.0.1
+  - versionName: 2.0.0
+    versionCode: 41
+    commit: v2.0.0
     sudo:
       - apt-get update
       - apt-get install -y gcc libc-dev make
@@ -34,7 +34,7 @@ Builds:
       - flutterVersion=$(sed -n -E "s/.*flutter-version:\ '(.*)'/\1/p" .github/workflows/release.yml)
       - '[[ $flutterVersion ]]'
       - git -C $$flutter$$ checkout -f $flutterVersion
-      - sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - sdkmanager "platforms;android-37" "build-tools;36.0.0"
       - sed -i -e '/org.gradle.java.home/d' -e 's/-Xmx8G/-Xmx4G/' android/gradle.properties
       - sed -i '/dependsOn("buildGoAndroid")/d' android/app/build.gradle.kts
       - export PUB_CACHE=$(pwd)/.pub-cache
@@ -57,9 +57,9 @@ Builds:
       - $$flutter$$/bin/flutter build apk --release --split-per-abi --target-platform=android-arm
     ndk: 28.2.13676358
 
-  - versionName: 1.0.1
-    versionCode: 22
-    commit: v1.0.1
+  - versionName: 2.0.0
+    versionCode: 42
+    commit: v2.0.0
     sudo:
       - apt-get update
       - apt-get install -y gcc libc-dev make
@@ -79,7 +79,7 @@ Builds:
       - flutterVersion=$(sed -n -E "s/.*flutter-version:\ '(.*)'/\1/p" .github/workflows/release.yml)
       - '[[ $flutterVersion ]]'
       - git -C $$flutter$$ checkout -f $flutterVersion
-      - sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - sdkmanager "platforms;android-37" "build-tools;36.0.0"
       - sed -i -e '/org.gradle.java.home/d' -e 's/-Xmx8G/-Xmx4G/' android/gradle.properties
       - sed -i '/dependsOn("buildGoAndroid")/d' android/app/build.gradle.kts
       - export PUB_CACHE=$(pwd)/.pub-cache
@@ -102,9 +102,9 @@ Builds:
       - $$flutter$$/bin/flutter build apk --release --split-per-abi --target-platform=android-arm64
     ndk: 28.2.13676358
 
-  - versionName: 1.0.1
-    versionCode: 23
-    commit: v1.0.1
+  - versionName: 2.0.0
+    versionCode: 43
+    commit: v2.0.0
     sudo:
       - apt-get update
       - apt-get install -y gcc libc-dev make
@@ -124,7 +124,7 @@ Builds:
       - flutterVersion=$(sed -n -E "s/.*flutter-version:\ '(.*)'/\1/p" .github/workflows/release.yml)
       - '[[ $flutterVersion ]]'
       - git -C $$flutter$$ checkout -f $flutterVersion
-      - sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - sdkmanager "platforms;android-37" "build-tools;36.0.0"
       - sed -i -e '/org.gradle.java.home/d' -e 's/-Xmx8G/-Xmx4G/' android/gradle.properties
       - sed -i '/dependsOn("buildGoAndroid")/d' android/app/build.gradle.kts
       - export PUB_CACHE=$(pwd)/.pub-cache
@@ -154,5 +154,5 @@ VercodeOperation:
   - 10 * %c + 2
   - 10 * %c + 3
 UpdateCheckData: pubspec.yaml|version:\s.+\+(\d+)|.|version:\s(.+)\+
-CurrentVersion: 1.0.1
-CurrentVersionCode: 23
+CurrentVersion: 2.0.0
+CurrentVersionCode: 43

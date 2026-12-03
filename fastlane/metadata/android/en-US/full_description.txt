@@ -1,10 +1,9 @@
-UnifyCloud is a fast, secure, and privacy-respecting multi-cloud storage manager and synchronization tool built with Flutter and Rclone.
+UnifyCloud is a fast, secure, and privacy-respecting multi-cloud storage manager and synchronization suite built with Flutter and an embedded Go/Rclone engine.
 
 Key Features:
-• Multi-Cloud Support: Connect seamlessly to Google Drive, Microsoft OneDrive, Dropbox, Nextcloud/WebDAV, SFTP, Amazon S3, and Local Storage.
-• End-to-End Client-Side Encryption (Crypt): Wrap any cloud with zero-knowledge AES-256 encryption. Neither Google, Microsoft, nor anyone else can read your files or filenames.
-• Dual-Pane / Commander View: Transfer files directly between two clouds on tablets and wide screens with drag-and-drop or one-tap action buttons.
-• Automated Sync & Backup: Configure scheduled rules to backup your local photos, documents, or directories to your preferred cloud.
-• App Lock & Biometrics: Protect your credentials and personal files with a 6-digit PIN and Biometric authentication (Fingerprint / Face Unlock).
-• Privacy First: 100% Free and Open Source Software (GPL-3.0). No analytics, no tracking, and all credentials remain securely encrypted on your device.
-
+• Multi-Cloud & Device Disks: Connect Google Drive, Microsoft OneDrive, Dropbox, Nextcloud/WebDAV, SFTP, Amazon S3, and Local Storage alongside auto-discovered Internal, USB, and SD Card Device Disks.
+• Global Cross-Cloud & Cross-Drive Search: Search simultaneously across all connected clouds, Crypt vaults, and local disks with glob wildcards, type/size/depth filters, and live streaming results.
+• End-to-End Client-Side Encryption (Crypt): Wrap any cloud or disk with zero-knowledge AES-256 encryption (contents, filenames, folders) and auto-wiped isolated previews.
+• Every Backup & Sync Strategy: Configure Local → Remote incremental backups or 1:1 mirrors, Remote → Local reverse pulls, or true Two-Way Mirror (bisync) with conflict preservation and Daily at a set time scheduling.
+• Dual-Pane Commander View & Instant Browsing: Stream files directly between clouds with zero temp disk copies, warm engine caching, speculative subfolder prefetching, pinned favorites, and customizable long-press gestures.
+• Hardened App Lock & Privacy First: Zero-plaintext in-RAM credentials, 6-digit PBKDF2 PIN + Biometrics with brute-force lockout, Android FLAG_SECURE, configurable Preview Cache Policy, 4 Material 3 themes, 6 languages, and 100% FOSS (GPL-3.0) with zero telemetry.

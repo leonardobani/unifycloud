@@ -31,16 +31,16 @@ If you do not use F-Droid, download pre-compiled APKs directly from the [GitLab 
 
 We provide both architecture-specific APKs (~45 MB) and a universal APK (~95 MB):
 
-| APK File | Target Device |
+| APK File (Latest Permalink / Versioned) | Target Device |
 |---|---|
-| `app-arm64-v8a-release.apk` | **Recommended.** Modern smartphones & tablets (built within the last 7 years). |
-| `app-armeabi-v7a-release.apk` | Legacy 32-bit Android smartphones. |
-| `app-x86_64-release.apk` | Android emulators, ChromeOS Chromebooks, Intel-based tablets. |
-| `app-release.apk` | Universal fat APK containing all architectures combined. |
+| `unifycloud-android-arm64-v8a.apk` (`unifycloud-<version>-android-arm64-v8a.apk`) | **Recommended.** Modern smartphones & tablets (built within the last 7 years). |
+| `unifycloud-android-armeabi-v7a.apk` (`unifycloud-<version>-android-armeabi-v7a.apk`) | Legacy 32-bit Android smartphones. |
+| `unifycloud-android-x86_64.apk` (`unifycloud-<version>-android-x86_64.apk`) | Android emulators, ChromeOS Chromebooks, Intel-based tablets. |
+| `unifycloud-android-universal.apk` (`unifycloud-<version>-android-universal.apk`) | Universal fat APK containing all architectures combined. |
 
 #### Installing via ADB (Command Line)
 ```bash
-adb install -r app-arm64-v8a-release.apk
+adb install -r unifycloud-android-arm64-v8a.apk
 ```
 
 #### Installing via File Manager on Device

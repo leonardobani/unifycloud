@@ -1,0 +1,5 @@
+- Ricerca globale cross-cloud e su dischi locali con wildcard glob e risultati in tempo reale.
+- Rilevamento automatico dei dischi del dispositivo (Interno, USB, SD, SSD, HDD) con filtro sola lettura.
+- True Two-Way Mirror (bisync), sincronizzazione inversa e pianificazione giornaliera a orario fisso.
+- Navigazione istantanea con cache Rclone calda, pool FFI prioritario e prefetching speculativo.
+- 4 temi Material 3, preferiti in Home, policy cache anteprime, notifiche e sicurezza rafforzata.

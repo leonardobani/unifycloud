@@ -18,11 +18,12 @@
     </p>
     <p>Key Features:</p>
     <ul>
-      <li>Connect and browse multiple cloud storage providers simultaneously (Google Drive, OneDrive, Dropbox, SFTP, S3, Nextcloud/WebDAV, and Local Storage).</li>
-      <li>Wrap any cloud remote with client-side zero-knowledge AES-256 encryption (Rclone Crypt).</li>
-      <li>Dual-pane Commander view with direct cross-cloud drag-and-drop and background transfers.</li>
-      <li>Automated scheduled backups and mirror synchronization between local folders and cloud storage.</li>
-      <li>Zero-plaintext in-memory configuration storage backed by the OS Secret Service keyring.</li>
+      <li>Connect and browse multiple cloud storage providers simultaneously (Google Drive, OneDrive, Dropbox, SFTP, S3, Nextcloud/WebDAV, and Local Storage) alongside auto-discovered USB, SD, SSD, and HDD Device Disks.</li>
+      <li>Global cross-cloud and cross-drive search with glob wildcards, multi-drive scoping, and live streaming results.</li>
+      <li>Wrap any cloud remote or disk with client-side zero-knowledge AES-256 encryption (Rclone Crypt) and auto-wiped isolated previews.</li>
+      <li>Dual-pane Commander view with direct cross-cloud drag-and-drop, warm engine caching, speculative subfolder prefetching, and background transfers.</li>
+      <li>Automated incremental backups, 1:1 mirrors, reverse pull sync, and true two-way mirror (bisync) with daily set-time scheduling and desktop tray status.</li>
+      <li>Zero-plaintext in-memory configuration storage backed by the OS Secret Service keyring, hardened App Lock, 4 Material 3 themes, and 6 languages.</li>
     </ul>
   </description>
   <launchable type="desktop-id">dev.leonardobani.unifycloud.desktop</launchable>
@@ -41,6 +42,24 @@
   </branding>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.0.0" date="2026-12-03">
+      <description>
+        <p>Major release featuring every capability added since 1.0.0:</p>
+        <ul>
+          <li>Global cross-cloud and cross-drive search with glob wildcards, type/size/depth filters, and live streaming results.</li>
+          <li>Auto-discovered Device Disks (Internal, USB, SD cards, SSDs, HDDs) with read-only detection and filtering.</li>
+          <li>True Two-Way Mirror (bisync), Reverse Sync (Remote to Local), Daily at a set time scheduling, full-screen sync rule form, and Desktop Tray sync status.</li>
+          <li>Instant cloud browsing with RAM LRU cache, warm Go Rclone Fs cache, priority FFI worker pool, and speculative subfolder/hover prefetching.</li>
+          <li>Configurable Preview Cache Policy (Size LRU / Time TTL) and isolated 0700 Crypt vault previews wiped on lock or exit.</li>
+          <li>4 Material 3 themes (Logo, COSMIC DE, Follow Phone, Classic Blue), customizable collapsible desktop sidebar shortcuts, pinned favorites, persistent notifications, privacy-redacted GitLab bug reporting, and security hardening.</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.0.2" date="2026-12-02">
+      <description>
+        <p>Website launch, auto-discovered Device Disks, global search enhancements, persistent notifications, responsive settings layout, and Windows/Flatpak packaging updates.</p>
+      </description>
+    </release>
     <release version="1.0.1" date="2026-11-25">
       <description>
         <p>Security audit fixes, classic Material 3 theme restoration, and updated packaging.</p>

@@ -1,0 +1,5 @@
+- Global Cross-Cloud & Cross-Drive Search with glob wildcards and live streaming results.
+- Auto-discovered Device Disks (Internal, USB, SD, SSD, HDD) with read-only filtering.
+- True Two-Way Mirror (bisync), Reverse Pull Sync, and Daily at a Set Time schedules.
+- Instant browsing: warm Rclone cache, priority FFI pool, and speculative prefetching.
+- 4 Material 3 themes, pinned favorites, preview cache policy, persistent notifications, and hardened security.
