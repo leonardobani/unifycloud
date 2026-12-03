@@ -15,6 +15,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -31,6 +32,7 @@ import (
 	"github.com/rclone/rclone/fs/config/obscure"
 	"github.com/rclone/rclone/fs/fserrors"
 	"github.com/rclone/rclone/fs/operations"
+	"github.com/rclone/rclone/fs/rc"
 	rclonesync "github.com/rclone/rclone/fs/sync"
 
 	// Selected Backends for size optimization & required cloud support
@@ -156,6 +158,16 @@ func (s *MemoryStorage) SetValue(section, key, value string) {
 	sec[key] = value
 }
 
+func (s *MemoryStorage) ReplaceSection(section string, values map[string]string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	copied := make(map[string]string, len(values))
+	for k, v := range values {
+		copied[k] = v
+	}
+	s.sections[section] = copied
+}
+
 func (s *MemoryStorage) DeleteKey(section, key string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -193,12 +205,26 @@ func (s *MemoryStorage) Serialize() (string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	var sb strings.Builder
-	for secName, secKeys := range s.sections {
+	secNames := make([]string, 0, len(s.sections))
+	for secName := range s.sections {
+		secNames = append(secNames, secName)
+	}
+	sort.Strings(secNames)
+
+	for _, secName := range secNames {
 		if hasControlNewline(secName) || strings.ContainsAny(secName, "[]") {
 			return "", fmt.Errorf("invalid remote section name")
 		}
+		secKeys := s.sections[secName]
+		keyNames := make([]string, 0, len(secKeys))
+		for k := range secKeys {
+			keyNames = append(keyNames, k)
+		}
+		sort.Strings(keyNames)
+
 		sb.WriteString(fmt.Sprintf("[%s]\n", secName))
-		for k, v := range secKeys {
+		for _, k := range keyNames {
+			v := secKeys[k]
 			if hasControlNewline(k) || hasControlNewline(v) || strings.Contains(k, "=") {
 				return "", fmt.Errorf("invalid INI key or value in section %q", secName)
 			}
@@ -207,11 +233,6 @@ func (s *MemoryStorage) Serialize() (string, error) {
 		sb.WriteString("\n")
 	}
 	return sb.String(), nil
-}
-
-func init() {
-	_ = os.Setenv("RCLONE_LOCAL_COPY_LINKS", "true")
-	_ = os.Setenv("RCLONE_COPY_LINKS", "true")
 }
 
 func (s *MemoryStorage) LoadFromIni(content string) error {
@@ -250,19 +271,32 @@ func (s *MemoryStorage) LoadFromIni(content string) error {
 		}
 	}
 
-	// Ensure any local remote in loaded config has copy_links
-	for _, sec := range s.sections {
-		if strings.EqualFold(sec["type"], "local") {
-			if _, ok := sec["copy_links"]; !ok {
-				sec["copy_links"] = "true"
-			}
-		}
-	}
-
 	return nil
 }
 
-var currentMemStorage *MemoryStorage
+var (
+	memStorageMu      sync.RWMutex
+	currentMemStorage *MemoryStorage
+)
+
+func getMemStorage() *MemoryStorage {
+	memStorageMu.RLock()
+	defer memStorageMu.RUnlock()
+	return currentMemStorage
+}
+
+func ensureMemStorageInstalled() *MemoryStorage {
+	memStorageMu.Lock()
+	defer memStorageMu.Unlock()
+	if currentMemStorage == nil {
+		currentMemStorage = newMemoryStorage()
+	}
+	if config.Data() != currentMemStorage {
+		config.SetData(currentMemStorage)
+		config.LoadedData()
+	}
+	return currentMemStorage
+}
 
 func cJsonString(v interface{}) *C.char {
 	b, err := json.Marshal(v)
@@ -276,13 +310,47 @@ func cResponse(resp Response) *C.char {
 	return cJsonString(resp)
 }
 
+func safeCResponse(fn func() Response) (out *C.char) {
+	defer func() {
+		if r := recover(); r != nil {
+			out = cResponse(ResponseError(fmt.Errorf("internal backend panic: %v", r)))
+		}
+	}()
+	return cResponse(fn())
+}
+
+func deleteStatsGroup(group string) {
+	if group == "" {
+		return
+	}
+	if call := rc.Calls.Get("core/stats-delete"); call != nil {
+		_, _ = call.Fn(context.Background(), rc.Params{"group": group})
+	}
+}
+
+func containsDotDotSegment(p string) bool {
+	norm := strings.ReplaceAll(strings.TrimSpace(p), `\`, "/")
+	for _, seg := range strings.Split(norm, "/") {
+		if seg == ".." {
+			return true
+		}
+	}
+	return false
+}
+
+func sanitizeRelativePath(p string) string {
+	norm := strings.ReplaceAll(strings.TrimSpace(p), `\`, "/")
+	cleaned := path.Clean("/" + norm)
+	return strings.TrimPrefix(cleaned, "/")
+}
+
 func isLocalRemote(remote string) bool {
 	remote = strings.TrimSpace(remote)
 	if strings.EqualFold(remote, "local") {
 		return true
 	}
-	if currentMemStorage != nil {
-		t, ok := currentMemStorage.GetValue(remote, "type")
+	if mem := getMemStorage(); mem != nil {
+		t, ok := mem.GetValue(remote, "type")
 		if ok && strings.EqualFold(strings.TrimSpace(t), "local") {
 			return true
 		}
@@ -295,8 +363,8 @@ func isAndroid() bool {
 }
 
 func getLocalBaseDir(remote string) string {
-	if currentMemStorage != nil && remote != "" {
-		if customRoot, ok := currentMemStorage.GetValue(remote, "root"); ok && strings.TrimSpace(customRoot) != "" {
+	if mem := getMemStorage(); mem != nil && remote != "" {
+		if customRoot, ok := mem.GetValue(remote, "root"); ok && strings.TrimSpace(customRoot) != "" {
 			return strings.TrimSpace(customRoot)
 		}
 	}
@@ -322,7 +390,7 @@ func makeFsTarget(remote, p string) string {
 		return raw
 	}
 
-	cleanPath := strings.Trim(raw, "/")
+	cleanPath := sanitizeRelativePath(raw)
 
 	if isLocalRemote(remote) {
 		base := getLocalBaseDir(remote)
@@ -340,8 +408,16 @@ func makeFsTarget(remote, p string) string {
 			}
 			return remote + ":" + base
 		}
-		if base != "/" && (strings.HasPrefix(raw, base) || strings.HasPrefix(raw, "/storage") || strings.HasPrefix(raw, "/data") || strings.HasPrefix(raw, "/mnt")) {
-			return remote + ":" + raw
+		if base != "/" && strings.HasPrefix(raw, "/") {
+			cleanedAbs := path.Clean(strings.ReplaceAll(raw, `\`, "/"))
+			normBase := strings.TrimRight(strings.ReplaceAll(base, `\`, "/"), "/")
+			if cleanedAbs == normBase ||
+				strings.HasPrefix(cleanedAbs, normBase+"/") ||
+				cleanedAbs == "/storage" || strings.HasPrefix(cleanedAbs, "/storage/") ||
+				cleanedAbs == "/data" || strings.HasPrefix(cleanedAbs, "/data/") ||
+				cleanedAbs == "/mnt" || strings.HasPrefix(cleanedAbs, "/mnt/") {
+				return remote + ":" + cleanedAbs
+			}
 		}
 		if base == "/" {
 			return remote + ":/" + cleanPath
@@ -371,11 +447,6 @@ func makeFsTarget(remote, p string) string {
 var accountingStartOnce sync.Once
 
 func InitRcloneInternal(configPath string) Response {
-	// Enable following symlinks on local filesystem by default.
-	// This prevents "NOTICE: <dir>: Can't follow symlink without -L/--copy-links"
-	// and allows proper browsing/copying of symlinked directories (e.g. /bin -> /usr/bin, /lib -> /usr/lib on Linux).
-	_ = os.Setenv("RCLONE_LOCAL_COPY_LINKS", "true")
-	_ = os.Setenv("RCLONE_COPY_LINKS", "true")
 	accountingStartOnce.Do(func() {
 		accounting.Start(context.Background())
 	})
@@ -383,18 +454,18 @@ func InitRcloneInternal(configPath string) Response {
 	cfg := strings.TrimSpace(configPath)
 	cache.Clear()
 	if cfg != "" {
+		memStorageMu.Lock()
 		config.SetConfigPath(cfg)
 		configfile.Install()
+		config.LoadedData()
+		memStorageMu.Unlock()
 		return ResponseSuccess(map[string]string{
 			"config_path": config.GetConfigPath(),
 			"mode":        "file",
 		})
 	}
 
-	if currentMemStorage == nil {
-		currentMemStorage = newMemoryStorage()
-	}
-	config.SetData(currentMemStorage)
+	ensureMemStorageInstalled()
 
 	return ResponseSuccess(map[string]string{
 		"config_path": config.GetConfigPath(),
@@ -403,27 +474,25 @@ func InitRcloneInternal(configPath string) Response {
 }
 
 func LoadConfigInMemoryInternal(content string) Response {
-	if currentMemStorage == nil {
-		currentMemStorage = newMemoryStorage()
-	}
-	err := currentMemStorage.LoadFromIni(content)
+	mem := ensureMemStorageInstalled()
+	err := mem.LoadFromIni(content)
 	if err != nil {
 		return ResponseError(fmt.Errorf("failed to parse INI config: %w", err))
 	}
-	config.SetData(currentMemStorage)
 	cache.Clear()
 
 	return ResponseSuccess(map[string]interface{}{
 		"message": "Config loaded into memory successfully",
-		"remotes": currentMemStorage.GetSectionList(),
+		"remotes": mem.GetSectionList(),
 	})
 }
 
 func ExportConfigInMemoryInternal() Response {
-	if currentMemStorage == nil {
+	mem := getMemStorage()
+	if mem == nil {
 		return ResponseSuccess("")
 	}
-	iniStr, err := currentMemStorage.Serialize()
+	iniStr, err := mem.Serialize()
 	if err != nil {
 		return ResponseError(fmt.Errorf("failed to serialize config: %w", err))
 	}
@@ -456,38 +525,41 @@ func SetRemoteConfigInternal(remoteName, remoteType, optionsJson string) Respons
 		}
 	}
 
-	if strings.EqualFold(rType, "local") {
-		if _, ok := opts["copy_links"]; !ok {
-			opts["copy_links"] = "true"
-		}
-	} else if strings.EqualFold(rType, "crypt") {
+	if strings.EqualFold(rType, "crypt") {
 		if pass, ok := opts["password"]; ok && pass != "" {
 			if _, err := obscure.Reveal(pass); err != nil {
-				opts["password"] = obscure.MustObscure(pass)
+				obscured, obErr := obscure.Obscure(pass)
+				if obErr != nil {
+					return ResponseError(fmt.Errorf("failed to obscure password: %w", obErr))
+				}
+				opts["password"] = obscured
 			}
 		}
 		if pass2, ok := opts["password2"]; ok && pass2 != "" {
 			if _, err := obscure.Reveal(pass2); err != nil {
-				opts["password2"] = obscure.MustObscure(pass2)
+				obscured, obErr := obscure.Obscure(pass2)
+				if obErr != nil {
+					return ResponseError(fmt.Errorf("failed to obscure password2: %w", obErr))
+				}
+				opts["password2"] = obscured
 			}
 		}
 	} else if strings.EqualFold(rType, "webdav") || strings.EqualFold(rType, "sftp") {
 		if pass, ok := opts["pass"]; ok && pass != "" {
 			if _, err := obscure.Reveal(pass); err != nil {
-				opts["pass"] = obscure.MustObscure(pass)
+				obscured, obErr := obscure.Obscure(pass)
+				if obErr != nil {
+					return ResponseError(fmt.Errorf("failed to obscure pass: %w", obErr))
+				}
+				opts["pass"] = obscured
 			}
 		}
 	}
 
-	if currentMemStorage == nil {
-		currentMemStorage = newMemoryStorage()
-	}
-	config.SetData(currentMemStorage)
+	mem := ensureMemStorageInstalled()
 
-	currentMemStorage.SetValue(rName, "type", rType)
-	for k, v := range opts {
-		currentMemStorage.SetValue(rName, k, v)
-	}
+	opts["type"] = rType
+	mem.ReplaceSection(rName, opts)
 	cache.ClearConfig(rName)
 
 	return ResponseSuccess(map[string]string{
@@ -502,8 +574,8 @@ func DeleteRemoteInternal(remoteName string) Response {
 	if rName == "" {
 		return ResponseError(fmt.Errorf("remoteName cannot be empty"))
 	}
-	if currentMemStorage != nil {
-		currentMemStorage.DeleteSection(rName)
+	if mem := getMemStorage(); mem != nil {
+		mem.DeleteSection(rName)
 	}
 	cache.ClearConfig(rName)
 	return ResponseSuccess(map[string]string{
@@ -514,14 +586,15 @@ func DeleteRemoteInternal(remoteName string) Response {
 
 func ListRemotesInternal() Response {
 	remotes := config.GetRemotes()
+	mem := getMemStorage()
 	list := make([]RemoteInfo, 0, len(remotes))
 	for _, r := range remotes {
 		remoteTarget := ""
-		if currentMemStorage != nil {
-			if val, ok := currentMemStorage.GetValue(r.Name, "remote"); ok {
+		if mem != nil {
+			if val, ok := mem.GetValue(r.Name, "remote"); ok {
 				remoteTarget = val
 			} else if strings.EqualFold(r.Type, "local") {
-				if rootVal, ok := currentMemStorage.GetValue(r.Name, "root"); ok {
+				if rootVal, ok := mem.GetValue(r.Name, "root"); ok {
 					remoteTarget = rootVal
 				}
 			}
@@ -589,7 +662,8 @@ func resolveRemoteFsAndRelPath(ctx context.Context, remote, p string) (fs.Fs, st
 }
 
 func GetRemoteAboutInternal(remote string) Response {
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 	f, _, target, err := resolveRemoteFsAndRelPath(ctx, remote, "")
 	if err != nil {
 		return ResponseError(fmt.Errorf("failed to open remote %q: %w", target, err))
@@ -625,10 +699,48 @@ func GetRemoteAboutInternal(remote string) Response {
 	return ResponseSuccess(info)
 }
 
-func ListDirectoryInternal(remote, dirPath string) Response {
-	ctx := context.Background()
+func makeLocalBrowseTarget(remote, dirPath string) string {
+	trimmedRemote := strings.TrimSpace(remote)
+	raw := strings.TrimSpace(dirPath)
+	if trimmedRemote == "" {
+		if raw == "" || raw == "." {
+			return ":local,copy_links=true:."
+		}
+		return ":local,copy_links=true:" + raw
+	}
+	target := makeFsTarget(trimmedRemote, raw)
+	prefix := trimmedRemote + ":"
+	if strings.HasPrefix(target, prefix) {
+		return ":local,copy_links=true:" + strings.TrimPrefix(target, prefix)
+	}
+	return ":local,copy_links=true:" + raw
+}
 
-	f, listDir, target, err := resolveRemoteFsAndRelPath(ctx, remote, dirPath)
+func ListDirectoryInternal(remote, dirPath string) Response {
+	trimmedRemote := strings.TrimSpace(remote)
+	if trimmedRemote != "" && containsDotDotSegment(dirPath) {
+		return ResponseError(fmt.Errorf("invalid path %q: path traversal is not allowed", dirPath))
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	var (
+		f       fs.Fs
+		listDir string
+		target  string
+		err     error
+	)
+	if trimmedRemote == "" || (isLocalRemote(trimmedRemote) && !strings.Contains(trimmedRemote, ":")) {
+		// Scope symlink dereferencing strictly to non-recursive local directory browsing
+		// so system symlinks (e.g. /bin -> /usr/bin) stay navigable while recursive sync/search
+		// never dereferences arbitrary symlinks.
+		target = makeLocalBrowseTarget(trimmedRemote, dirPath)
+		f, err = fs.NewFs(ctx, target)
+		listDir = ""
+	} else {
+		f, listDir, target, err = resolveRemoteFsAndRelPath(ctx, trimmedRemote, dirPath)
+	}
 	if err != nil {
 		return ResponseError(fmt.Errorf("failed to access remote %q: %w", target, err))
 	}
@@ -670,7 +782,15 @@ func ListDirectoryInternal(remote, dirPath string) Response {
 }
 
 func CopyFileInternal(srcRemote, srcPath, dstRemote, dstPath string) Response {
-	ctx := context.Background()
+	if strings.TrimSpace(srcRemote) != "" && containsDotDotSegment(srcPath) {
+		return ResponseError(fmt.Errorf("invalid srcPath %q: path traversal is not allowed", srcPath))
+	}
+	if strings.TrimSpace(dstRemote) != "" && containsDotDotSegment(dstPath) {
+		return ResponseError(fmt.Errorf("invalid dstPath %q: path traversal is not allowed", dstPath))
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
 
 	trimmedSrc := strings.TrimSpace(srcPath)
 	isAbsSrc := strings.HasPrefix(trimmedSrc, "/")
@@ -735,10 +855,126 @@ func CopyFileInternal(srcRemote, srcPath, dstRemote, dstPath string) Response {
 	})
 }
 
+func MoveItemInternal(remote, srcPath, dstPath string, isDir bool) Response {
+	trimmedRemote := strings.TrimSpace(remote)
+	trimmedSrc := strings.TrimSpace(srcPath)
+	trimmedDst := strings.TrimSpace(dstPath)
+
+	if trimmedSrc == "" || trimmedDst == "" {
+		return ResponseError(fmt.Errorf("srcPath and dstPath must not be empty"))
+	}
+	if trimmedRemote != "" && (containsDotDotSegment(trimmedSrc) || containsDotDotSegment(trimmedDst)) {
+		return ResponseError(fmt.Errorf("invalid path: path traversal is not allowed"))
+	}
+
+	normSrc := sanitizeRelativePath(trimmedSrc)
+	normDst := sanitizeRelativePath(trimmedDst)
+	if trimmedRemote == "" {
+		normSrc = filepath.Clean(trimmedSrc)
+		normDst = filepath.Clean(trimmedDst)
+	}
+	if normSrc == "" || normDst == "" {
+		return ResponseError(fmt.Errorf("srcPath and dstPath must specify valid item paths"))
+	}
+	if normSrc == normDst {
+		return ResponseSuccess(map[string]string{
+			"message": "Source and destination are identical",
+			"src":     trimmedSrc,
+			"dst":     trimmedDst,
+		})
+	}
+	if isDir && (strings.HasPrefix(normDst, normSrc+"/") || strings.HasPrefix(normDst, normSrc+string(filepath.Separator))) {
+		return ResponseError(fmt.Errorf("cannot move directory into itself"))
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	if isDir {
+		srcTarget := makeFsTarget(trimmedRemote, trimmedSrc)
+		dstTarget := makeFsTarget(trimmedRemote, trimmedDst)
+		fsrc, err := fs.NewFs(ctx, srcTarget)
+		if err != nil {
+			return ResponseError(fmt.Errorf("failed to open source directory %q: %w", srcTarget, err))
+		}
+		fdst, err := fs.NewFs(ctx, dstTarget)
+		if err != nil {
+			return ResponseError(fmt.Errorf("failed to open destination directory %q: %w", dstTarget, err))
+		}
+		if err := rclonesync.MoveDir(ctx, fdst, fsrc, true, true); err != nil {
+			return ResponseError(fmt.Errorf("failed to move directory: %w", err))
+		}
+		return ResponseSuccess(map[string]string{
+			"message": "Directory moved successfully",
+			"src":     srcTarget,
+			"dst":     dstTarget,
+		})
+	}
+
+	if trimmedRemote != "" && !strings.Contains(trimmedRemote, ":") {
+		fRoot, srcRel, srcTarget, err := resolveRemoteFsAndRelPath(ctx, trimmedRemote, trimmedSrc)
+		if err != nil {
+			return ResponseError(fmt.Errorf("failed to open source %q: %w", srcTarget, err))
+		}
+		_, dstRel, dstTarget, err := resolveRemoteFsAndRelPath(ctx, trimmedRemote, trimmedDst)
+		if err != nil {
+			return ResponseError(fmt.Errorf("failed to open destination %q: %w", dstTarget, err))
+		}
+		if srcRel != "" && dstRel != "" {
+			if err := operations.MoveFile(ctx, fRoot, fRoot, dstRel, srcRel); err != nil {
+				return ResponseError(fmt.Errorf("failed to move file: %w", err))
+			}
+			return ResponseSuccess(map[string]string{
+				"message": "File moved successfully",
+				"src":     srcTarget,
+				"dst":     dstTarget,
+			})
+		}
+	}
+
+	isAbsSrc := strings.HasPrefix(trimmedSrc, "/")
+	srcDir, srcFileName := path.Split(strings.Trim(trimmedSrc, "/"))
+	if isAbsSrc {
+		srcDir = "/" + srcDir
+	}
+	isAbsDst := strings.HasPrefix(trimmedDst, "/")
+	dstDir, dstFileName := path.Split(strings.Trim(trimmedDst, "/"))
+	if isAbsDst {
+		dstDir = "/" + dstDir
+	}
+	if srcFileName == "" || dstFileName == "" {
+		return ResponseError(fmt.Errorf("srcPath and dstPath must specify valid file names"))
+	}
+
+	srcTarget := makeFsTarget(trimmedRemote, srcDir)
+	dstTarget := makeFsTarget(trimmedRemote, dstDir)
+	fsrc, err := fs.NewFs(ctx, srcTarget)
+	if err != nil {
+		return ResponseError(fmt.Errorf("failed to open source %q: %w", srcTarget, err))
+	}
+	fdst, err := fs.NewFs(ctx, dstTarget)
+	if err != nil {
+		return ResponseError(fmt.Errorf("failed to open destination %q: %w", dstTarget, err))
+	}
+	if err := operations.MoveFile(ctx, fdst, fsrc, dstFileName, srcFileName); err != nil {
+		return ResponseError(fmt.Errorf("failed to move file: %w", err))
+	}
+	return ResponseSuccess(map[string]string{
+		"message": "File moved successfully",
+		"src":     srcTarget + "/" + srcFileName,
+		"dst":     dstTarget + "/" + dstFileName,
+	})
+}
+
 func DeleteFileInternal(remote, filePath string) Response {
-	ctx := context.Background()
 	trimmed := strings.TrimSpace(filePath)
 	trimmedRemote := strings.TrimSpace(remote)
+	if trimmedRemote != "" && containsDotDotSegment(trimmed) {
+		return ResponseError(fmt.Errorf("invalid path %q: path traversal is not allowed", filePath))
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
 
 	if trimmedRemote != "" && !strings.Contains(trimmedRemote, ":") {
 		fRoot, relPath, target, err := resolveRemoteFsAndRelPath(ctx, trimmedRemote, trimmed)
@@ -804,9 +1040,14 @@ func DeleteFileInternal(remote, filePath string) Response {
 }
 
 func MakeDirInternal(remote, dirPath string) Response {
-	ctx := context.Background()
 	trimmed := strings.TrimSpace(dirPath)
 	trimmedRemote := strings.TrimSpace(remote)
+	if trimmedRemote != "" && containsDotDotSegment(trimmed) {
+		return ResponseError(fmt.Errorf("invalid path %q: path traversal is not allowed", dirPath))
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 
 	if trimmedRemote != "" && !strings.Contains(trimmedRemote, ":") {
 		fRoot, relPath, target, err := resolveRemoteFsAndRelPath(ctx, trimmedRemote, trimmed)
@@ -849,15 +1090,20 @@ func MakeDirInternal(remote, dirPath string) Response {
 
 // CreatePublicLinkInternal generates or removes a public shareable link for a file or directory.
 func CreatePublicLinkInternal(remote, filePath string, unlink bool) Response {
-	ctx := context.Background()
 	trimmedRemote := strings.TrimSpace(remote)
 	trimmedPath := strings.TrimSpace(filePath)
 
 	if trimmedRemote == "" {
 		return ResponseError(fmt.Errorf("remote is required for creating a public link"))
 	}
+	if containsDotDotSegment(trimmedPath) {
+		return ResponseError(fmt.Errorf("invalid path %q: path traversal is not allowed", filePath))
+	}
 
-	cleanPath := strings.Trim(trimmedPath, "/")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	cleanPath := sanitizeRelativePath(trimmedPath)
 	f, _, target, err := resolveRemoteFsAndRelPath(ctx, trimmedRemote, "")
 	if err != nil {
 		return ResponseError(fmt.Errorf("failed to open remote %q: %w", target, err))
@@ -919,6 +1165,13 @@ func cloneTransferJob(j *TransferJob) *TransferJob {
 }
 
 func StartTransferInternal(srcRemote, srcPath, dstRemote, dstPath string, isMove bool) Response {
+	if strings.TrimSpace(srcRemote) != "" && containsDotDotSegment(srcPath) {
+		return ResponseError(fmt.Errorf("invalid srcPath %q: path traversal is not allowed", srcPath))
+	}
+	if strings.TrimSpace(dstRemote) != "" && containsDotDotSegment(dstPath) {
+		return ResponseError(fmt.Errorf("invalid dstPath %q: path traversal is not allowed", dstPath))
+	}
+
 	trimmedSrc := strings.Trim(srcPath, "/")
 	if trimmedSrc == "" {
 		return ResponseError(fmt.Errorf("invalid srcPath: must specify a file path"))
@@ -946,16 +1199,23 @@ func StartTransferInternal(srcRemote, srcPath, dstRemote, dstPath string, isMove
 	globalTransferManager.mu.Lock()
 	globalTransferManager.jobs[jobID] = job
 	globalTransferManager.jobList = append(globalTransferManager.jobList, jobID)
+	prunedIDs := pruneTerminalJobsLocked()
 	snapshot := cloneTransferJob(job)
 	globalTransferManager.mu.Unlock()
+	for _, pid := range prunedIDs {
+		deleteStatsGroup(pid)
+	}
 
 	go func() {
+		defer cancel()
+		defer deleteStatsGroup(jobID)
 		defer func() {
 			if r := recover(); r != nil {
 				globalTransferManager.mu.Lock()
 				job.Status = "failed"
 				job.Error = fmt.Sprintf("panic: %v", r)
 				job.EndTime = time.Now().Format(time.RFC3339)
+				job.cancel = nil
 				globalTransferManager.mu.Unlock()
 			}
 		}()
@@ -967,6 +1227,7 @@ func StartTransferInternal(srcRemote, srcPath, dstRemote, dstPath string, isMove
 				job.Error = "Transfer cancelled by user"
 				job.EndTime = time.Now().Format(time.RFC3339)
 			}
+			job.cancel = nil
 			globalTransferManager.mu.Unlock()
 			return
 		}
@@ -1018,6 +1279,7 @@ func StartTransferInternal(srcRemote, srcPath, dstRemote, dstPath string, isMove
 		dstTarget := makeFsTarget(dstRemote, dDir)
 
 		jobCtx := accounting.WithStatsGroup(ctx, jobID)
+		stats := accounting.StatsGroup(jobCtx, jobID)
 
 		fsrc, err := fs.NewFs(jobCtx, srcTarget)
 		if err != nil {
@@ -1025,7 +1287,9 @@ func StartTransferInternal(srcRemote, srcPath, dstRemote, dstPath string, isMove
 			job.Status = "failed"
 			job.Error = fmt.Sprintf("failed to open source %q: %v", srcTarget, err)
 			job.EndTime = time.Now().Format(time.RFC3339)
+			job.cancel = nil
 			globalTransferManager.mu.Unlock()
+			stats.ResetCounters()
 			return
 		}
 
@@ -1035,7 +1299,9 @@ func StartTransferInternal(srcRemote, srcPath, dstRemote, dstPath string, isMove
 			job.Status = "failed"
 			job.Error = fmt.Sprintf("failed to open destination %q: %v", dstTarget, err)
 			job.EndTime = time.Now().Format(time.RFC3339)
+			job.cancel = nil
 			globalTransferManager.mu.Unlock()
+			stats.ResetCounters()
 			return
 		}
 
@@ -1054,8 +1320,9 @@ func StartTransferInternal(srcRemote, srcPath, dstRemote, dstPath string, isMove
 		}
 
 		globalTransferManager.mu.Lock()
-		defer globalTransferManager.mu.Unlock()
+		applyStatsToJobLocked(job, stats)
 		job.EndTime = time.Now().Format(time.RFC3339)
+		job.cancel = nil
 
 		if opErr != nil {
 			if jobCtx.Err() == context.Canceled || job.Status == "cancelled" {
@@ -1072,12 +1339,15 @@ func StartTransferInternal(srcRemote, srcPath, dstRemote, dstPath string, isMove
 			}
 			job.Percentage = 100
 		}
+		globalTransferManager.mu.Unlock()
+		stats.ResetCounters()
 	}()
 
 	return ResponseSuccess(snapshot)
 }
 
 const maxTerminalSyncJobs = 50
+const maxTerminalTransferJobs = 100
 
 func applyStatsToJobLocked(j *TransferJob, stats *accounting.StatsInfo) {
 	if j == nil || stats == nil {
@@ -1126,49 +1396,84 @@ func applyStatsToJobLocked(j *TransferJob, stats *accounting.StatsInfo) {
 	}
 }
 
-func pruneTerminalSyncJobsLocked() {
+func pruneTerminalJobsLocked() []string {
 	terminalSyncIDs := make([]string, 0)
+	terminalRegularIDs := make([]string, 0)
 	for _, id := range globalTransferManager.jobList {
-		if !strings.HasPrefix(id, "sync_") {
+		j, ok := globalTransferManager.jobs[id]
+		if !ok || j.Status == "running" || j.Status == "queued" {
 			continue
 		}
-		if j, ok := globalTransferManager.jobs[id]; ok && j.Status != "running" && j.Status != "queued" {
+		if strings.HasPrefix(id, "sync_") {
 			terminalSyncIDs = append(terminalSyncIDs, id)
+		} else {
+			terminalRegularIDs = append(terminalRegularIDs, id)
 		}
 	}
-	excess := len(terminalSyncIDs) - maxTerminalSyncJobs
-	if excess <= 0 {
-		return
+
+	syncExcess := len(terminalSyncIDs) - maxTerminalSyncJobs
+	regularExcess := len(terminalRegularIDs) - maxTerminalTransferJobs
+	if syncExcess <= 0 && regularExcess <= 0 {
+		return nil
 	}
-	toDrop := make(map[string]struct{}, excess)
-	for i := 0; i < excess; i++ {
-		id := terminalSyncIDs[i]
-		toDrop[id] = struct{}{}
-		delete(globalTransferManager.jobs, id)
+
+	toDrop := make(map[string]struct{})
+	droppedIDs := make([]string, 0)
+	if syncExcess > 0 {
+		for i := 0; i < syncExcess; i++ {
+			id := terminalSyncIDs[i]
+			toDrop[id] = struct{}{}
+			droppedIDs = append(droppedIDs, id)
+			delete(globalTransferManager.jobs, id)
+		}
 	}
-	remaining := make([]string, 0, len(globalTransferManager.jobList)-excess)
+	if regularExcess > 0 {
+		for i := 0; i < regularExcess; i++ {
+			id := terminalRegularIDs[i]
+			toDrop[id] = struct{}{}
+			droppedIDs = append(droppedIDs, id)
+			delete(globalTransferManager.jobs, id)
+		}
+	}
+
+	remaining := make([]string, 0, len(globalTransferManager.jobList)-len(toDrop))
 	for _, id := range globalTransferManager.jobList {
 		if _, drop := toDrop[id]; !drop {
 			remaining = append(remaining, id)
 		}
 	}
 	globalTransferManager.jobList = remaining
+	return droppedIDs
 }
 
 func resolveBisyncWorkdir(requested string) string {
 	dir := strings.TrimSpace(requested)
 	if dir != "" {
-		if err := os.MkdirAll(dir, 0755); err == nil {
+		if err := os.MkdirAll(dir, 0700); err == nil {
+			_ = os.Chmod(dir, 0700)
 			return dir
 		}
 	}
+	if cacheDir, err := os.UserCacheDir(); err == nil && strings.TrimSpace(cacheDir) != "" {
+		candidate := filepath.Join(cacheDir, "unifycloud", "bisync")
+		if err := os.MkdirAll(candidate, 0700); err == nil {
+			_ = os.Chmod(candidate, 0700)
+			return candidate
+		}
+	}
 	if rclonebisync.DefaultWorkdir != "" {
-		if err := os.MkdirAll(rclonebisync.DefaultWorkdir, 0755); err == nil {
+		if err := os.MkdirAll(rclonebisync.DefaultWorkdir, 0700); err == nil {
+			_ = os.Chmod(rclonebisync.DefaultWorkdir, 0700)
 			return rclonebisync.DefaultWorkdir
 		}
 	}
-	fallback := filepath.Join(os.TempDir(), "unifycloud_bisync")
-	_ = os.MkdirAll(fallback, 0755)
+	if tmpFallback, err := os.MkdirTemp("", "unifycloud-bisync-*"); err == nil {
+		_ = os.Chmod(tmpFallback, 0700)
+		return tmpFallback
+	}
+	fallback := filepath.Join(os.TempDir(), fmt.Sprintf("unifycloud_bisync_%d", os.Getuid()))
+	_ = os.MkdirAll(fallback, 0700)
+	_ = os.Chmod(fallback, 0700)
 	return fallback
 }
 
@@ -1177,6 +1482,13 @@ func StartSyncInternal(srcRemote, srcPath, dstRemote, dstPath, syncMode string) 
 	trimmedDstRemote := strings.TrimSpace(dstRemote)
 	trimmedSrc := strings.TrimSpace(srcPath)
 	trimmedDst := strings.TrimSpace(dstPath)
+
+	if trimmedSrcRemote != "" && containsDotDotSegment(trimmedSrc) {
+		return ResponseError(fmt.Errorf("invalid srcPath %q: path traversal is not allowed", srcPath))
+	}
+	if trimmedDstRemote != "" && containsDotDotSegment(trimmedDst) {
+		return ResponseError(fmt.Errorf("invalid dstPath %q: path traversal is not allowed", dstPath))
+	}
 
 	if trimmedSrcRemote == "" {
 		if trimmedSrc == "" {
@@ -1238,17 +1550,23 @@ func StartSyncInternal(srcRemote, srcPath, dstRemote, dstPath, syncMode string) 
 	globalTransferManager.mu.Lock()
 	globalTransferManager.jobs[jobID] = job
 	globalTransferManager.jobList = append(globalTransferManager.jobList, jobID)
-	pruneTerminalSyncJobsLocked()
+	prunedIDs := pruneTerminalJobsLocked()
 	snapshot := cloneTransferJob(job)
 	globalTransferManager.mu.Unlock()
+	for _, pid := range prunedIDs {
+		deleteStatsGroup(pid)
+	}
 
 	go func() {
+		defer cancel()
+		defer deleteStatsGroup(jobID)
 		defer func() {
 			if r := recover(); r != nil {
 				globalTransferManager.mu.Lock()
 				job.Status = "failed"
 				job.Error = fmt.Sprintf("panic: %v", r)
 				job.EndTime = time.Now().Format(time.RFC3339)
+				job.cancel = nil
 				globalTransferManager.mu.Unlock()
 			}
 		}()
@@ -1260,6 +1578,7 @@ func StartSyncInternal(srcRemote, srcPath, dstRemote, dstPath, syncMode string) 
 				job.Error = "Sync cancelled by user"
 				job.EndTime = time.Now().Format(time.RFC3339)
 			}
+			job.cancel = nil
 			globalTransferManager.mu.Unlock()
 			return
 		}
@@ -1283,6 +1602,7 @@ func StartSyncInternal(srcRemote, srcPath, dstRemote, dstPath, syncMode string) 
 				job.Error = fmt.Sprintf("failed to open source directory %q: %v", srcTarget, err)
 			}
 			job.EndTime = time.Now().Format(time.RFC3339)
+			job.cancel = nil
 			globalTransferManager.mu.Unlock()
 			stats.ResetCounters()
 			return
@@ -1299,6 +1619,7 @@ func StartSyncInternal(srcRemote, srcPath, dstRemote, dstPath, syncMode string) 
 				job.Error = fmt.Sprintf("failed to open destination directory %q: %v", dstTarget, err)
 			}
 			job.EndTime = time.Now().Format(time.RFC3339)
+			job.cancel = nil
 			globalTransferManager.mu.Unlock()
 			stats.ResetCounters()
 			return
@@ -1399,6 +1720,7 @@ func StartSyncInternal(srcRemote, srcPath, dstRemote, dstPath, syncMode string) 
 		globalTransferManager.mu.Lock()
 		applyStatsToJobLocked(job, stats)
 		job.EndTime = time.Now().Format(time.RFC3339)
+		job.cancel = nil
 
 		if opErr != nil {
 			if jobCtx.Err() == context.Canceled || job.Status == "cancelled" {
@@ -1486,9 +1808,9 @@ func CancelTransferInternal(jobId string) Response {
 
 func ClearCompletedTransfersInternal() Response {
 	globalTransferManager.mu.Lock()
-	defer globalTransferManager.mu.Unlock()
 
 	remainingList := make([]string, 0)
+	clearedIDs := make([]string, 0)
 	activeCount := 0
 	for _, id := range globalTransferManager.jobList {
 		job, ok := globalTransferManager.jobs[id]
@@ -1504,9 +1826,15 @@ func ClearCompletedTransfersInternal() Response {
 			remainingList = append(remainingList, id)
 		} else {
 			delete(globalTransferManager.jobs, id)
+			clearedIDs = append(clearedIDs, id)
 		}
 	}
 	globalTransferManager.jobList = remainingList
+	globalTransferManager.mu.Unlock()
+
+	for _, id := range clearedIDs {
+		deleteStatsGroup(id)
+	}
 
 	return ResponseSuccess(map[string]interface{}{
 		"message":      "Completed transfers cleared",
@@ -1518,6 +1846,7 @@ func ClearCompletedTransfersInternal() Response {
 
 const defaultMaxSearchResults = 500
 const maxSearchRemoteConcurrency = 3
+const maxTerminalSearchJobs = 20
 
 var errMaxResultsReached = errors.New("max search results reached")
 
@@ -1550,6 +1879,8 @@ type SearchJobSnapshot struct {
 	ScannedDirs   int64      `json:"scanned_dirs"`
 	CurrentRemote string     `json:"current_remote"`
 	Truncated     bool       `json:"truncated"`
+	TotalResults  int        `json:"total_results"`
+	Offset        int        `json:"offset"`
 	Results       []FileItem `json:"results"`
 	Warnings      []string   `json:"warnings"`
 	Error         string     `json:"error,omitempty"`
@@ -1570,12 +1901,20 @@ type searchJob struct {
 	cancel        context.CancelFunc
 }
 
-func (j *searchJob) snapshot() SearchJobSnapshot {
+func (j *searchJob) snapshotSince(offset int) SearchJobSnapshot {
 	j.mu.RLock()
 	defer j.mu.RUnlock()
 
-	resultsCopy := make([]FileItem, len(j.results))
-	copy(resultsCopy, j.results)
+	total := len(j.results)
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > total {
+		offset = total
+	}
+	delta := j.results[offset:]
+	resultsCopy := make([]FileItem, len(delta))
+	copy(resultsCopy, delta)
 	warningsCopy := make([]string, len(j.warnings))
 	copy(warningsCopy, j.warnings)
 
@@ -1586,40 +1925,84 @@ func (j *searchJob) snapshot() SearchJobSnapshot {
 		ScannedDirs:   atomic.LoadInt64(&j.scannedDirs),
 		CurrentRemote: j.currentRemote,
 		Truncated:     j.truncated,
+		TotalResults:  total,
+		Offset:        offset,
 		Results:       resultsCopy,
 		Warnings:      warningsCopy,
 		Error:         j.errMsg,
 	}
 }
 
+func (j *searchJob) snapshot() SearchJobSnapshot {
+	return j.snapshotSince(0)
+}
+
 type searchManager struct {
-	mu      sync.RWMutex
-	jobs    map[string]*searchJob
-	counter int64
+	mu       sync.RWMutex
+	jobs     map[string]*searchJob
+	jobOrder []string
+	counter  int64
 }
 
 var globalSearchManager = &searchManager{
 	jobs: make(map[string]*searchJob),
 }
 
+func pruneTerminalSearchJobsLocked() {
+	terminalIDs := make([]string, 0)
+	for _, id := range globalSearchManager.jobOrder {
+		job, ok := globalSearchManager.jobs[id]
+		if !ok {
+			continue
+		}
+		job.mu.RLock()
+		isRunning := job.status == "running"
+		job.mu.RUnlock()
+		if !isRunning {
+			terminalIDs = append(terminalIDs, id)
+		}
+	}
+	excess := len(terminalIDs) - maxTerminalSearchJobs
+	if excess <= 0 {
+		return
+	}
+	toDrop := make(map[string]struct{}, excess)
+	for i := 0; i < excess; i++ {
+		id := terminalIDs[i]
+		toDrop[id] = struct{}{}
+		delete(globalSearchManager.jobs, id)
+	}
+	remaining := make([]string, 0, len(globalSearchManager.jobOrder)-excess)
+	for _, id := range globalSearchManager.jobOrder {
+		if _, drop := toDrop[id]; !drop {
+			if _, exists := globalSearchManager.jobs[id]; exists {
+				remaining = append(remaining, id)
+			}
+		}
+	}
+	globalSearchManager.jobOrder = remaining
+}
+
 type compiledSearchFilter struct {
-	queryLower   string
-	isGlob       bool
-	extSet       map[string]struct{}
-	minSize      int64
-	maxSize      int64
-	hasModAfter  bool
-	modAfter     time.Time
-	hasModBefore bool
-	modBefore    time.Time
-	maxDepth     int
-	includeDirs  bool
-	maxResults   int
+	queryLower    string
+	isGlob        bool
+	matchFullPath bool
+	extSet        map[string]struct{}
+	minSize       int64
+	maxSize       int64
+	hasModAfter   bool
+	modAfter      time.Time
+	hasModBefore  bool
+	modBefore     time.Time
+	maxDepth      int
+	includeDirs   bool
+	maxResults    int
 }
 
 func compileSearchFilter(req SearchRequest) (*compiledSearchFilter, error) {
 	queryLower := strings.ToLower(strings.TrimSpace(req.Query))
 	isGlob := strings.ContainsAny(queryLower, "*?[")
+	matchFullPath := strings.Contains(queryLower, "/")
 
 	extSet := make(map[string]struct{})
 	for _, rawExt := range req.Extensions {
@@ -1665,18 +2048,19 @@ func compileSearchFilter(req SearchRequest) (*compiledSearchFilter, error) {
 	}
 
 	return &compiledSearchFilter{
-		queryLower:   queryLower,
-		isGlob:       isGlob,
-		extSet:       extSet,
-		minSize:      req.MinSize,
-		maxSize:      req.MaxSize,
-		hasModAfter:  hasModAfter,
-		modAfter:     modAfter,
-		hasModBefore: hasModBefore,
-		modBefore:    modBefore,
-		maxDepth:     req.MaxDepth,
-		includeDirs:  req.IncludeDirs,
-		maxResults:   maxResults,
+		queryLower:    queryLower,
+		isGlob:        isGlob,
+		matchFullPath: matchFullPath,
+		extSet:        extSet,
+		minSize:       req.MinSize,
+		maxSize:       req.MaxSize,
+		hasModAfter:   hasModAfter,
+		modAfter:      modAfter,
+		hasModBefore:  hasModBefore,
+		modBefore:     modBefore,
+		maxDepth:      req.MaxDepth,
+		includeDirs:   req.IncludeDirs,
+		maxResults:    maxResults,
 	}, nil
 }
 
@@ -1707,7 +2091,7 @@ func (f *compiledSearchFilter) matches(item *operations.ListJSONItem, fullPath, 
 			return false
 		}
 	} else if f.minSize == 0 {
-		if item.Size < 0 {
+		if !item.IsDir && item.Size < 0 {
 			return false
 		}
 	}
@@ -1731,11 +2115,9 @@ func (f *compiledSearchFilter) matches(item *operations.ListJSONItem, fullPath, 
 	}
 
 	if f.queryLower != "" {
-		nameLower := strings.ToLower(item.Name)
-		pathLower := strings.ToLower(fullPath)
-		matchFullPath := strings.Contains(f.queryLower, "/")
-		if f.isGlob {
-			if matchFullPath {
+		if f.matchFullPath {
+			pathLower := strings.ToLower(fullPath)
+			if f.isGlob {
 				matchedPath, errP := path.Match(f.queryLower, pathLower)
 				if errP != nil {
 					if !strings.Contains(pathLower, f.queryLower) {
@@ -1744,19 +2126,18 @@ func (f *compiledSearchFilter) matches(item *operations.ListJSONItem, fullPath, 
 				} else if !matchedPath {
 					return false
 				}
-			} else {
+			} else if !strings.Contains(pathLower, f.queryLower) {
+				return false
+			}
+		} else {
+			nameLower := strings.ToLower(item.Name)
+			if f.isGlob {
 				matchedName, errN := path.Match(f.queryLower, nameLower)
 				if errN != nil {
 					if !strings.Contains(nameLower, f.queryLower) {
 						return false
 					}
 				} else if !matchedName {
-					return false
-				}
-			}
-		} else {
-			if matchFullPath {
-				if !strings.Contains(pathLower, f.queryLower) {
 					return false
 				}
 			} else if !strings.Contains(nameLower, f.queryLower) {
@@ -1834,6 +2215,8 @@ func StartSearchInternal(requestJson string) Response {
 
 	globalSearchManager.mu.Lock()
 	globalSearchManager.jobs[jobID] = job
+	globalSearchManager.jobOrder = append(globalSearchManager.jobOrder, jobID)
+	pruneTerminalSearchJobsLocked()
 	globalSearchManager.mu.Unlock()
 
 	go func() {
@@ -1843,6 +2226,7 @@ func StartSearchInternal(requestJson string) Response {
 				job.status = "failed"
 				job.errMsg = fmt.Sprintf("panic: %v", r)
 				job.currentRemote = ""
+				job.cancel = nil
 				job.mu.Unlock()
 			}
 			cancel()
@@ -1855,6 +2239,7 @@ func StartSearchInternal(requestJson string) Response {
 			} else {
 				job.status = "completed"
 			}
+			job.cancel = nil
 			job.mu.Unlock()
 			return
 		}
@@ -1894,8 +2279,7 @@ func StartSearchInternal(requestJson string) Response {
 				}
 				job.mu.Unlock()
 
-				target := makeFsTarget(rName, effectiveBase)
-				f, err := fs.NewFs(ctx, target)
+				f, listDir, _, err := resolveRemoteFsAndRelPath(ctx, rName, effectiveBase)
 				if err != nil {
 					if ctx.Err() == nil && !errors.Is(err, context.Canceled) {
 						atomic.AddInt64(&failedCount, 1)
@@ -1911,12 +2295,13 @@ func StartSearchInternal(requestJson string) Response {
 				}
 
 				cleanBase := strings.Trim(effectiveBase, "/")
+				cleanListDir := strings.Trim(listDir, "/")
 				opt := &operations.ListJSONOpt{
 					Recurse:    true,
 					NoMimeType: false,
 				}
 
-				listErr := operations.ListJSON(ctx, f, "", opt, func(item *operations.ListJSONItem) error {
+				listErr := operations.ListJSON(ctx, f, listDir, opt, func(item *operations.ListJSONItem) error {
 					if ctx.Err() != nil {
 						return ctx.Err()
 					}
@@ -1924,6 +2309,11 @@ func StartSearchInternal(requestJson string) Response {
 						atomic.AddInt64(&job.scannedDirs, 1)
 					} else {
 						atomic.AddInt64(&job.scannedFiles, 1)
+					}
+
+					relForDepth := item.Path
+					if cleanListDir != "" && strings.HasPrefix(relForDepth, cleanListDir+"/") {
+						relForDepth = strings.TrimPrefix(relForDepth, cleanListDir+"/")
 					}
 
 					fullPath := item.Path
@@ -1936,7 +2326,7 @@ func StartSearchInternal(requestJson string) Response {
 						fullPath = cleanBase + "/" + fullPath
 					}
 
-					if !filter.matches(item, fullPath, item.Path) {
+					if !filter.matches(item, fullPath, relForDepth) {
 						return nil
 					}
 
@@ -1984,6 +2374,7 @@ func StartSearchInternal(requestJson string) Response {
 		job.mu.Lock()
 		defer job.mu.Unlock()
 		job.currentRemote = ""
+		job.cancel = nil
 		if job.userCancelled {
 			job.status = "cancelled"
 			if job.errMsg == "" {
@@ -2003,7 +2394,7 @@ func StartSearchInternal(requestJson string) Response {
 	})
 }
 
-func GetSearchStatusInternal(jobId string) Response {
+func GetSearchStatusSinceInternal(jobId string, offset int) Response {
 	id := strings.TrimSpace(jobId)
 	if id == "" {
 		return ResponseError(fmt.Errorf("jobId must not be empty"))
@@ -2016,7 +2407,11 @@ func GetSearchStatusInternal(jobId string) Response {
 		return ResponseError(fmt.Errorf("search job %q not found", id))
 	}
 
-	return ResponseSuccess(job.snapshot())
+	return ResponseSuccess(job.snapshotSince(offset))
+}
+
+func GetSearchStatusInternal(jobId string) Response {
+	return GetSearchStatusSinceInternal(jobId, 0)
 }
 
 func CancelSearchInternal(jobId string) Response {
@@ -2095,7 +2490,9 @@ func InitRclone(configPath *C.char) *C.char {
 	if configPath != nil {
 		cfg = C.GoString(configPath)
 	}
-	return cResponse(InitRcloneInternal(cfg))
+	return safeCResponse(func() Response {
+		return InitRcloneInternal(cfg)
+	})
 }
 
 //export LoadConfigInMemory
@@ -2104,12 +2501,14 @@ func LoadConfigInMemory(configContent *C.char) *C.char {
 	if configContent != nil {
 		content = C.GoString(configContent)
 	}
-	return cResponse(LoadConfigInMemoryInternal(content))
+	return safeCResponse(func() Response {
+		return LoadConfigInMemoryInternal(content)
+	})
 }
 
 //export ExportConfigInMemory
 func ExportConfigInMemory() *C.char {
-	return cResponse(ExportConfigInMemoryInternal())
+	return safeCResponse(ExportConfigInMemoryInternal)
 }
 
 //export SetRemoteConfig
@@ -2123,7 +2522,9 @@ func SetRemoteConfig(remoteName *C.char, remoteType *C.char, optionsJson *C.char
 	if optionsJson != nil {
 		oJson = C.GoString(optionsJson)
 	}
-	return cResponse(SetRemoteConfigInternal(rName, rType, oJson))
+	return safeCResponse(func() Response {
+		return SetRemoteConfigInternal(rName, rType, oJson)
+	})
 }
 
 //export DeleteRemote
@@ -2131,12 +2532,15 @@ func DeleteRemote(remoteName *C.char) *C.char {
 	if remoteName == nil {
 		return cResponse(ResponseError(fmt.Errorf("remoteName cannot be null")))
 	}
-	return cResponse(DeleteRemoteInternal(C.GoString(remoteName)))
+	rName := C.GoString(remoteName)
+	return safeCResponse(func() Response {
+		return DeleteRemoteInternal(rName)
+	})
 }
 
 //export ListRemotes
 func ListRemotes() *C.char {
-	return cResponse(ListRemotesInternal())
+	return safeCResponse(ListRemotesInternal)
 }
 
 //export GetRemoteAbout
@@ -2145,9 +2549,10 @@ func GetRemoteAbout(remote *C.char) *C.char {
 	if remote != nil {
 		rem = C.GoString(remote)
 	}
-	return cResponse(GetRemoteAboutInternal(rem))
+	return safeCResponse(func() Response {
+		return GetRemoteAboutInternal(rem)
+	})
 }
-
 
 //export ListDirectory
 func ListDirectory(remote *C.char, dirPath *C.char) *C.char {
@@ -2159,7 +2564,9 @@ func ListDirectory(remote *C.char, dirPath *C.char) *C.char {
 	if dirPath != nil {
 		dp = C.GoString(dirPath)
 	}
-	return cResponse(ListDirectoryInternal(rem, dp))
+	return safeCResponse(func() Response {
+		return ListDirectoryInternal(rem, dp)
+	})
 }
 
 //export CopyFile
@@ -2180,7 +2587,28 @@ func CopyFile(srcRemote *C.char, srcPath *C.char, dstRemote *C.char, dstPath *C.
 	if dstPath != nil {
 		dPath = C.GoString(dstPath)
 	}
-	return cResponse(CopyFileInternal(sRem, sPath, dRem, dPath))
+	return safeCResponse(func() Response {
+		return CopyFileInternal(sRem, sPath, dRem, dPath)
+	})
+}
+
+//export MoveItem
+func MoveItem(remote *C.char, srcPath *C.char, dstPath *C.char, isDir C.int) *C.char {
+	rem := ""
+	if remote != nil {
+		rem = C.GoString(remote)
+	}
+	sPath := ""
+	if srcPath != nil {
+		sPath = C.GoString(srcPath)
+	}
+	dPath := ""
+	if dstPath != nil {
+		dPath = C.GoString(dstPath)
+	}
+	return safeCResponse(func() Response {
+		return MoveItemInternal(rem, sPath, dPath, isDir != 0)
+	})
 }
 
 //export DeleteFile
@@ -2193,7 +2621,9 @@ func DeleteFile(remote *C.char, filePath *C.char) *C.char {
 	if filePath != nil {
 		fp = C.GoString(filePath)
 	}
-	return cResponse(DeleteFileInternal(rem, fp))
+	return safeCResponse(func() Response {
+		return DeleteFileInternal(rem, fp)
+	})
 }
 
 //export MakeDir
@@ -2206,7 +2636,9 @@ func MakeDir(remote *C.char, dirPath *C.char) *C.char {
 	if dirPath != nil {
 		dp = C.GoString(dirPath)
 	}
-	return cResponse(MakeDirInternal(rem, dp))
+	return safeCResponse(func() Response {
+		return MakeDirInternal(rem, dp)
+	})
 }
 
 //export StartTransfer
@@ -2227,7 +2659,9 @@ func StartTransfer(srcRemote *C.char, srcPath *C.char, dstRemote *C.char, dstPat
 	if dstPath != nil {
 		dPath = C.GoString(dstPath)
 	}
-	return cResponse(StartTransferInternal(sRem, sPath, dRem, dPath, isMove != 0))
+	return safeCResponse(func() Response {
+		return StartTransferInternal(sRem, sPath, dRem, dPath, isMove != 0)
+	})
 }
 
 //export GetTransferProgress
@@ -2236,7 +2670,9 @@ func GetTransferProgress(jobId *C.char) *C.char {
 	if jobId != nil {
 		targetID = C.GoString(jobId)
 	}
-	return cResponse(GetTransferProgressInternal(targetID))
+	return safeCResponse(func() Response {
+		return GetTransferProgressInternal(targetID)
+	})
 }
 
 //export CancelTransfer
@@ -2244,12 +2680,15 @@ func CancelTransfer(jobId *C.char) *C.char {
 	if jobId == nil {
 		return cResponse(ResponseError(fmt.Errorf("jobId must not be null")))
 	}
-	return cResponse(CancelTransferInternal(C.GoString(jobId)))
+	id := C.GoString(jobId)
+	return safeCResponse(func() Response {
+		return CancelTransferInternal(id)
+	})
 }
 
 //export ClearCompletedTransfers
 func ClearCompletedTransfers() *C.char {
-	return cResponse(ClearCompletedTransfersInternal())
+	return safeCResponse(ClearCompletedTransfersInternal)
 }
 
 //export CreatePublicLink
@@ -2263,7 +2702,9 @@ func CreatePublicLink(remote *C.char, filePath *C.char, unlink C.int) *C.char {
 		fp = C.GoString(filePath)
 	}
 	isUnlink := (unlink != 0)
-	return cResponse(CreatePublicLinkInternal(rem, fp, isUnlink))
+	return safeCResponse(func() Response {
+		return CreatePublicLinkInternal(rem, fp, isUnlink)
+	})
 }
 
 //export StartSync
@@ -2288,7 +2729,9 @@ func StartSync(srcRemote *C.char, srcPath *C.char, dstRemote *C.char, dstPath *C
 	if syncMode != nil {
 		mode = C.GoString(syncMode)
 	}
-	return cResponse(StartSyncInternal(sRem, sPath, dRem, dPath, mode))
+	return safeCResponse(func() Response {
+		return StartSyncInternal(sRem, sPath, dRem, dPath, mode)
+	})
 }
 
 //export StartSearch
@@ -2297,7 +2740,9 @@ func StartSearch(requestJson *C.char) *C.char {
 	if requestJson != nil {
 		reqStr = C.GoString(requestJson)
 	}
-	return cResponse(StartSearchInternal(reqStr))
+	return safeCResponse(func() Response {
+		return StartSearchInternal(reqStr)
+	})
 }
 
 //export GetSearchStatus
@@ -2306,7 +2751,20 @@ func GetSearchStatus(jobId *C.char) *C.char {
 	if jobId != nil {
 		id = C.GoString(jobId)
 	}
-	return cResponse(GetSearchStatusInternal(id))
+	return safeCResponse(func() Response {
+		return GetSearchStatusInternal(id)
+	})
+}
+
+//export GetSearchStatusSince
+func GetSearchStatusSince(jobId *C.char, offset C.int) *C.char {
+	id := ""
+	if jobId != nil {
+		id = C.GoString(jobId)
+	}
+	return safeCResponse(func() Response {
+		return GetSearchStatusSinceInternal(id, int(offset))
+	})
 }
 
 //export CancelSearch
@@ -2314,7 +2772,10 @@ func CancelSearch(jobId *C.char) *C.char {
 	if jobId == nil {
 		return cResponse(ResponseError(fmt.Errorf("jobId must not be null")))
 	}
-	return cResponse(CancelSearchInternal(C.GoString(jobId)))
+	id := C.GoString(jobId)
+	return safeCResponse(func() Response {
+		return CancelSearchInternal(id)
+	})
 }
 
 //export ClearSearch
@@ -2322,7 +2783,10 @@ func ClearSearch(jobId *C.char) *C.char {
 	if jobId == nil {
 		return cResponse(ResponseError(fmt.Errorf("jobId must not be null")))
 	}
-	return cResponse(ClearSearchInternal(C.GoString(jobId)))
+	id := C.GoString(jobId)
+	return safeCResponse(func() Response {
+		return ClearSearchInternal(id)
+	})
 }
 
 func main() {}

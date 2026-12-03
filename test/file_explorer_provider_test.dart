@@ -15,6 +15,7 @@ class _FakeRcloneService extends Fake implements RcloneService {
   final List<String> listCalls = [];
   final Map<String, Completer<List<CloudItem>>> listCompleters = {};
   final List<Map<String, dynamic>> copyCalls = [];
+  final List<Map<String, dynamic>> moveCalls = [];
   final List<Map<String, String>> deleteCalls = [];
   final List<Map<String, String>> makeDirCalls = [];
   final List<Map<String, dynamic>> transferCalls = [];
@@ -23,6 +24,7 @@ class _FakeRcloneService extends Fake implements RcloneService {
   bool throwOnDelete = false;
   bool throwOnMakeDir = false;
   bool throwOnCopy = false;
+  bool throwOnMove = false;
 
   @override
   Future<List<CloudItem>> listDirectory({
@@ -64,6 +66,22 @@ class _FakeRcloneService extends Fake implements RcloneService {
       'srcPath': srcPath,
       'dstRemote': dstRemote,
       'dstPath': dstPath,
+    });
+  }
+
+  @override
+  Future<void> moveItem({
+    required String remote,
+    required String srcPath,
+    required String dstPath,
+    required bool isDir,
+  }) async {
+    if (throwOnMove) throw Exception('Move failed');
+    moveCalls.add({
+      'remote': remote,
+      'srcPath': srcPath,
+      'dstPath': dstPath,
+      'isDir': isDir,
     });
   }
 
@@ -278,8 +296,30 @@ void main() {
         const CloudItem(name: 'root.txt', path: 'root.txt', isDir: false, size: 10),
         'renamed.txt',
       );
-      expect(fakeRclone.copyCalls.last['dstPath'], equals('renamed.txt'));
-      expect(fakeRclone.deleteCalls.last['filePath'], equals('root.txt'));
+      expect(fakeRclone.moveCalls.last, equals({
+        'remote': 'Drive',
+        'srcPath': 'root.txt',
+        'dstPath': 'renamed.txt',
+        'isDir': false,
+      }));
+      expect(fakeRclone.copyCalls, isEmpty);
+      expect(fakeRclone.deleteCalls, isEmpty);
+
+      // Same-name rename is a safe no-op (never deletes or overwrites)
+      await notifier.renameItem(
+        const CloudItem(name: 'renamed.txt', path: 'renamed.txt', isDir: false, size: 10),
+        'renamed.txt',
+      );
+      expect(fakeRclone.moveCalls, hasLength(1));
+
+      // Traversal / slash names are rejected
+      await expectLater(
+        () => notifier.renameItem(
+          const CloudItem(name: 'renamed.txt', path: 'renamed.txt', isDir: false, size: 10),
+          '../evil.txt',
+        ),
+        throwsArgumentError,
+      );
 
       // Nested operations
       await notifier.navigateTo('Work');
@@ -290,8 +330,12 @@ void main() {
         const CloudItem(name: 'draft.txt', path: 'Work/draft.txt', isDir: false, size: 10),
         'final.txt',
       );
-      expect(fakeRclone.copyCalls.last['dstPath'], equals('Work/final.txt'));
-      expect(fakeRclone.deleteCalls.last['filePath'], equals('Work/draft.txt'));
+      expect(fakeRclone.moveCalls.last, equals({
+        'remote': 'Drive',
+        'srcPath': 'Work/draft.txt',
+        'dstPath': 'Work/final.txt',
+        'isDir': false,
+      }));
 
       await notifier.deleteItem(
         const CloudItem(name: 'final.txt', path: 'Work/final.txt', isDir: false, size: 10),

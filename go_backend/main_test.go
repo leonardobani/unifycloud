@@ -6,10 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/rclone/rclone/fs/accounting"
+	"github.com/rclone/rclone/fs/rc"
 )
 
 func TestMemoryStorage_BasicOps(t *testing.T) {
@@ -1198,7 +1200,7 @@ func TestMemoryStorage_ValidationAndGlobalSearchEdgeCases(t *testing.T) {
 		t.Error("Expected Serialize to reject section containing ']'")
 	}
 
-	// 2. LoadFromIni skips invalid sections and auto-injects copy_links for local remotes
+	// 2. LoadFromIni skips invalid sections and does NOT auto-inject copy_links=true for local remotes
 	mem := newMemoryStorage()
 	err := mem.LoadFromIni(`
 [invalid section]
@@ -1213,8 +1215,8 @@ type = local
 	if mem.HasSection("invalid section") {
 		t.Error("Expected invalid section name with space to be ignored by LoadFromIni")
 	}
-	if val, ok := mem.GetValue("my_local", "copy_links"); !ok || val != "true" {
-		t.Errorf("Expected LoadFromIni to inject copy_links=true for local remote, got %q (ok=%v)", val, ok)
+	if val, ok := mem.GetValue("my_local", "copy_links"); ok {
+		t.Errorf("Expected LoadFromIni NOT to auto-inject copy_links for local remote, got %q", val)
 	}
 
 	// 3. Global search validation and edge cases
@@ -1566,6 +1568,283 @@ func TestListDirectoryInternal_CachedRootFsAndInvalidation(t *testing.T) {
 	itemsB := listB.Data.([]FileItem)
 	if len(itemsB) != 1 || itemsB[0].Name != "from_b.txt" {
 		t.Fatalf("Expected updated root_b contents after cache invalidation, got %+v", itemsB)
+	}
+}
+
+func TestMoveItemInternal_FilesDirsSameNameAndSecurity(t *testing.T) {
+	InitRcloneInternal("")
+	tmpDir := t.TempDir()
+
+	rootDir := filepath.Join(tmpDir, "root")
+	_ = os.MkdirAll(filepath.Join(rootDir, "docs", "nested"), 0755)
+	_ = os.WriteFile(filepath.Join(rootDir, "docs", "alpha.txt"), []byte("alpha-data"), 0644)
+	_ = os.WriteFile(filepath.Join(rootDir, "docs", "nested", "inner.txt"), []byte("inner-data"), 0644)
+
+	opts, _ := json.Marshal(map[string]string{"root": rootDir})
+	if resp := SetRemoteConfigInternal("move_rem", "local", string(opts)); !resp.Success {
+		t.Fatalf("SetRemoteConfigInternal failed: %s", resp.Error)
+	}
+	defer DeleteRemoteInternal("move_rem")
+
+	// 1. Same-name rename is a safe no-op (no data loss!)
+	sameResp := MoveItemInternal("move_rem", "docs/alpha.txt", "docs/alpha.txt", false)
+	if !sameResp.Success {
+		t.Fatalf("Expected same-name MoveItemInternal to succeed as no-op, got: %s", sameResp.Error)
+	}
+	if data, err := os.ReadFile(filepath.Join(rootDir, "docs", "alpha.txt")); err != nil || string(data) != "alpha-data" {
+		t.Fatalf("Expected alpha.txt to remain intact after same-name rename, got %q (err=%v)", string(data), err)
+	}
+
+	// 2. Atomic file rename
+	fileResp := MoveItemInternal("move_rem", "docs/alpha.txt", "docs/beta.txt", false)
+	if !fileResp.Success {
+		t.Fatalf("MoveItemInternal file failed: %s", fileResp.Error)
+	}
+	if _, err := os.Stat(filepath.Join(rootDir, "docs", "alpha.txt")); !os.IsNotExist(err) {
+		t.Errorf("Expected docs/alpha.txt to be removed after move")
+	}
+	if data, err := os.ReadFile(filepath.Join(rootDir, "docs", "beta.txt")); err != nil || string(data) != "alpha-data" {
+		t.Errorf("Expected docs/beta.txt with 'alpha-data', got %q (err=%v)", string(data), err)
+	}
+
+	// 3. Atomic directory rename (with nested files preserved)
+	dirResp := MoveItemInternal("move_rem", "docs/nested", "docs/nested_renamed", true)
+	if !dirResp.Success {
+		t.Fatalf("MoveItemInternal dir failed: %s", dirResp.Error)
+	}
+	if _, err := os.Stat(filepath.Join(rootDir, "docs", "nested")); !os.IsNotExist(err) {
+		t.Errorf("Expected docs/nested to be removed after dir move")
+	}
+	if data, err := os.ReadFile(filepath.Join(rootDir, "docs", "nested_renamed", "inner.txt")); err != nil || string(data) != "inner-data" {
+		t.Errorf("Expected nested_renamed/inner.txt to exist, got %q (err=%v)", string(data), err)
+	}
+
+	// 4. Reject moving directory into itself
+	intoSelf := MoveItemInternal("move_rem", "docs", "docs/sub_into_self", true)
+	if intoSelf.Success {
+		t.Error("Expected MoveItemInternal moving directory into itself to fail")
+	}
+
+	// 5. Reject path traversal '..'
+	if trav := MoveItemInternal("move_rem", "docs/beta.txt", "../escaped.txt", false); trav.Success {
+		t.Error("Expected MoveItemInternal with '..' dstPath to fail")
+	}
+	if travSrc := MoveItemInternal("move_rem", "../outside.txt", "docs/x.txt", false); travSrc.Success {
+		t.Error("Expected MoveItemInternal with '..' srcPath to fail")
+	}
+}
+
+func TestSecurity_PathTraversalAndSetRemoteClearsStaleKeys(t *testing.T) {
+	InitRcloneInternal("")
+	tmpDir := t.TempDir()
+
+	rootDir := filepath.Join(tmpDir, "sandbox")
+	_ = os.MkdirAll(rootDir, 0755)
+	opts, _ := json.Marshal(map[string]string{"root": rootDir, "extra_secret": "old_secret"})
+	if resp := SetRemoteConfigInternal("sec_rem", "local", string(opts)); !resp.Success {
+		t.Fatalf("SetRemoteConfigInternal failed: %s", resp.Error)
+	}
+	defer DeleteRemoteInternal("sec_rem")
+
+	// makeFsTarget clamps '..' inside root
+	target := makeFsTarget("sec_rem", "../../etc/passwd")
+	if strings.Contains(target, "..") {
+		t.Errorf("Expected makeFsTarget to eliminate '..' segments, got %q", target)
+	}
+	if !strings.HasPrefix(target, "sec_rem:"+strings.TrimSuffix(rootDir, "/")) {
+		t.Errorf("Expected makeFsTarget to stay under rootDir %q, got %q", rootDir, target)
+	}
+
+	// Direct RPCs reject '..'
+	if r := ListDirectoryInternal("sec_rem", "../outside"); r.Success {
+		t.Error("Expected ListDirectoryInternal with '..' to fail")
+	}
+	if r := DeleteFileInternal("sec_rem", "../outside.txt"); r.Success {
+		t.Error("Expected DeleteFileInternal with '..' to fail")
+	}
+	if r := MakeDirInternal("sec_rem", "../evil_dir"); r.Success {
+		t.Error("Expected MakeDirInternal with '..' to fail")
+	}
+
+	// Overwriting a remote clears stale keys from prior config
+	opts2, _ := json.Marshal(map[string]string{"root": rootDir})
+	if resp := SetRemoteConfigInternal("sec_rem", "local", string(opts2)); !resp.Success {
+		t.Fatalf("SetRemoteConfigInternal overwrite failed: %s", resp.Error)
+	}
+	if _, stillHasOld := getMemStorage().GetValue("sec_rem", "extra_secret"); stillHasOld {
+		t.Error("Expected SetRemoteConfigInternal overwrite to clear stale keys like 'extra_secret'")
+	}
+}
+
+func TestScopedSymlinks_BrowseWorksWhileSyncAndSearchDoNotFollow(t *testing.T) {
+	InitRcloneInternal("")
+	tmpDir := t.TempDir()
+
+	outsideDir := filepath.Join(tmpDir, "outside_secret")
+	insideDir := filepath.Join(tmpDir, "inside_root")
+	syncDst := filepath.Join(tmpDir, "sync_dst")
+	_ = os.MkdirAll(outsideDir, 0755)
+	_ = os.MkdirAll(insideDir, 0755)
+	_ = os.MkdirAll(syncDst, 0755)
+
+	outsideFile := filepath.Join(outsideDir, "ssh_key.txt")
+	_ = os.WriteFile(outsideFile, []byte("SECRET_KEY"), 0644)
+	_ = os.WriteFile(filepath.Join(insideDir, "normal.txt"), []byte("normal"), 0644)
+
+	linkToOutsideDir := filepath.Join(insideDir, "linked_outside")
+	if err := os.Symlink(outsideDir, linkToOutsideDir); err != nil {
+		t.Skipf("Skipping symlink policy test: %v", err)
+	}
+
+	opts, _ := json.Marshal(map[string]string{"root": insideDir})
+	if resp := SetRemoteConfigInternal("sym_local", "local", string(opts)); !resp.Success {
+		t.Fatalf("SetRemoteConfigInternal failed: %s", resp.Error)
+	}
+	defer DeleteRemoteInternal("sym_local")
+
+	// 1. Non-recursive local directory browsing MUST still list symlinked directory
+	listResp := ListDirectoryInternal("sym_local", "")
+	if !listResp.Success {
+		t.Fatalf("ListDirectoryInternal failed: %s", listResp.Error)
+	}
+	foundLink := false
+	for _, it := range listResp.Data.([]FileItem) {
+		if it.Name == "linked_outside" && it.IsDir {
+			foundLink = true
+		}
+	}
+	if !foundLink {
+		t.Errorf("Expected non-recursive ListDirectoryInternal on local remote to list symlinked directory 'linked_outside'")
+	}
+
+	// 2. Recursive Search MUST NOT follow symlink to outsideDir
+	reqSearch, _ := json.Marshal(map[string]interface{}{
+		"remotes":      []string{"sym_local"},
+		"query":        "ssh_key",
+		"include_dirs": false,
+	})
+	startSearch := StartSearchInternal(string(reqSearch))
+	if !startSearch.Success {
+		t.Fatalf("StartSearchInternal failed: %s", startSearch.Error)
+	}
+	snap := waitForSearchCompletion(t, startSearch.Data.(SearchStartResponse).JobID)
+	if len(snap.Results) != 0 {
+		t.Errorf("Expected recursive search NOT to follow symlink into outsideDir, got %+v", snap.Results)
+	}
+	_ = ClearSearchInternal(snap.JobID)
+
+	// 3. Recursive Sync MUST NOT copy files through symlinked outside directory
+	syncResp := StartSyncInternal("", insideDir, "", syncDst, "copy")
+	if !syncResp.Success {
+		t.Fatalf("StartSyncInternal failed: %s", syncResp.Error)
+	}
+	syncJob := waitForTransferDone(t, syncResp.Data.(*TransferJob).ID)
+	if syncJob.Status != "completed" {
+		t.Fatalf("Expected sync to complete, got %s (%s)", syncJob.Status, syncJob.Error)
+	}
+	if _, err := os.Stat(filepath.Join(syncDst, "normal.txt")); err != nil {
+		t.Errorf("Expected normal.txt to be copied to syncDst: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(syncDst, "linked_outside", "ssh_key.txt")); !os.IsNotExist(err) {
+		t.Errorf("Expected symlinked outside file NOT to be dereferenced/copied during recursive sync")
+	}
+}
+
+func TestMemorySafety_ConcurrentConfigStatsDeleteAndIncrementalSearch(t *testing.T) {
+	InitRcloneInternal("")
+
+	// 1. Concurrent access to currentMemStorage under -race
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			name := "race_rem_" + string(rune('a'+idx))
+			_ = SetRemoteConfigInternal(name, "local", `{}`)
+			_ = ListRemotesInternal()
+			_ = ExportConfigInMemoryInternal()
+			_ = DeleteRemoteInternal(name)
+		}(i)
+	}
+	wg.Wait()
+
+	// 2. StatsGroup is deleted after transfer completion
+	tmpDir := t.TempDir()
+	src := filepath.Join(tmpDir, "s.txt")
+	dst := filepath.Join(tmpDir, "d.txt")
+	_ = os.WriteFile(src, []byte("hello"), 0644)
+	txResp := StartTransferInternal("", src, "", dst, false)
+	if !txResp.Success {
+		t.Fatalf("StartTransferInternal failed: %s", txResp.Error)
+	}
+	txID := txResp.Data.(*TransferJob).ID
+	doneJob := waitForTransferDone(t, txID)
+	if doneJob.Status != "completed" {
+		t.Fatalf("Expected transfer completed, got %s", doneJob.Status)
+	}
+	// Give defer deleteStatsGroup a brief moment after lock release
+	time.Sleep(30 * time.Millisecond)
+	if groupListCall := rc.Calls.Get("core/group-list"); groupListCall != nil {
+		out, err := groupListCall.Fn(context.Background(), rc.Params{})
+		if err == nil {
+			if groups, ok := out["groups"].([]string); ok {
+				for _, g := range groups {
+					if g == txID {
+						t.Errorf("Expected stats group %q to be deleted after transfer completion", txID)
+					}
+				}
+			}
+		}
+	}
+	_ = ClearCompletedTransfersInternal()
+
+	// 3. Incremental search status polling (GetSearchStatusSinceInternal) + minSize=0 with include_dirs=true
+	searchDir := filepath.Join(tmpDir, "inc_search")
+	_ = os.MkdirAll(filepath.Join(searchDir, "match_folder"), 0755)
+	_ = os.WriteFile(filepath.Join(searchDir, "match_1.txt"), []byte("1"), 0644)
+	_ = os.WriteFile(filepath.Join(searchDir, "match_2.txt"), []byte("2"), 0644)
+	opts, _ := json.Marshal(map[string]string{"root": searchDir})
+	SetRemoteConfigInternal("inc_local", "local", string(opts))
+	defer DeleteRemoteInternal("inc_local")
+
+	reqInc, _ := json.Marshal(map[string]interface{}{
+		"remotes":      []string{"inc_local"},
+		"query":        "match_",
+		"min_size":     0,
+		"include_dirs": true,
+	})
+	startInc := StartSearchInternal(string(reqInc))
+	if !startInc.Success {
+		t.Fatalf("StartSearchInternal failed: %s", startInc.Error)
+	}
+	jobID := startInc.Data.(SearchStartResponse).JobID
+	fullSnap := waitForSearchCompletion(t, jobID)
+	if fullSnap.TotalResults != 3 || len(fullSnap.Results) != 3 {
+		t.Fatalf("Expected 3 results (2 files + 1 dir with min_size=0), got total=%d len=%d (%+v)",
+			fullSnap.TotalResults, len(fullSnap.Results), fullSnap.Results)
+	}
+
+	deltaResp := GetSearchStatusSinceInternal(jobID, 2)
+	if !deltaResp.Success {
+		t.Fatalf("GetSearchStatusSinceInternal failed: %s", deltaResp.Error)
+	}
+	deltaSnap := deltaResp.Data.(SearchJobSnapshot)
+	if deltaSnap.Offset != 2 || deltaSnap.TotalResults != 3 || len(deltaSnap.Results) != 1 {
+		t.Errorf("Expected delta offset=2, total=3, len=1; got offset=%d, total=%d, len=%d",
+			deltaSnap.Offset, deltaSnap.TotalResults, len(deltaSnap.Results))
+	}
+	_ = ClearSearchInternal(jobID)
+
+	// 4. resolveBisyncWorkdir creates 0700 directory
+	biDir := filepath.Join(tmpDir, "private_bisync")
+	gotBi := resolveBisyncWorkdir(biDir)
+	if gotBi != biDir {
+		t.Fatalf("Expected bisync workdir %q, got %q", biDir, gotBi)
+	}
+	if fi, err := os.Stat(gotBi); err != nil {
+		t.Fatalf("Stat failed on bisync workdir: %v", err)
+	} else if fi.Mode().Perm() != 0700 {
+		t.Errorf("Expected bisync workdir permissions 0700, got %04o", fi.Mode().Perm())
 	}
 }
 

@@ -266,6 +266,7 @@ class SearchNotifier extends Notifier<GlobalSearchState> {
     );
 
     ref.onDispose(() {
+      _searchGeneration++;
       _pollingTimer?.cancel();
       _pollingTimer = null;
       final jobId = _activeJobId;
@@ -317,15 +318,6 @@ class SearchNotifier extends Notifier<GlobalSearchState> {
     );
   }
 
-  /// Toggles membership of a single drive in the Global Search scope.
-  void toggleSelectedRemote(String remote) {
-    final next = Set<String>.from(state.selectedRemotes);
-    if (!next.remove(remote)) {
-      next.add(remote);
-    }
-    setSelectedRemotes(next);
-  }
-
   void setFileTypePreset(
     SearchFileTypePreset preset, {
     List<String>? customExtensions,
@@ -374,7 +366,7 @@ class SearchNotifier extends Notifier<GlobalSearchState> {
       } catch (_) {}
     }
 
-    if (generation != _searchGeneration) return;
+    if (!ref.mounted || generation != _searchGeneration) return;
 
     final current = state;
     final trimmedQuery = current.query.trim();
@@ -442,7 +434,7 @@ class SearchNotifier extends Notifier<GlobalSearchState> {
 
     try {
       final initial = await _rclone.startSearch(request);
-      if (generation != _searchGeneration) {
+      if (!ref.mounted || generation != _searchGeneration) {
         unawaited(_rclone.cancelSearch(initial.jobId).catchError((_) => false));
         unawaited(_rclone.clearSearch(initial.jobId).catchError((_) {}));
         return;
@@ -459,13 +451,13 @@ class SearchNotifier extends Notifier<GlobalSearchState> {
 
       // Fetch an immediate snapshot and start periodic polling while running.
       await _pollStatus(generation);
-      if (generation == _searchGeneration && _isRunning) {
+      if (ref.mounted && generation == _searchGeneration && _isRunning) {
         _pollingTimer = Timer.periodic(pollInterval, (_) {
           unawaited(_pollStatus(generation));
         });
       }
     } catch (e) {
-      if (generation != _searchGeneration) return;
+      if (!ref.mounted || generation != _searchGeneration) return;
       _isRunning = false;
       state = state.copyWith(
         isStarting: false,
@@ -477,13 +469,28 @@ class SearchNotifier extends Notifier<GlobalSearchState> {
 
   Future<void> _pollStatus(int generation) async {
     final jobId = _activeJobId;
-    if (jobId == null || _isPollingInFlight || generation != _searchGeneration) {
+    if (!ref.mounted ||
+        jobId == null ||
+        _isPollingInFlight ||
+        generation != _searchGeneration) {
       return;
     }
     _isPollingInFlight = true;
     try {
-      final snapshot = await _rclone.getSearchStatus(jobId);
-      if (generation != _searchGeneration) return;
+      final currentCount = state.results.length;
+      final snapshot = _rclone.runtimeType == RcloneService
+          ? await _rclone.getSearchStatusSince(jobId, currentCount)
+          : await _rclone.getSearchStatus(jobId);
+      if (!ref.mounted || generation != _searchGeneration) return;
+
+      final List<CloudItem> mergedResults;
+      if (snapshot.offset > 0 && snapshot.offset == currentCount) {
+        mergedResults = snapshot.results.isEmpty
+            ? state.results
+            : [...state.results, ...snapshot.results];
+      } else {
+        mergedResults = snapshot.results;
+      }
 
       _isRunning = snapshot.status.isActive;
       state = state.copyWith(
@@ -493,7 +500,7 @@ class SearchNotifier extends Notifier<GlobalSearchState> {
         scannedDirs: snapshot.scannedDirs,
         currentRemote: snapshot.currentRemote,
         truncated: snapshot.truncated,
-        results: snapshot.results,
+        results: mergedResults,
         warnings: snapshot.warnings,
         error: () => snapshot.error,
       );
@@ -503,7 +510,7 @@ class SearchNotifier extends Notifier<GlobalSearchState> {
         _pollingTimer = null;
       }
     } catch (e) {
-      if (generation != _searchGeneration) return;
+      if (!ref.mounted || generation != _searchGeneration) return;
       _pollingTimer?.cancel();
       _pollingTimer = null;
       _isRunning = false;
@@ -525,7 +532,9 @@ class SearchNotifier extends Notifier<GlobalSearchState> {
 
     if (jobId == null) {
       _isRunning = false;
-      state = state.copyWith(isStarting: false);
+      if (ref.mounted) {
+        state = state.copyWith(isStarting: false);
+      }
       return;
     }
 
@@ -533,7 +542,7 @@ class SearchNotifier extends Notifier<GlobalSearchState> {
     try {
       await _rclone.cancelSearch(jobId);
       final snapshot = await _rclone.getSearchStatus(jobId);
-      if (generation != _searchGeneration) return;
+      if (!ref.mounted || generation != _searchGeneration) return;
       state = state.copyWith(
         isStarting: false,
         status: () => snapshot.status,
@@ -546,7 +555,7 @@ class SearchNotifier extends Notifier<GlobalSearchState> {
         error: () => snapshot.error,
       );
     } catch (_) {
-      if (generation != _searchGeneration) return;
+      if (!ref.mounted || generation != _searchGeneration) return;
       state = state.copyWith(
         isStarting: false,
         status: () => SearchStatus.cancelled,

@@ -38,6 +38,7 @@ class FavoritesNotifier extends Notifier<List<FavoriteItem>> {
   Future<void> _loadFromStorage() async {
     try {
       final rawJson = await _storage.read(key: favoritesStorageKey);
+      if (!ref.mounted) return;
       if (!_hasLocalChanges && rawJson != null && rawJson.trim().isNotEmpty) {
         final decoded = jsonDecode(rawJson) as List<dynamic>;
         state = decoded
@@ -120,5 +121,14 @@ class FavoritesNotifier extends Notifier<List<FavoriteItem>> {
     if (updated.length != state.length) {
       await _persist(updated);
     }
+  }
+
+  /// Clears all pinned favorites from memory and persistent storage.
+  Future<void> clearAll() async {
+    _hasLocalChanges = true;
+    state = const [];
+    try {
+      await _storage.delete(key: favoritesStorageKey);
+    } catch (_) {}
   }
 }

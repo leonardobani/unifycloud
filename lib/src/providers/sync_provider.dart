@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path/path.dart' as p;
@@ -64,7 +65,8 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
   final Set<String> _activeSyncRuleIds = {};
   bool _isSyncingAll = false;
   bool _isCheckingSchedule = false;
-  String? _lastSavedConfigIni;
+  bool _hasLocalChanges = false;
+  String? _lastSavedConfigHash;
 
   FlutterSecureStorage get _storage => ref.read(settingsStorageProvider);
   RcloneService get _rclone => ref.read(rcloneServiceProvider);
@@ -74,25 +76,38 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
     _activeSyncRuleIds.clear();
     _isSyncingAll = false;
     _isCheckingSchedule = false;
+    _hasLocalChanges = false;
     ref.onDispose(() {
       _scheduleTimer?.cancel();
+      _scheduleTimer = null;
     });
 
     final initial = _initialRules ?? const [];
     _persistQueue = _loadFromStorage().whenComplete(() {
       if (ref.mounted) {
-        _startScheduler();
+        _syncSchedulerTimer();
       }
     });
     return initial;
   }
 
-  void _startScheduler() {
-    _scheduleTimer?.cancel();
-    // Checks every 30 seconds for scheduled rules that are due
-    _scheduleTimer = Timer.periodic(const Duration(seconds: 30), (_) {
-      _checkScheduledRules();
-    });
+  bool get _hasScheduledEnabledRules => state.any(
+        (r) => r.isEnabled && r.frequency != SyncFrequency.manual,
+      );
+
+  void _syncSchedulerTimer() {
+    if (!ref.mounted) return;
+    if (_hasScheduledEnabledRules) {
+      if (_scheduleTimer == null || !_scheduleTimer!.isActive) {
+        // Checks every 30 seconds for scheduled rules that are due
+        _scheduleTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+          _checkScheduledRules();
+        });
+      }
+    } else {
+      _scheduleTimer?.cancel();
+      _scheduleTimer = null;
+    }
   }
 
   Future<void> _checkScheduledRules() async {
@@ -170,7 +185,17 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
       }
 
       if (!ref.mounted) return;
+      if (_hasLocalChanges && state.isNotEmpty) {
+        // Merge any concurrently added in-memory rules so startup load cannot clobber them.
+        final loadedIds = healed.map((r) => r.id).toSet();
+        for (final localRule in state) {
+          if (!loadedIds.contains(localRule.id)) {
+            healed.add(localRule);
+          }
+        }
+      }
       state = healed;
+      _syncSchedulerTimer();
       if (didHeal) {
         try {
           final jsonString =
@@ -191,7 +216,9 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
   }
 
   Future<void> _persist(List<SyncRule> newRules) {
+    _hasLocalChanges = true;
     state = newRules;
+    _syncSchedulerTimer();
     final completer = Completer<void>();
     _persistQueue = _persistQueue.then((_) async {
       try {
@@ -286,9 +313,11 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
       final stripped = CloudAccountsNotifier.stripTransientMountSections(exported);
       if (stripped.trim().isEmpty) return;
       final sanitized = TokenUtils.sanitizeIniConfig(stripped);
-      if (sanitized.isEmpty || sanitized == _lastSavedConfigIni) return;
+      if (sanitized.isEmpty) return;
+      final configHash = sha256.convert(utf8.encode(sanitized)).toString();
+      if (configHash == _lastSavedConfigHash) return;
       await ref.read(secureConfigServiceProvider).saveEncryptedConfig(sanitized);
-      _lastSavedConfigIni = sanitized;
+      _lastSavedConfigHash = configHash;
     } catch (_) {
       // Safe no-op when unconfigured or in tests with Fake RcloneService
     }
@@ -340,7 +369,7 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
     try {
       final supportDir = await getApplicationSupportDirectory();
       final bisyncDir = Directory(p.join(supportDir.path, 'bisync'));
-      if (!bisyncDir.existsSync()) {
+      if (!await bisyncDir.exists()) {
         await bisyncDir.create(recursive: true);
       }
       return bisyncDir.path;
@@ -397,7 +426,7 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
         return false;
       } else {
         try {
-          await localDir.create(recursive: true);
+          localDir.createSync(recursive: true);
         } catch (e) {
           final errMsg = l10n.localFolderNotFound(rule.localPath);
           _updateRuleInState(

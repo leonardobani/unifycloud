@@ -35,11 +35,19 @@ class UnifyCloudLogo extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: borderRadius,
-        child: Image.asset(
-          'assets/icons/unifycloudLogo.png',
-          width: size,
-          height: size,
-          fit: BoxFit.cover,
+        child: Builder(
+          builder: (context) {
+            final dpr = MediaQuery.devicePixelRatioOf(context);
+            final cachePx = (size * dpr).round().clamp(16, 512);
+            return Image.asset(
+              'assets/icons/unifycloudLogo.png',
+              width: size,
+              height: size,
+              cacheWidth: cachePx,
+              cacheHeight: cachePx,
+              fit: BoxFit.cover,
+            );
+          },
         ),
       ),
     );

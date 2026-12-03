@@ -156,6 +156,14 @@ require_cmd() {
     command -v "$1" >/dev/null 2>&1 || fail "Required command not found: $1"
 }
 
+# Pass the GitLab token to curl via stdin (--config -) instead of command-line
+# arguments so the secret is not exposed in process listings (/proc/*/cmdline).
+gitlab_curl() {
+    local escaped_token="${GITLAB_TOKEN//\\/\\\\}"
+    escaped_token="${escaped_token//\"/\\\"}"
+    printf 'header = "PRIVATE-TOKEN: %s"\n' "$escaped_token" | curl --config - "$@"
+}
+
 # ------------------------------------------------------------------------------
 # 1. Determine current & next version
 # ------------------------------------------------------------------------------
@@ -446,8 +454,7 @@ for spec in "${ASSET_SPECS[@]}"; do
     upload_url="${PACKAGE_BASE}/${encoded_file}"
 
     echo "  -> Uploading ${file_name}..."
-    curl --fail --silent --show-error \
-        --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+    gitlab_curl --fail --silent --show-error \
         --upload-file "$local_path" \
         "$upload_url" >/dev/null
     ok "Uploaded ${file_name}"
@@ -472,8 +479,7 @@ RELEASE_DESC="## UnifyCloud ${TAG}
 ### What's Changed
 ${CHANGELOG}"
 
-HTTP_STATUS="$(curl --silent --output /dev/null --write-out '%{http_code}' \
-    --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+HTTP_STATUS="$(gitlab_curl --silent --output /dev/null --write-out '%{http_code}' \
     "${API_BASE}/releases/${ENCODED_TAG}")"
 
 if [[ "$HTTP_STATUS" != "200" ]]; then
@@ -491,17 +497,15 @@ payload = {
 print(json.dumps(payload))
 PY
 )"
-    curl --fail --silent --show-error \
+    gitlab_curl --fail --silent --show-error \
         --request POST \
-        --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
         --header "Content-Type: application/json" \
         --data "$CREATE_PAYLOAD" \
         "${API_BASE}/releases" >/dev/null
     ok "Created GitLab Release ${TAG}"
 else
     echo "  Release ${TAG} already exists; updating asset links idempotently..."
-    EXISTING_LINKS="$(curl --fail --silent --show-error \
-        --header "PRIVATE-TOKEN: ${GITLAB_TOKEN}" \
+    EXISTING_LINKS="$(gitlab_curl --fail --silent --show-error \
         "${API_BASE}/releases/${ENCODED_TAG}/assets/links")"
 
     python3 - "$EXISTING_LINKS" "$UPLOADED_SPECS_JSON" "$API_BASE" "$ENCODED_TAG" <<'PY'

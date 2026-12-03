@@ -65,7 +65,6 @@ class SyncRulesScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final rules = ref.watch(syncProvider);
-    final progressMap = ref.watch(syncProgressProvider);
     final deviceMountsState = ref.watch(deviceMountsProvider);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
@@ -222,7 +221,6 @@ class SyncRulesScreen extends ConsumerWidget {
                 ref,
                 rule,
                 l10n,
-                liveJob: progressMap[rule.id],
                 deviceMount: DeviceMount.isDeviceMountRemoteName(rule.remote)
                     ? deviceMountsState.findByRemoteName(rule.remote)
                     : null,
@@ -239,7 +237,6 @@ class SyncRulesScreen extends ConsumerWidget {
     WidgetRef ref,
     SyncRule rule,
     AppLocalizations l10n, {
-    TransferJob? liveJob,
     DeviceMount? deviceMount,
   }) {
     final theme = Theme.of(context);
@@ -515,9 +512,21 @@ class SyncRulesScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 12),
 
-            // Live progress bar + transfer metrics for active syncs
+            // Live progress bar + transfer metrics for active syncs (scoped per card)
             if (isInProgress) ...[
-              _buildLiveProgressSection(liveJob, colorScheme, isDark, l10n),
+              Consumer(
+                builder: (context, cardRef, _) {
+                  final liveJob = cardRef.watch(
+                    syncProgressProvider.select((map) => map[rule.id]),
+                  );
+                  return _buildLiveProgressSection(
+                    liveJob,
+                    colorScheme,
+                    isDark,
+                    l10n,
+                  );
+                },
+              ),
               const SizedBox(height: 12),
             ],
 

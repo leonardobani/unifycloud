@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path/path.dart' as p;
 import 'package:unifycloud/src/models/cloud_models.dart';
+import 'package:unifycloud/src/models/settings_models.dart';
 import 'package:unifycloud/src/models/transfer_models.dart';
 import 'package:unifycloud/src/providers/cloud_accounts_provider.dart';
 import 'package:unifycloud/src/providers/file_explorer_provider.dart';
@@ -116,13 +117,11 @@ class RecordedOpenCall {
     required this.item,
     required this.remote,
     required this.currentPath,
-    required this.isQuickPeek,
   });
 
   final CloudItem item;
   final String? remote;
   final String? currentPath;
-  final bool isQuickPeek;
 }
 
 class FakeFileOpenerService extends FileOpenerService {
@@ -135,14 +134,12 @@ class FakeFileOpenerService extends FileOpenerService {
     required CloudItem item,
     String? remote,
     String? currentPath,
-    bool isQuickPeek = false,
   }) async {
     recordedOpens.add(
       RecordedOpenCall(
         item: item,
         remote: remote,
         currentPath: currentPath,
-        isQuickPeek: isQuickPeek,
       ),
     );
   }
@@ -175,7 +172,6 @@ class _CancelableSlowFileOpenerService extends FileOpenerService {
     required CloudItem item,
     String? remote,
     String? currentPath,
-    bool isQuickPeek = false,
   }) =>
       completer.future;
 
@@ -244,11 +240,6 @@ void main() {
     });
 
     test('opens file without downloading if already cached with matching size', () async {
-      final cachedDir = Directory(p.join(tempDir.path, 'unifycloud_previews', 'MyDrive'));
-      cachedDir.createSync(recursive: true);
-      final cachedFile = File(p.join(cachedDir.path, 'document.pdf'))
-        ..writeAsBytesSync(List.filled(256, 0));
-
       final service = FileOpenerService(
         rcloneService: mockRclone,
         getTempDir: () async => tempDir,
@@ -258,20 +249,30 @@ void main() {
         },
       );
 
+      const item = CloudItem(
+        name: 'document.pdf',
+        path: 'document.pdf',
+        size: 256,
+        isDir: false,
+      );
+      final cachedFile = await service.getCachedFile(
+        remote: 'MyDrive',
+        item: item,
+        fullSrcPath: 'document.pdf',
+      );
+      cachedFile.writeAsBytesSync(List.filled(256, 0));
+
       await service.openCloudItem(
-        item: const CloudItem(name: 'document.pdf', path: 'document.pdf', size: 256, isDir: false),
+        item: item,
         remote: 'MyDrive',
       );
 
       expect(mockRclone.copyCalls, isEmpty);
+      expect(mockRclone.startTransferCalls, isEmpty);
       expect(openedFiles, equals([cachedFile.path]));
     });
 
     test('downloads file to preview cache when uncached or size mismatches', () async {
-      final cachedDir = Directory(p.join(tempDir.path, 'unifycloud_previews', 'MyDrive'));
-      cachedDir.createSync(recursive: true);
-      File(p.join(cachedDir.path, 'document.pdf')).writeAsBytesSync(List.filled(50, 0));
-
       final service = FileOpenerService(
         rcloneService: mockRclone,
         getTempDir: () async => tempDir,
@@ -281,8 +282,21 @@ void main() {
         },
       );
 
+      const item = CloudItem(
+        name: 'document.pdf',
+        path: 'Work/document.pdf',
+        size: 256,
+        isDir: false,
+      );
+      final expectedFile = await service.getCachedFile(
+        remote: 'MyDrive',
+        item: item,
+        fullSrcPath: 'Work/document.pdf',
+      );
+      expectedFile.writeAsBytesSync(List.filled(50, 0));
+
       await service.openCloudItem(
-        item: const CloudItem(name: 'document.pdf', path: 'Work/document.pdf', size: 256, isDir: false),
+        item: item,
         remote: 'MyDrive',
         currentPath: '/Work',
       );
@@ -291,9 +305,8 @@ void main() {
       expect(mockRclone.startTransferCalls.first['srcRemote'], equals('MyDrive'));
       expect(mockRclone.startTransferCalls.first['srcPath'], equals('Work/document.pdf'));
       expect(mockRclone.startTransferCalls.first['dstRemote'], equals(''));
-      final expectedPath = p.join(cachedDir.path, 'document.pdf');
-      expect(mockRclone.startTransferCalls.first['dstPath'], equals(expectedPath));
-      expect(openedFiles, equals([expectedPath]));
+      expect(mockRclone.startTransferCalls.first['dstPath'], equals(expectedFile.path));
+      expect(openedFiles, equals([expectedFile.path]));
     });
 
     test('cancelCurrentOpen aborts download transfer, removes partial file, and skips open',
@@ -539,7 +552,7 @@ void main() {
       );
     }
 
-    testWidgets('tapping file, 3-dots menu, and right-click pass exact remote, currentPath, and isQuickPeek',
+    testWidgets('tapping file, 3-dots menu, and right-click pass exact remote and currentPath',
         (tester) async {
       final mockRclone = MockRcloneService();
       final fakeFileOpener = FakeFileOpenerService(rcloneService: mockRclone);
@@ -556,30 +569,27 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // 1. Tap PDF -> opens with system viewer (isQuickPeek defaults to false)
+      // 1. Tap PDF -> opens with system viewer
       await tester.tap(find.text('manual.pdf'));
       await tester.pumpAndSettle();
       expect(fakeFileOpener.recordedOpens, hasLength(1));
       expect(fakeFileOpener.recordedOpens.last.item.name, equals('manual.pdf'));
       expect(fakeFileOpener.recordedOpens.last.remote, equals('MyDrive'));
       expect(fakeFileOpener.recordedOpens.last.currentPath, equals('Work'));
-      expect(fakeFileOpener.recordedOpens.last.isQuickPeek, isFalse);
 
-      // 2. Tap non-PDF -> opens with isQuickPeek = false
+      // 2. Tap non-PDF -> opens with system viewer
       await tester.tap(find.text('notes.txt'));
       await tester.pumpAndSettle();
       expect(fakeFileOpener.recordedOpens, hasLength(2));
       expect(fakeFileOpener.recordedOpens.last.item.name, equals('notes.txt'));
-      expect(fakeFileOpener.recordedOpens.last.isQuickPeek, isFalse);
 
-      // 3. 3-dots menu "Open with system app" -> opens with isQuickPeek = false
+      // 3. 3-dots menu "Open with system app"
       await tester.tap(find.byTooltip('Options for manual.pdf'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Open with system app'));
       await tester.pumpAndSettle();
       expect(fakeFileOpener.recordedOpens, hasLength(3));
       expect(fakeFileOpener.recordedOpens.last.item.name, equals('manual.pdf'));
-      expect(fakeFileOpener.recordedOpens.last.isQuickPeek, isFalse);
 
       // 4. Right-click context menu "Open with system app"
       await tester.tap(find.text('notes.txt'), buttons: kSecondaryButton);
@@ -685,6 +695,187 @@ void main() {
         FileOpenerService.isPdf(const CloudItem(name: 'code.dart', path: 'code.dart', size: 10, isDir: false)),
         isFalse,
       );
+    });
+  });
+
+  group('Preview Cache Isolation, Staleness & Policy Eviction Tests', () {
+    late Directory tempDir;
+    late Directory vaultTempDir;
+    late MockRcloneService mockRclone;
+    late List<String> openedFiles;
+
+    setUp(() {
+      tempDir = Directory.systemTemp.createTempSync('unify_preview_policy_');
+      vaultTempDir = Directory.systemTemp.createTempSync('unify_vault_policy_');
+      mockRclone = MockRcloneService();
+      openedFiles = [];
+    });
+
+    tearDown(() {
+      for (final d in [tempDir, vaultTempDir]) {
+        if (d.existsSync()) {
+          try {
+            d.deleteSync(recursive: true);
+          } catch (_) {}
+        }
+      }
+    });
+
+    test('same-name files in different folders do not collide in preview cache', () async {
+      final service = FileOpenerService(
+        rcloneService: mockRclone,
+        getTempDir: () async => tempDir,
+        getVaultTempDir: () async => vaultTempDir,
+        openFile: (path) async => OpenResult(),
+      );
+
+      final workFile = await service.getCachedFile(
+        remote: 'MyDrive',
+        item: const CloudItem(name: 'report.pdf', path: 'Work/report.pdf', size: 10, isDir: false),
+        fullSrcPath: 'Work/report.pdf',
+      );
+      final personalFile = await service.getCachedFile(
+        remote: 'MyDrive',
+        item: const CloudItem(name: 'report.pdf', path: 'Personal/report.pdf', size: 10, isDir: false),
+        fullSrcPath: 'Personal/report.pdf',
+      );
+
+      expect(workFile.path, isNot(equals(personalFile.path)));
+      expect(p.basename(workFile.path), equals('report.pdf'));
+      expect(p.basename(personalFile.path), equals('report.pdf'));
+    });
+
+    test('crypt vault previews are isolated in vault temp dir and wiped by clearVaultPreviews', () async {
+      final container = ProviderContainer(
+        overrides: [
+          rcloneServiceProvider.overrideWithValue(mockRclone),
+          cloudAccountsProvider.overrideWith(
+            () => FakeCloudAccountsNotifier(
+              const CloudAccountsState(
+                remotes: [
+                  CloudRemote(name: 'SecretVault', type: 'crypt'),
+                  CloudRemote(name: 'MyDrive', type: 'drive'),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final service = FileOpenerService(
+        rcloneService: mockRclone,
+        ref: container.read(fileOpenerServiceProvider).ref,
+        getTempDir: () async => tempDir,
+        getVaultTempDir: () async => vaultTempDir,
+        openFile: (path) async {
+          openedFiles.add(path);
+          return OpenResult();
+        },
+      );
+
+      await service.openCloudItem(
+        remote: 'SecretVault',
+        item: const CloudItem(name: 'keys.txt', path: 'keys.txt', size: 5, isDir: false),
+      );
+      await service.openCloudItem(
+        remote: 'MyDrive',
+        item: const CloudItem(name: 'readme.txt', path: 'readme.txt', size: 5, isDir: false),
+      );
+
+      final vaultRoot = p.join(vaultTempDir.path, FileOpenerService.vaultCacheFolderName);
+      final regularRoot = p.join(tempDir.path, FileOpenerService.regularCacheFolderName);
+      expect(p.isWithin(vaultRoot, openedFiles[0]), isTrue);
+      expect(p.isWithin(regularRoot, openedFiles[1]), isTrue);
+
+      await service.clearVaultPreviews();
+      expect(Directory(vaultRoot).existsSync(), isFalse);
+      expect(File(openedFiles[1]).existsSync(), isTrue);
+    });
+
+    test('stale cached preview with newer remote modTime is re-downloaded even with same size', () async {
+      final service = FileOpenerService(
+        rcloneService: mockRclone,
+        getTempDir: () async => tempDir,
+        getVaultTempDir: () async => vaultTempDir,
+        openFile: (path) async {
+          openedFiles.add(path);
+          return OpenResult();
+        },
+      );
+
+      final olderTime = DateTime.utc(2025, 1, 1, 12);
+      final newerTime = DateTime.utc(2026, 6, 1, 12);
+      final item = CloudItem(
+        name: 'notes.txt',
+        path: 'notes.txt',
+        size: 10,
+        isDir: false,
+        modTime: newerTime,
+      );
+
+      final cachedFile = await service.getCachedFile(
+        remote: 'MyDrive',
+        item: item,
+        fullSrcPath: 'notes.txt',
+      );
+      cachedFile.writeAsBytesSync(List.filled(10, 65));
+      cachedFile.setLastModifiedSync(olderTime);
+
+      await service.openCloudItem(remote: 'MyDrive', item: item);
+      expect(mockRclone.startTransferCalls, hasLength(1));
+    });
+
+    test('enforcePreviewCachePolicy supports both time-based TTL and size-based LRU eviction', () async {
+      final now = DateTime.utc(2026, 12, 3, 12);
+      final service = FileOpenerService(
+        rcloneService: mockRclone,
+        getTempDir: () async => tempDir,
+        getVaultTempDir: () async => vaultTempDir,
+        openFile: (path) async => OpenResult(),
+        clock: () => now,
+      );
+
+      final oldFile = await service.getCachedFile(
+        remote: 'MyDrive',
+        item: const CloudItem(name: 'old.bin', path: 'old.bin', size: 1000, isDir: false),
+        fullSrcPath: 'old.bin',
+      );
+      oldFile.writeAsBytesSync(List.filled(1000, 1));
+      oldFile.setLastModifiedSync(now.subtract(const Duration(hours: 10)));
+
+      final midFile = await service.getCachedFile(
+        remote: 'MyDrive',
+        item: const CloudItem(name: 'mid.bin', path: 'mid.bin', size: 1000, isDir: false),
+        fullSrcPath: 'mid.bin',
+      );
+      midFile.writeAsBytesSync(List.filled(1000, 2));
+      midFile.setLastModifiedSync(now.subtract(const Duration(hours: 3)));
+
+      final freshFile = await service.getCachedFile(
+        remote: 'MyDrive',
+        item: const CloudItem(name: 'fresh.bin', path: 'fresh.bin', size: 1000, isDir: false),
+        fullSrcPath: 'fresh.bin',
+      );
+      freshFile.writeAsBytesSync(List.filled(1000, 3));
+      freshFile.setLastModifiedSync(now.subtract(const Duration(minutes: 30)));
+
+      // 1. Time mode (maxAgeHours = 6): deletes oldFile (10h), retains midFile (3h) & freshFile (30m)
+      await service.enforcePreviewCachePolicy(
+        mode: PreviewCacheEvictionMode.time,
+        maxAgeHours: 6,
+      );
+      expect(oldFile.existsSync(), isFalse);
+      expect(midFile.existsSync(), isTrue);
+      expect(freshFile.existsSync(), isTrue);
+
+      // 2. Size mode (maxBytesOverride = 1200): evicts LRU midFile (3h), retains freshFile (1000 <= 1200)
+      await service.enforcePreviewCachePolicy(
+        mode: PreviewCacheEvictionMode.size,
+        maxBytesOverride: 1200,
+      );
+      expect(midFile.existsSync(), isFalse);
+      expect(freshFile.existsSync(), isTrue);
     });
   });
 }

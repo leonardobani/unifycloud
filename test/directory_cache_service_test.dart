@@ -389,5 +389,39 @@ void main() {
       expect(cache.lookup('R1', '').state, CacheLookupState.miss);
       expect(cache.lookup('R2', '').isFresh, isTrue);
     });
+
+    test('enforces maxTotalItems and maxSingleDirItems RAM bounds via LRU eviction', () {
+      final fake = _ControllableRcloneService();
+      final cache = DirectoryCacheService(
+        readRclone: () => fake,
+        readPrefetchMode: () => NavigationPrefetchMode.off,
+        maxEntries: 50,
+        maxTotalItems: 10,
+        maxSingleDirItems: 6,
+      );
+      addTearDown(cache.dispose);
+
+      List<CloudItem> makeItems(String prefix, int count) => List.generate(
+            count,
+            (i) => CloudItem(name: '${prefix}_$i', path: '${prefix}_$i', isDir: false, size: 1),
+          );
+
+      // Oversized single directory (> maxSingleDirItems) is not cached
+      cache.put('R', 'huge', makeItems('h', 7));
+      expect(cache.lookup('R', 'huge').state, CacheLookupState.miss);
+      expect(cache.totalCachedItems, 0);
+
+      // Two directories totaling 10 items fit cleanly
+      cache.put('R', 'd1', makeItems('a', 5));
+      cache.put('R', 'd2', makeItems('b', 5));
+      expect(cache.totalCachedItems, 10);
+
+      // Adding a 3rd directory (4 items) evicts LRU 'd1' so total items stay <= 10
+      cache.put('R', 'd3', makeItems('c', 4));
+      expect(cache.lookup('R', 'd1').state, CacheLookupState.miss);
+      expect(cache.lookup('R', 'd2').isFresh, isTrue);
+      expect(cache.lookup('R', 'd3').isFresh, isTrue);
+      expect(cache.totalCachedItems, 9);
+    });
   });
 }

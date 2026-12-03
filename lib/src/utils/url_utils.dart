@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:url_launcher/url_launcher.dart';
 
 /// Utility methods for safely launching web URLs across desktop and mobile platforms.
 class UrlUtils {
+  static const Duration _processTimeout = Duration(seconds: 5);
+
   /// Returns true only for safe HTTP/HTTPS web URLs with a valid host/authority.
   static bool isValidWebUrl(Uri url) {
     final scheme = url.scheme.toLowerCase();
@@ -12,8 +15,29 @@ class UrlUtils {
         url.host.isNotEmpty;
   }
 
+  /// Safely encodes [value] as a GVariant single-quoted string literal for `gdbus`.
+  static String _escapeGVariantString(String value) {
+    final escaped = value
+        .replaceAll(r'\', r'\\')
+        .replaceAll("'", r"\'");
+    return "'$escaped'";
+  }
+
+  static Future<bool> _runWithTimeout(
+    String executable,
+    List<String> arguments,
+  ) async {
+    try {
+      final res = await Process.run(executable, arguments)
+          .timeout(_processTimeout);
+      return res.exitCode == 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Safely attempts to open a URL in the default system browser.
-  /// On Linux, prioritizes Freedesktop D-Bus portal calls (`gdbus` / `busctl`) to bypass
+  /// On Linux, prioritizes Freedesktop D-Bus portal calls (`busctl` / `gdbus`) to bypass
   /// `gtk_show_uri_on_window`, preventing "Gdk-WARNING: Server is missing xdg_foreign support"
   /// and ensuring URLs open seamlessly on Wayland, Flatpak, Distrobox, and COSMIC desktop environments.
   static Future<bool> openWebUrl(Uri url) async {
@@ -24,79 +48,61 @@ class UrlUtils {
 
     // 1. On Linux, prioritize native D-Bus Portal and command-line launchers
     if (Platform.isLinux) {
-      // Direct Freedesktop D-Bus Portal via gdbus
-      try {
-        final res = await Process.run('gdbus', [
-          'call',
-          '--session',
-          '--dest',
-          'org.freedesktop.portal.Desktop',
-          '--object-path',
-          '/org/freedesktop/portal/desktop',
-          '--method',
-          'org.freedesktop.portal.OpenURI.OpenURI',
-          '',
-          urlStr,
-          '{}',
-        ]);
-        if (res.exitCode == 0) return true;
-      } catch (_) {}
+      // Direct Freedesktop D-Bus Portal via busctl (typed argv, immune to GVariant quoting)
+      if (await _runWithTimeout('busctl', [
+        '--user',
+        'call',
+        'org.freedesktop.portal.Desktop',
+        '/org/freedesktop/portal/desktop',
+        'org.freedesktop.portal.OpenURI',
+        'OpenURI',
+        'ssa{sv}',
+        '',
+        urlStr,
+        '0',
+      ])) {
+        return true;
+      }
 
-      // Direct Freedesktop D-Bus Portal via busctl
-      try {
-        final res = await Process.run('busctl', [
-          '--user',
-          'call',
-          'org.freedesktop.portal.Desktop',
-          '/org/freedesktop/portal/desktop',
-          'org.freedesktop.portal.OpenURI',
-          'OpenURI',
-          'ssa{sv}',
-          '',
-          urlStr,
-          '0',
-        ]);
-        if (res.exitCode == 0) return true;
-      } catch (_) {}
+      // Direct Freedesktop D-Bus Portal via gdbus (with properly escaped GVariant string)
+      if (await _runWithTimeout('gdbus', [
+        'call',
+        '--session',
+        '--dest',
+        'org.freedesktop.portal.Desktop',
+        '--object-path',
+        '/org/freedesktop/portal/desktop',
+        '--method',
+        'org.freedesktop.portal.OpenURI.OpenURI',
+        "''",
+        _escapeGVariantString(urlStr),
+        '{}',
+      ])) {
+        return true;
+      }
 
       // Try gio open
-      try {
-        final res = await Process.run('gio', ['open', urlStr]);
-        if (res.exitCode == 0) return true;
-      } catch (_) {}
+      if (await _runWithTimeout('gio', ['open', urlStr])) return true;
 
       // Try /usr/bin/gio directly
-      try {
-        final res = await Process.run('/usr/bin/gio', ['open', urlStr]);
-        if (res.exitCode == 0) return true;
-      } catch (_) {}
+      if (await _runWithTimeout('/usr/bin/gio', ['open', urlStr])) return true;
 
       // Try /usr/bin/xdg-open (bypassing any wrapper scripts in /usr/local/bin)
-      try {
-        final res = await Process.run('/usr/bin/xdg-open', [urlStr]);
-        if (res.exitCode == 0) return true;
-      } catch (_) {}
+      if (await _runWithTimeout('/usr/bin/xdg-open', [urlStr])) return true;
 
       // Try xdg-open in PATH
-      try {
-        final res = await Process.run('xdg-open', [urlStr]);
-        if (res.exitCode == 0) return true;
-      } catch (_) {}
+      if (await _runWithTimeout('xdg-open', [urlStr])) return true;
 
       // flatpak-spawn (for sandboxed desktop environments)
-      try {
-        final res = await Process.run('flatpak-spawn', [
-          '--host',
-          'xdg-open',
-          urlStr,
-        ]);
-        if (res.exitCode == 0) return true;
-      } catch (_) {}
+      if (await _runWithTimeout('flatpak-spawn', [
+        '--host',
+        'xdg-open',
+        urlStr,
+      ])) {
+        return true;
+      }
     } else if (Platform.isMacOS) {
-      try {
-        final res = await Process.run('open', [urlStr]);
-        if (res.exitCode == 0) return true;
-      } catch (_) {}
+      if (await _runWithTimeout('open', [urlStr])) return true;
     }
 
     // 2. Standard url_launcher across mobile (Android, iOS), Windows (Win32 ShellExecuteW),
@@ -114,10 +120,14 @@ class UrlUtils {
       }
     } catch (_) {}
 
-    // 3. Windows last-resort fallback if url_launcher did not succeed
+    // 3. Windows last-resort fallback if url_launcher did not succeed (detached)
     if (Platform.isWindows) {
       try {
-        await Process.start('explorer.exe', [urlStr]);
+        await Process.start(
+          'explorer.exe',
+          [urlStr],
+          mode: ProcessStartMode.detached,
+        );
         return true;
       } catch (_) {}
     }

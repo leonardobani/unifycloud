@@ -122,6 +122,30 @@ token_type = Bearer
       const emptyTokenIni = '[Drive]\ntoken = \n';
       expect(TokenUtils.sanitizeIniConfig(emptyTokenIni), equals(emptyTokenIni));
     });
+
+    test('does not corrupt keys prefixed with token such as token_url', () {
+      const ini = '''
+[CustomOAuth]
+type = webdav
+token_url = {not_a_token: https://example.com/oauth}
+token = {access_token: abc123, token_type: Bearer}
+''';
+      final sanitized = TokenUtils.sanitizeIniConfig(ini);
+      expect(
+        sanitized,
+        contains('token_url = {not_a_token: https://example.com/oauth}'),
+      );
+      expect(sanitized, contains('"access_token":"abc123"'));
+    });
+
+    test('handles pathological ReDoS-like malformed token input in linear time', () {
+      final pathological = '{${'a: ' * 3000}end: val}';
+      final sw = Stopwatch()..start();
+      final result = TokenUtils.normalizeTokenJson(pathological);
+      sw.stop();
+      expect(sw.elapsedMilliseconds, lessThan(200));
+      expect(result, isNotEmpty);
+    });
   });
 
   group('CloudErrorType OAuth Client Error Classification', () {

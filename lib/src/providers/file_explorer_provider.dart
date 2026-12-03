@@ -9,6 +9,7 @@ import '../models/cloud_models.dart';
 import '../models/transfer_models.dart';
 import '../services/bug_report_service.dart';
 import '../services/directory_cache_service.dart';
+import '../services/file_opener_service.dart';
 import '../services/notification_service.dart';
 import '../services/rclone_service.dart';
 import 'settings_provider.dart';
@@ -114,14 +115,24 @@ class FileExplorerState {
   List<CloudItem> get selectedItems =>
       items.where((i) => selectedPaths.contains(i.path)).toList();
 
-  /// Calculates the breadcrumbs trail from the current remote and path.
+  static final Expando<List<BreadcrumbItem>> _breadcrumbsCache =
+      Expando<List<BreadcrumbItem>>('FileExplorerState.breadcrumbs');
+  static final Expando<List<CloudItem>> _displayItemsCache =
+      Expando<List<CloudItem>>('FileExplorerState.displayItems');
+
+  /// Calculates the breadcrumbs trail from the current remote and path (memoized per state).
   List<BreadcrumbItem> get breadcrumbs {
+    final cached = _breadcrumbsCache[this];
+    if (cached != null) return cached;
+
     final list = <BreadcrumbItem>[
       const BreadcrumbItem(label: 'Home', path: '', isRoot: true),
     ];
 
     if (currentRemote == null || currentRemote!.isEmpty) {
-      return list;
+      final unmod = List<BreadcrumbItem>.unmodifiable(list);
+      _breadcrumbsCache[this] = unmod;
+      return unmod;
     }
 
     list.add(BreadcrumbItem(label: currentRemote!, path: ''));
@@ -139,49 +150,55 @@ class FileExplorerState {
       }
     }
 
-    return list;
+    final unmod = List<BreadcrumbItem>.unmodifiable(list);
+    _breadcrumbsCache[this] = unmod;
+    return unmod;
   }
 
   /// Returns items filtered by hidden preferences, search query and sorted with directories first.
+  /// Memoized per state instance and avoids repeated `.toLowerCase()` allocations in sort.
   List<CloudItem> get displayItems {
-    var result = List<CloudItem>.from(items);
+    final cached = _displayItemsCache[this];
+    if (cached != null) return cached;
 
-    if (!showHiddenFiles) {
-      result = result.where((item) => !item.name.startsWith('.')).toList();
+    final query = searchQuery.trim().toLowerCase();
+    final hasQuery = query.isNotEmpty;
+
+    final filtered = <({CloudItem item, String lowerName})>[];
+    for (final item in items) {
+      if (!showHiddenFiles && item.name.startsWith('.')) continue;
+      final lower = item.name.toLowerCase();
+      if (hasQuery && !lower.contains(query)) continue;
+      filtered.add((item: item, lowerName: lower));
     }
 
-    if (searchQuery.trim().isNotEmpty) {
-      final query = searchQuery.toLowerCase().trim();
-      result = result
-          .where((item) => item.name.toLowerCase().contains(query))
-          .toList();
-    }
-
-    result.sort((a, b) {
+    filtered.sort((a, b) {
       // Always put directories first
-      if (a.isDir && !b.isDir) return -1;
-      if (!a.isDir && b.isDir) return 1;
+      if (a.item.isDir && !b.item.isDir) return -1;
+      if (!a.item.isDir && b.item.isDir) return 1;
 
       switch (sortMode) {
         case FileSortMode.nameAsc:
-          return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+          return a.lowerName.compareTo(b.lowerName);
         case FileSortMode.nameDesc:
-          return b.name.toLowerCase().compareTo(a.name.toLowerCase());
+          return b.lowerName.compareTo(a.lowerName);
         case FileSortMode.sizeAsc:
-          return a.size.compareTo(b.size);
+          return a.item.size.compareTo(b.item.size);
         case FileSortMode.sizeDesc:
-          return b.size.compareTo(a.size);
+          return b.item.size.compareTo(a.item.size);
         case FileSortMode.dateAsc:
-          if (a.modTime == null) return 1;
-          if (b.modTime == null) return -1;
-          return a.modTime!.compareTo(b.modTime!);
+          if (a.item.modTime == null) return 1;
+          if (b.item.modTime == null) return -1;
+          return a.item.modTime!.compareTo(b.item.modTime!);
         case FileSortMode.dateDesc:
-          if (a.modTime == null) return 1;
-          if (b.modTime == null) return -1;
-          return b.modTime!.compareTo(a.modTime!);
+          if (a.item.modTime == null) return 1;
+          if (b.item.modTime == null) return -1;
+          return b.item.modTime!.compareTo(a.item.modTime!);
       }
     });
 
+    final result = List<CloudItem>.unmodifiable(filtered.map((e) => e.item));
+    _displayItemsCache[this] = result;
     return result;
   }
 }
@@ -231,9 +248,32 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
   /// Navigates up one directory level.
   Future<void> navigateUp() async {
     if (state.currentPath.isEmpty) return;
-    final parent = p.dirname(state.currentPath);
+    final parent = p.posix.dirname(state.currentPath);
     final nextPath = (parent == '.' || parent == '/') ? '' : parent;
     await navigateTo(nextPath);
+  }
+
+  /// Resets the explorer pane to an empty state (e.g. after Clear All Credentials).
+  void reset() {
+    _navRequestId++;
+    state = FileExplorerState(
+      showHiddenFiles: state.showHiddenFiles,
+      viewMode: state.viewMode,
+      sortMode: state.sortMode,
+    );
+  }
+
+  static String _validateEntryName(String rawName) {
+    final trimmed = rawName.trim();
+    if (trimmed.isEmpty ||
+        trimmed == '.' ||
+        trimmed == '..' ||
+        trimmed.contains('/') ||
+        trimmed.contains(r'\') ||
+        trimmed.contains('\x00')) {
+      throw ArgumentError('Invalid item name: "$rawName"');
+    }
+    return trimmed;
   }
 
   /// Refreshes items in the current remote and path, bypassing the RAM cache.
@@ -457,21 +497,25 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
     try {
       for (final item in itemsToDelete) {
         await _rcloneService.deleteFile(remote: remote, filePath: item.path);
+        if (!ref.mounted) return;
         if (item.isDir) {
           _cache.invalidateSubtree(remote, item.path);
         }
       }
+      if (!ref.mounted) return;
       _cache.invalidateDirectory(remote, state.currentPath);
       clearSelection();
       await refresh();
     } catch (e, stack) {
-      state = state.copyWith(isLoading: false, error: e.toString());
-      _notifyExplorerError(
-        remote: remote,
-        error: e,
-        stackTrace: stack,
-        isBatchDelete: true,
-      );
+      if (ref.mounted) {
+        state = state.copyWith(isLoading: false, error: e.toString());
+        _notifyExplorerError(
+          remote: remote,
+          error: e,
+          stackTrace: stack,
+          isBatchDelete: true,
+        );
+      }
       rethrow;
     }
   }
@@ -517,23 +561,27 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
     final remote = state.currentRemote;
     if (remote == null) return;
 
+    final validatedName = _validateEntryName(name);
     final targetPath = state.currentPath.isEmpty
-        ? name
-        : '${state.currentPath}/$name';
+        ? validatedName
+        : '${state.currentPath}/$validatedName';
 
     state = state.copyWith(isLoading: true);
     try {
       await _rcloneService.makeDir(remote: remote, dirPath: targetPath);
+      if (!ref.mounted) return;
       _cache.invalidateDirectory(remote, state.currentPath);
       await refresh();
     } catch (e, stack) {
-      state = state.copyWith(isLoading: false, error: e.toString());
-      _notifyExplorerError(
-        remote: remote,
-        error: e,
-        stackTrace: stack,
-        isBatchDelete: false,
-      );
+      if (ref.mounted) {
+        state = state.copyWith(isLoading: false, error: e.toString());
+        _notifyExplorerError(
+          remote: remote,
+          error: e,
+          stackTrace: stack,
+          isBatchDelete: false,
+        );
+      }
       rethrow;
     }
   }
@@ -546,40 +594,50 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
     state = state.copyWith(isLoading: true);
     try {
       await _rcloneService.deleteFile(remote: remote, filePath: item.path);
+      if (!ref.mounted) return;
       _cache.invalidateDirectory(remote, state.currentPath);
       if (item.isDir) {
         _cache.invalidateSubtree(remote, item.path);
       }
       await refresh();
     } catch (e, stack) {
-      state = state.copyWith(isLoading: false, error: e.toString());
-      _notifyExplorerError(
-        remote: remote,
-        error: e,
-        stackTrace: stack,
-        isBatchDelete: false,
-      );
+      if (ref.mounted) {
+        state = state.copyWith(isLoading: false, error: e.toString());
+        _notifyExplorerError(
+          remote: remote,
+          error: e,
+          stackTrace: stack,
+          isBatchDelete: false,
+        );
+      }
       rethrow;
     }
   }
 
-  /// Renames an item by moving/copying to the new name and deleting the old.
+  /// Atomically renames a file or directory using server-side `MoveItem`.
   Future<void> renameItem(CloudItem item, String newName) async {
     final remote = state.currentRemote;
     if (remote == null) return;
 
-    final dir = p.dirname(item.path);
-    final targetPath = (dir == '.' || dir == '/') ? newName : '$dir/$newName';
+    final validatedName = _validateEntryName(newName);
+    if (validatedName == item.name) {
+      return;
+    }
+
+    final normalizedSrc = DirectoryCacheService.normalizePath(item.path);
+    final dir = p.posix.dirname(normalizedSrc);
+    final targetPath =
+        (dir == '.' || dir == '/') ? validatedName : '$dir/$validatedName';
 
     state = state.copyWith(isLoading: true);
     try {
-      await _rcloneService.copyFile(
-        srcRemote: remote,
+      await _rcloneService.moveItem(
+        remote: remote,
         srcPath: item.path,
-        dstRemote: remote,
         dstPath: targetPath,
+        isDir: item.isDir,
       );
-      await _rcloneService.deleteFile(remote: remote, filePath: item.path);
+      if (!ref.mounted) return;
       _cache.invalidateDirectory(remote, state.currentPath);
       if (item.isDir) {
         _cache.invalidateSubtree(remote, item.path);
@@ -587,13 +645,15 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
       }
       await refresh();
     } catch (e, stack) {
-      state = state.copyWith(isLoading: false, error: e.toString());
-      _notifyExplorerError(
-        remote: remote,
-        error: e,
-        stackTrace: stack,
-        isBatchDelete: false,
-      );
+      if (ref.mounted) {
+        state = state.copyWith(isLoading: false, error: e.toString());
+        _notifyExplorerError(
+          remote: remote,
+          error: e,
+          stackTrace: stack,
+          isBatchDelete: false,
+        );
+      }
       rethrow;
     }
   }
@@ -611,9 +671,7 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
 
     final launchedJobs = <TransferJob>[];
     for (final item in items) {
-      final src = (state.currentPath.isNotEmpty && !item.path.startsWith(state.currentPath))
-          ? '${state.currentPath}/${item.path}'
-          : item.path;
+      final src = resolveRemoteItemPath(item.path, state.currentPath);
       final dst = dstPath.isEmpty ? item.name : '$dstPath/${item.name}';
       final job = await ref.read(transferProvider.notifier).startTransfer(
             srcRemote: remote,
@@ -622,6 +680,7 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
             dstPath: dst,
             isMove: isMove,
           );
+      if (!ref.mounted) return launchedJobs;
       launchedJobs.add(job);
     }
 
@@ -630,10 +689,7 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
       _cache.invalidateDirectory(remote, state.currentPath);
       for (final item in items) {
         if (item.isDir) {
-          final src = (state.currentPath.isNotEmpty &&
-                  !item.path.startsWith(state.currentPath))
-              ? '${state.currentPath}/${item.path}'
-              : item.path;
+          final src = resolveRemoteItemPath(item.path, state.currentPath);
           _cache.invalidateSubtree(remote, src);
         }
       }

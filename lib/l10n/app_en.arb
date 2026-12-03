@@ -454,7 +454,7 @@
   "@aboutUnifyCloud": {
     "description": "Localized message for about unify cloud."
   },
-  "appVersion": "App Version: 1.0.1",
+  "appVersion": "App Version: 1.0.2",
   "@appVersion": {
     "description": "Localized message for app version."
   },
@@ -3697,5 +3697,109 @@
   "prefetchModeAggressiveDesc": "Preloads more subfolders and nested levels ahead of time for the fastest browsing.",
   "@prefetchModeAggressiveDesc": {
     "description": "Description shown when subfolder preloading is aggressive."
+  },
+  "previewCacheTitle": "Preview Cache Policy",
+  "@previewCacheTitle": {
+    "description": "Settings section title for configuring file preview cache cleanup."
+  },
+  "previewCacheSubtitle": "Choose how downloaded file previews are cleaned up. Encrypted vault previews are always isolated and wiped on lock or exit.",
+  "@previewCacheSubtitle": {
+    "description": "Explanation of preview cache cleanup and encrypted vault isolation."
+  },
+  "previewCacheTriggerTime": "Time period",
+  "@previewCacheTriggerTime": {
+    "description": "Segmented button option to evict cached previews after a time duration."
+  },
+  "previewCacheTriggerSize": "Cache size",
+  "@previewCacheTriggerSize": {
+    "description": "Segmented button option to evict cached previews once a disk size limit is reached."
+  },
+  "previewCacheMaxAgeTitle": "Keep previews for",
+  "@previewCacheMaxAgeTitle": {
+    "description": "Row label for selecting the preview cache retention duration."
+  },
+  "previewCacheMaxAgeSubtitle": "Delete cached previews older than the chosen duration",
+  "@previewCacheMaxAgeSubtitle": {
+    "description": "Row subtitle for time-based preview cache eviction."
+  },
+  "previewCacheMaxSizeTitle": "Maximum cache size",
+  "@previewCacheMaxSizeTitle": {
+    "description": "Row label for selecting the maximum preview cache size."
+  },
+  "previewCacheMaxSizeSubtitle": "Remove oldest previews once the cache exceeds this limit",
+  "@previewCacheMaxSizeSubtitle": {
+    "description": "Row subtitle for size-based preview cache eviction."
+  },
+  "previewCacheCustomOption": "Custom...",
+  "@previewCacheCustomOption": {
+    "description": "Dropdown option to enter a custom numeric preview cache limit."
+  },
+  "previewCacheCustomAgeDialogTitle": "Custom preview retention",
+  "@previewCacheCustomAgeDialogTitle": {
+    "description": "Dialog title for entering a custom preview cache retention duration in hours."
+  },
+  "previewCacheCustomAgeHint": "Hours (1–720)",
+  "@previewCacheCustomAgeHint": {
+    "description": "Input field label/hint for custom preview retention in hours."
+  },
+  "previewCacheCustomAgeError": "Enter a whole number between 1 and 720 hours.",
+  "@previewCacheCustomAgeError": {
+    "description": "Validation error for custom preview retention duration."
+  },
+  "previewCacheCustomSizeDialogTitle": "Custom cache size limit",
+  "@previewCacheCustomSizeDialogTitle": {
+    "description": "Dialog title for entering a custom preview cache size limit in MB."
+  },
+  "previewCacheCustomSizeHint": "Megabytes (25–10240)",
+  "@previewCacheCustomSizeHint": {
+    "description": "Input field label/hint for custom preview cache size in megabytes."
+  },
+  "previewCacheCustomSizeError": "Enter a whole number between 25 and 10240 MB.",
+  "@previewCacheCustomSizeError": {
+    "description": "Validation error for custom preview cache size limit."
+  },
+  "previewCacheClearButton": "Clear cache",
+  "@previewCacheClearButton": {
+    "description": "Button label to immediately clear the downloaded preview cache."
+  },
+  "previewCacheClearedFeedback": "Preview cache cleared",
+  "@previewCacheClearedFeedback": {
+    "description": "Snackbar confirmation after clearing the preview cache."
+  },
+  "previewCacheHoursValue": "{hours, plural, =1{1 hour} other{{hours} hours}}",
+  "@previewCacheHoursValue": {
+    "description": "Formatted hour duration for preview cache retention.",
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
+  "previewCacheDaysValue": "{days, plural, =1{1 day} other{{days} days}}",
+  "@previewCacheDaysValue": {
+    "description": "Formatted day duration for preview cache retention.",
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "previewCacheMbValue": "{mb} MB",
+  "@previewCacheMbValue": {
+    "description": "Formatted megabyte size limit for preview cache.",
+    "placeholders": {
+      "mb": {
+        "type": "int"
+      }
+    }
+  },
+  "previewCacheGbValue": "{gb} GB",
+  "@previewCacheGbValue": {
+    "description": "Formatted gigabyte size limit for preview cache.",
+    "placeholders": {
+      "gb": {
+        "type": "String"
+      }
+    }
   }
 }

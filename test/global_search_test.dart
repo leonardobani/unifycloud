@@ -215,7 +215,6 @@ class _SlowFakeFileOpenerService extends FileOpenerService {
     required CloudItem item,
     String? remote,
     String? currentPath,
-    bool isQuickPeek = false,
   }) {
     openedItems.add(item);
     return completer.future;

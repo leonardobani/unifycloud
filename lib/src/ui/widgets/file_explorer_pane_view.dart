@@ -116,37 +116,20 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
 
   void _showNewFolderDialog() async {
     final l10n = context.l10n;
-    final controller = TextEditingController();
-    final created = await showDialog<bool>(
+    final folderName = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.newFolder),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: InputDecoration(
-            labelText: l10n.folderName,
-            border: const OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(l10n.create),
-          ),
-        ],
+      builder: (ctx) => _TextPromptDialog(
+        title: l10n.newFolder,
+        labelText: l10n.folderName,
+        confirmLabel: l10n.create,
       ),
     );
 
-    if (created == true && controller.text.trim().isNotEmpty) {
+    if (!mounted || folderName == null) return;
+    final trimmed = folderName.trim();
+    if (trimmed.isNotEmpty) {
       try {
-        await ref
-            .read(widget.provider.notifier)
-            .createDirectory(controller.text.trim());
+        await ref.read(widget.provider.notifier).createDirectory(trimmed);
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -189,12 +172,15 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
             dstPath: dstState.currentPath,
             isMove: isMove,
           );
+      if (!mounted) return;
       ref.read(widget.provider.notifier).clearSelection();
       await ref.read(widget.oppositeProvider!.notifier).refresh();
     } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(content: Text(l10n.errorTransferring(e.toString()))),
-      );
+      if (mounted) {
+        messenger.showSnackBar(
+          SnackBar(content: Text(l10n.errorTransferring(e.toString()))),
+        );
+      }
     }
   }
 
@@ -281,18 +267,16 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
       ),
     );
 
-    final paths = filesToDownload.map((i) {
-      return (state.currentPath.isNotEmpty &&
-              !i.path.startsWith(state.currentPath))
-          ? '${state.currentPath}/${i.path}'
-          : i.path;
-    }).toList();
+    final paths = filesToDownload
+        .map((i) => resolveRemoteItemPath(i.path, state.currentPath))
+        .toList();
 
     try {
       final jobs = await ref.read(transferProvider.notifier).downloadFiles(
             srcRemote: currentRemote,
             srcPaths: paths,
           );
+      if (!mounted) return;
       ref.read(widget.provider.notifier).clearSelection();
 
       messenger.showSnackBar(
@@ -305,9 +289,11 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
         ),
       );
     } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(content: Text(l10n.errorStartingDownload(e.toString()))),
-      );
+      if (mounted) {
+        messenger.showSnackBar(
+          SnackBar(content: Text(l10n.errorStartingDownload(e.toString()))),
+        );
+      }
     }
   }
 
@@ -351,7 +337,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
       shouldDelete = confirmed == true;
     }
 
-    if (shouldDelete) {
+    if (shouldDelete && mounted) {
       try {
         await ref.read(widget.provider.notifier).deleteSelected();
         if (mounted) {
@@ -557,11 +543,14 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
             dstPath: targetPath,
             isMove: data.isMove,
           );
+      if (!mounted) return;
       await ref.read(widget.provider.notifier).refresh();
     } catch (e) {
-      messenger.showSnackBar(
-        SnackBar(content: Text(l10n.errorDragDrop(e.toString()))),
-      );
+      if (mounted) {
+        messenger.showSnackBar(
+          SnackBar(content: Text(l10n.errorDragDrop(e.toString()))),
+        );
+      }
     }
   }
 
@@ -699,6 +688,8 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
         !_isGlobalSearch &&
         !state.isSearching) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (ref.read(widget.provider).currentRemote != null) return;
         // If secondary pane, try picking a remote different from primary if available
         if (widget.oppositeProvider != null) {
           final oppRemote = ref.read(widget.oppositeProvider!).currentRemote;
@@ -724,9 +715,10 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
       });
     }
 
+    final displayItems = state.displayItems;
     final isSelectionMode = state.isSelectionMode;
-    final allSelected = state.selectedCount == state.displayItems.length &&
-        state.displayItems.isNotEmpty;
+    final allSelected = state.selectedCount == displayItems.length &&
+        displayItems.isNotEmpty;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1220,7 +1212,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                           ),
                           PopupMenuItem(
                             value: 'select',
-                            enabled: state.displayItems.isNotEmpty,
+                            enabled: displayItems.isNotEmpty,
                             child: Row(
                               children: [
                                 const Icon(Icons.checklist_rounded, size: 20),
@@ -1335,7 +1327,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                       IconButton(
                         icon: const Icon(Icons.checklist_rounded, size: 20),
                         tooltip: l10n.multiSelection,
-                        onPressed: state.displayItems.isEmpty
+                        onPressed: displayItems.isEmpty
                             ? null
                             : () {
                                 ref
@@ -1793,6 +1785,8 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
     }
 
     final items = state.displayItems;
+    final selectedItems =
+        state.isSelectionMode ? state.selectedItems : const <CloudItem>[];
 
     if (items.isEmpty) {
       return Center(
@@ -1824,8 +1818,8 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
           final item = items[index];
           final isSelected = state.selectedPaths.contains(item.path);
 
-          final dragItems = isSelected && state.selectedItems.isNotEmpty
-              ? state.selectedItems
+          final dragItems = isSelected && selectedItems.isNotEmpty
+              ? selectedItems
               : [item];
 
           final dragData = PaneDragData(
@@ -1963,8 +1957,8 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
         final item = items[index];
         final isSelected = state.selectedPaths.contains(item.path);
 
-        final dragItems = isSelected && state.selectedItems.isNotEmpty
-            ? state.selectedItems
+        final dragItems = isSelected && selectedItems.isNotEmpty
+            ? selectedItems
             : [item];
 
         final dragData = PaneDragData(
@@ -2362,6 +2356,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                 dstRemote: oppositeState.currentRemote!,
                 dstPath: oppositeState.currentPath,
               );
+          if (!mounted) return;
           await ref.read(widget.oppositeProvider!.notifier).refresh();
         }
       case 'move_to_opposite':
@@ -2385,6 +2380,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                 dstPath: oppositeState.currentPath,
                 isMove: true,
               );
+          if (!mounted) return;
           await ref.read(widget.oppositeProvider!.notifier).refresh();
         }
       case 'copy':
@@ -2398,38 +2394,20 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
           SnackBar(content: Text(l10n.itemCutToClipboard(item.name))),
         );
       case 'rename':
-        final controller = TextEditingController(text: item.name);
-        final confirmed = await showDialog<bool>(
+        final renamed = await showDialog<String>(
           context: context,
-          builder: (ctx) => AlertDialog(
-            title: Text(item.isDir ? l10n.renameFolderTitle : l10n.renameFileTitle),
-            content: TextField(
-              controller: controller,
-              autofocus: true,
-              decoration: InputDecoration(
-                labelText: l10n.newNameLabel,
-                border: const OutlineInputBorder(),
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(false),
-                child: Text(l10n.cancel),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(ctx).pop(true),
-                child: Text(l10n.rename),
-              ),
-            ],
+          builder: (ctx) => _TextPromptDialog(
+            title: item.isDir ? l10n.renameFolderTitle : l10n.renameFileTitle,
+            labelText: l10n.newNameLabel,
+            confirmLabel: l10n.rename,
+            initialText: item.name,
           ),
         );
-        if (confirmed == true &&
-            controller.text.trim().isNotEmpty &&
-            controller.text != item.name) {
+        if (!mounted || renamed == null) return;
+        final trimmed = renamed.trim();
+        if (trimmed.isNotEmpty && trimmed != item.name) {
           try {
-            await ref
-                .read(widget.provider.notifier)
-                .renameItem(item, controller.text.trim());
+            await ref.read(widget.provider.notifier).renameItem(item, trimmed);
           } catch (e) {
             if (context.mounted) {
               ScaffoldMessenger.of(context).showSnackBar(
@@ -2553,6 +2531,66 @@ class _FolderHoverPrefetchRegionState
       },
       onExit: (_) => _cancelTimer(),
       child: widget.child,
+    );
+  }
+}
+
+/// Reusable text-input dialog that owns and properly disposes its
+/// [TextEditingController].
+class _TextPromptDialog extends StatefulWidget {
+  const _TextPromptDialog({
+    required this.title,
+    required this.labelText,
+    required this.confirmLabel,
+    this.initialText = '',
+  });
+
+  final String title;
+  final String labelText;
+  final String confirmLabel;
+  final String initialText;
+
+  @override
+  State<_TextPromptDialog> createState() => _TextPromptDialogState();
+}
+
+class _TextPromptDialogState extends State<_TextPromptDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialText,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() => Navigator.of(context).pop(_controller.text);
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        onSubmitted: (_) => _submit(),
+        decoration: InputDecoration(
+          labelText: widget.labelText,
+          border: const OutlineInputBorder(),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: Text(widget.confirmLabel),
+        ),
+      ],
     );
   }
 }

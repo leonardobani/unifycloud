@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -68,6 +69,13 @@ class DeviceMountsService {
   final String? homeDirOverride;
   final String? platformOverride;
 
+  static final RegExp _trailingSlashRegex = RegExp(r'/+$');
+  static final RegExp _whitespaceRegex = RegExp(r'\s+');
+  static final RegExp _nvmeOrMmcRegex = RegExp(r'^((?:nvme\d+n\d+)|(?:mmcblk\d+))');
+  static final RegExp _sdBlockRegex = RegExp(r'^([a-z]+)\d*$');
+  static final RegExp _nonAlphaNumRegex = RegExp('[^a-z0-9]+');
+  static final RegExp _edgeUnderscoreRegex = RegExp(r'^_+|_+$');
+
   String get _platform {
     if (platformOverride != null) return platformOverride!;
     if (kIsWeb) return 'web';
@@ -77,19 +85,23 @@ class DeviceMountsService {
   String? get _homeDir {
     final raw = homeDirOverride ?? Platform.environment['HOME'];
     if (raw == null || raw.trim().isEmpty) return null;
-    return raw.trim().replaceAll(RegExp(r'/+$'), '');
+    return raw.trim().replaceAll(_trailingSlashRegex, '');
   }
 
   static Future<String> _defaultReadLinuxMounts() async {
-    final file = File('/proc/mounts');
-    if (!file.existsSync()) return '';
-    return file.readAsString();
+    return Isolate.run(() {
+      final file = File('/proc/mounts');
+      if (!file.existsSync()) return '';
+      return file.readAsStringSync();
+    });
   }
 
   static Future<String> _defaultReadLinuxMountInfo() async {
-    final file = File('/proc/self/mountinfo');
-    if (!file.existsSync()) return '';
-    return file.readAsString();
+    return Isolate.run(() {
+      final file = File('/proc/self/mountinfo');
+      if (!file.existsSync()) return '';
+      return file.readAsStringSync();
+    });
   }
 
   static bool _defaultIsDirectory(String path) {
@@ -103,7 +115,12 @@ class DeviceMountsService {
   static Future<bool> _defaultIsWritable(String path) async {
     try {
       if (Platform.isLinux || Platform.isMacOS) {
-        final res = await Process.run('test', ['-w', path]);
+        final stat = await FileStat.stat(path);
+        if (stat.type == FileSystemEntityType.notFound) return false;
+        // Fast path: world-writable directories skip spawning a subprocess
+        if ((stat.mode & 0x002) != 0) return true;
+        final res = await Process.run('test', ['-w', path])
+            .timeout(const Duration(seconds: 2));
         return res.exitCode == 0;
       }
       return true;
@@ -115,7 +132,7 @@ class DeviceMountsService {
   static Future<String?> _defaultReadSysfsFile(String path) async {
     try {
       final file = File(path);
-      if (!file.existsSync()) return null;
+      if (!await file.exists()) return null;
       return (await file.readAsString()).trim();
     } catch (_) {
       return null;
@@ -123,29 +140,33 @@ class DeviceMountsService {
   }
 
   static Future<List<String>> _defaultListMacVolumes() async {
-    final volumesDir = Directory('/Volumes');
-    if (!volumesDir.existsSync()) return const [];
-    final paths = <String>[];
-    await for (final entity in volumesDir.list(followLinks: false)) {
-      if (entity is Directory) {
-        paths.add(entity.path);
+    return Isolate.run(() {
+      final volumesDir = Directory('/Volumes');
+      if (!volumesDir.existsSync()) return const <String>[];
+      final paths = <String>[];
+      for (final entity in volumesDir.listSync(followLinks: false)) {
+        if (entity is Directory) {
+          paths.add(entity.path);
+        }
       }
-    }
-    return paths;
+      return paths;
+    });
   }
 
   static Future<List<String>> _defaultListWindowsDrives() async {
-    final drives = <String>[];
-    for (var code = 65; code <= 90; code++) {
-      final letter = String.fromCharCode(code);
-      final root = '$letter:\\';
-      try {
-        if (Directory(root).existsSync()) {
-          drives.add(root);
-        }
-      } catch (_) {}
-    }
-    return drives;
+    return Isolate.run(() {
+      final drives = <String>[];
+      for (var code = 65; code <= 90; code++) {
+        final letter = String.fromCharCode(code);
+        final root = '$letter:\\';
+        try {
+          if (Directory(root).existsSync()) {
+            drives.add(root);
+          }
+        } catch (_) {}
+      }
+      return drives;
+    });
   }
 
   /// Discovers mounted storage volumes on the host OS.
@@ -245,20 +266,33 @@ class DeviceMountsService {
       }
     }
 
+    final uniqueCandidates = <_LinuxMountCandidate>[];
     final seenPaths = <String>{};
+    for (final c in bestByPartition.values) {
+      if (seenPaths.add(c.mountPath)) {
+        uniqueCandidates.add(c);
+      }
+    }
+
+    // Probe writability and block-device classification concurrently.
+    final probed = await Future.wait(
+      uniqueCandidates.map((c) async {
+        final writable = !c.isReadOnly && await _isWritable(c.mountPath);
+        final isEditable = !c.isReadOnly && writable;
+        if (!includeReadOnlyAndSystem && (!isEditable || c.isSystemMount)) {
+          return null;
+        }
+        final kind = await _classifyLinuxDevice(c.device, c.mountPath, homeDir);
+        return (candidate: c, isEditable: isEditable, kind: kind);
+      }),
+    );
+
     final usedRemoteNames = <String>{};
     final mounts = <DeviceMount>[];
-
-    for (final c in bestByPartition.values) {
-      if (!seenPaths.add(c.mountPath)) continue;
-
-      final writable = !c.isReadOnly && await _isWritable(c.mountPath);
-      final isEditable = !c.isReadOnly && writable;
-      if (!includeReadOnlyAndSystem && (!isEditable || c.isSystemMount)) {
-        continue;
-      }
-
-      final kind = await _classifyLinuxDevice(c.device, c.mountPath, homeDir);
+    for (final entry in probed) {
+      if (entry == null) continue;
+      final c = entry.candidate;
+      final kind = entry.kind;
       final label = _buildLinuxLabel(c.mountPath, kind, homeDir);
       final remoteName = _uniqueRemoteName(
         base: _isHomeMountPath(c.mountPath, homeDir)
@@ -277,7 +311,7 @@ class DeviceMountsService {
           isRemovable:
               kind == DeviceMountKind.usb || kind == DeviceMountKind.sdCard,
           isReadOnly: c.isReadOnly,
-          isEditable: isEditable,
+          isEditable: entry.isEditable,
           isSystemMount: c.isSystemMount,
           filesystem: c.fsType,
         ),
@@ -293,8 +327,8 @@ class DeviceMountsService {
     final sepIdx = trimmed.indexOf(' - ');
     if (sepIdx <= 0) return null;
 
-    final left = trimmed.substring(0, sepIdx).split(RegExp(r'\s+'));
-    final right = trimmed.substring(sepIdx + 3).split(RegExp(r'\s+'));
+    final left = trimmed.substring(0, sepIdx).split(_whitespaceRegex);
+    final right = trimmed.substring(sepIdx + 3).split(_whitespaceRegex);
     if (left.length < 6 || right.length < 2) return null;
 
     final majorMinor = left[2];
@@ -316,7 +350,7 @@ class DeviceMountsService {
   _LinuxMountCandidate? _parseProcMountsLine(String line, {String? homeDir}) {
     final trimmed = line.trim();
     if (trimmed.isEmpty) return null;
-    final parts = trimmed.split(RegExp(r'\s+'));
+    final parts = trimmed.split(_whitespaceRegex);
     if (parts.length < 4) return null;
 
     final device = _unescapeProcMount(parts[0]);
@@ -523,11 +557,10 @@ class DeviceMountsService {
     if (!device.startsWith('/dev/')) return null;
     final name = device.substring(5);
     if (name.startsWith('nvme') || name.startsWith('mmcblk')) {
-      final match =
-          RegExp(r'^((?:nvme\d+n\d+)|(?:mmcblk\d+))').firstMatch(name);
+      final match = _nvmeOrMmcRegex.firstMatch(name);
       return match?.group(1);
     }
-    final match = RegExp(r'^([a-z]+)\d*$').firstMatch(name);
+    final match = _sdBlockRegex.firstMatch(name);
     return match?.group(1);
   }
 
@@ -727,8 +760,8 @@ class DeviceMountsService {
   }) {
     final sanitized = base
         .toLowerCase()
-        .replaceAll(RegExp('[^a-z0-9]+'), '_')
-        .replaceAll(RegExp(r'^_+|_+$'), '');
+        .replaceAll(_nonAlphaNumRegex, '_')
+        .replaceAll(_edgeUnderscoreRegex, '');
     final slug = sanitized.isEmpty ? 'disk' : sanitized;
     var candidate = '$kDeviceMountRemotePrefix$slug';
     var suffix = 2;

@@ -838,7 +838,8 @@ class _PinnedFavoritesCard extends ConsumerWidget {
 
   void _handleTap(BuildContext context, WidgetRef ref, FavoriteItem fav) {
     final l10n = context.l10n;
-    final remoteExists = remotes.any((r) => r.name == fav.remote);
+    final remoteExists = remotes.any((r) => r.name == fav.remote) ||
+        ref.read(deviceMountsProvider).findByRemoteName(fav.remote) != null;
     if (!isLoadingRemotes && !remoteExists) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(l10n.remoteNotConnected(fav.remote))),

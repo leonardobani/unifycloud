@@ -201,8 +201,10 @@ class TransferJob {
     );
   }
 
+  static final RegExp _pathSepRegex = RegExp(r'[/\\]');
+
   String get fileName {
-    final parts = srcPath.split(RegExp(r'[/\\]'));
+    final parts = srcPath.split(_pathSepRegex);
     return parts.isNotEmpty ? parts.last : srcPath;
   }
 

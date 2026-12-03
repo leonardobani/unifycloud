@@ -73,18 +73,9 @@ function Upload-PackageFile([string]$LocalPath) {
     $uploadUrl = "$PackageBase/$([uri]::EscapeDataString($fileName))"
     Write-Host "==> Uploading $fileName to GitLab Generic Package Registry..." -ForegroundColor Cyan
 
-    $curlCmd = Get-Command "curl.exe" -ErrorAction SilentlyContinue
-    if ($curlCmd) {
-        & curl.exe --fail --silent --show-error `
-            --header "PRIVATE-TOKEN: $Token" `
-            --upload-file $LocalPath `
-            $uploadUrl | Out-Null
-        if ($LASTEXITCODE -ne 0) {
-            throw "curl upload failed for $fileName (exit code $LASTEXITCODE)"
-        }
-    } else {
-        Invoke-RestMethod -Method Put -Uri $uploadUrl -Headers $Headers -InFile $LocalPath -ContentType "application/octet-stream" | Out-Null
-    }
+    # Use Invoke-RestMethod with -Headers directly instead of spawning curl.exe with
+    # the token in command-line arguments (which would be visible in process auditing).
+    Invoke-RestMethod -Method Put -Uri $uploadUrl -Headers $Headers -InFile $LocalPath -ContentType "application/octet-stream" | Out-Null
     Write-Host "  [OK] Uploaded $fileName" -ForegroundColor Green
     return $uploadUrl
 }

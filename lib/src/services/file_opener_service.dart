@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:open_filex/open_filex.dart';
@@ -11,10 +13,12 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../l10n/l10n_extension.dart';
 import '../models/cloud_models.dart';
 import '../models/device_mount.dart';
+import '../models/settings_models.dart';
 import '../models/transfer_models.dart';
 import '../providers/cloud_accounts_provider.dart';
 import '../providers/device_mounts_provider.dart';
 import '../providers/file_explorer_provider.dart';
+import '../providers/settings_provider.dart';
 import 'rclone_service.dart';
 
 /// Riverpod provider for [FileOpenerService].
@@ -25,17 +29,39 @@ final fileOpenerServiceProvider = Provider<FileOpenerService>((ref) {
   );
 });
 
+/// Snapshot of disk usage for the regular (non-vault) preview cache directory.
+class PreviewCacheStats {
+  const PreviewCacheStats({
+    required this.fileCount,
+    required this.totalBytes,
+  });
+
+  final int fileCount;
+  final int totalBytes;
+}
+
+class _OpenOperationToken {
+  String? jobId;
+  File? partialFile;
+  bool cancelled = false;
+}
+
+final RegExp _leadingSlashRegex = RegExp('^/+');
+final RegExp _trailingSlashRegex = RegExp(r'/+$');
+final RegExp _unsafeRemoteCharRegex = RegExp('[^a-zA-Z0-9_-]');
+
 /// Resolves the canonical remote path for a file item given the current directory path.
 ///
 /// Ensures no redundant leading slashes, and avoids duplicating folder prefixes
 /// (e.g. currentPath="/Photos" and item.path="Photos/img.png" remains "Photos/img.png").
 String resolveRemoteItemPath(String itemPath, [String? currentPath]) {
-  final cleanItem = itemPath.replaceAll(RegExp('^/+'), '');
+  final cleanItem = itemPath.replaceAll(_leadingSlashRegex, '');
   if (currentPath == null || currentPath.trim().isEmpty) {
     return cleanItem;
   }
-  final cleanCurrent =
-      currentPath.replaceAll(RegExp('^/+'), '').replaceAll(RegExp(r'/+$'), '');
+  final cleanCurrent = currentPath
+      .replaceAll(_leadingSlashRegex, '')
+      .replaceAll(_trailingSlashRegex, '');
   if (cleanCurrent.isEmpty) {
     return cleanItem;
   }
@@ -49,7 +75,7 @@ String resolveRemoteItemPath(String itemPath, [String? currentPath]) {
 /// path traversal (`../`), null bytes, or directory escape.
 String sanitizeLocalFileName(String rawName, {String fallback = 'file'}) {
   final normalized = rawName.replaceAll('\x00', '').replaceAll(r'\', '/');
-  final stripped = normalized.replaceAll(RegExp(r'/+$'), '');
+  final stripped = normalized.replaceAll(_trailingSlashRegex, '');
   final base = p.posix.basename(stripped).trim();
   if (base.isEmpty || base == '.' || base == '..') {
     return fallback;
@@ -60,21 +86,39 @@ String sanitizeLocalFileName(String rawName, {String fallback = 'file'}) {
 /// Service responsible for downloading files to a local preview cache and opening them
 /// using the host platform's default application.
 class FileOpenerService {
-
   FileOpenerService({
     required this.rcloneService,
     this.ref,
     Future<Directory> Function()? getTempDir,
+    Future<Directory> Function()? getVaultTempDir,
     Future<OpenResult> Function(String filePath)? openFile,
+    DateTime Function()? clock,
   })  : _getTempDir = getTempDir ?? _defaultCacheDir,
-        _openFile = openFile ?? openSystemFile;
+        _getVaultTempDir = getVaultTempDir ?? _defaultVaultTempDir,
+        _openFile = openFile ?? openSystemFile,
+        _clock = clock ?? DateTime.now;
+
+  static const String regularCacheFolderName = 'unifycloud_previews';
+  static const String vaultCacheFolderName = 'unifycloud_vault_previews';
+
   final RcloneService rcloneService;
   final Ref? ref;
   final Future<Directory> Function() _getTempDir;
+  final Future<Directory> Function() _getVaultTempDir;
   final Future<OpenResult> Function(String filePath) _openFile;
+  final DateTime Function() _clock;
+
+  _OpenOperationToken? _currentOperation;
 
   static Future<Directory> _defaultCacheDir() async {
     if (Platform.isLinux) {
+      final xdgCache = Platform.environment['XDG_CACHE_HOME']?.trim() ?? '';
+      if (xdgCache.isNotEmpty) {
+        final xdgDir = Directory(xdgCache);
+        if (xdgDir.existsSync()) {
+          return xdgDir;
+        }
+      }
       final home = Platform.environment['HOME'] ?? '';
       if (home.isNotEmpty && Directory(home).existsSync()) {
         final cacheDir = Directory(p.join(home, '.cache'));
@@ -86,6 +130,25 @@ class FileOpenerService {
     return getTemporaryDirectory();
   }
 
+  static Future<Directory> _defaultVaultTempDir() async {
+    if (Platform.isLinux ||
+        Platform.isMacOS ||
+        Platform.isWindows ||
+        Platform.environment.containsKey('FLUTTER_TEST')) {
+      return Directory.systemTemp;
+    }
+    return getTemporaryDirectory();
+  }
+
+  static Future<void> _restrictPosixDirectoryPermissions(Directory dir) async {
+    if (Platform.isLinux || Platform.isMacOS || Platform.isAndroid) {
+      try {
+        await Process.run('chmod', ['700', dir.path])
+            .timeout(const Duration(seconds: 2));
+      } catch (_) {}
+    }
+  }
+
   /// Checks whether a [CloudItem] is a PDF file based on its name or mimeType.
   static bool isPdf(CloudItem item) {
     final name = item.name.toLowerCase();
@@ -95,9 +158,43 @@ class FileOpenerService {
         item.mimeType?.toLowerCase() == 'application/pdf';
   }
 
-  static Future<bool> _tryLaunchProcess(String executable, List<String> arguments) async {
+  static Future<bool> _executableExists(String executable) async {
+    if (executable.contains('/') || executable.contains(r'\')) {
+      return File(executable).exists();
+    }
+    final pathEnv = Platform.environment['PATH'] ?? '';
+    if (pathEnv.isEmpty) return false;
+    final sep = Platform.isWindows ? ';' : ':';
+    for (final dir in pathEnv.split(sep)) {
+      if (dir.isEmpty) continue;
+      if (await File(p.join(dir, executable)).exists()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static Future<bool> _tryLaunchProcess(
+    String executable,
+    List<String> arguments, {
+    bool detached = false,
+  }) async {
     try {
+      if (!await _executableExists(executable)) {
+        return false;
+      }
+      if (detached) {
+        await Process.start(
+          executable,
+          arguments,
+          mode: ProcessStartMode.detached,
+        );
+        return true;
+      }
       final process = await Process.start(executable, arguments);
+      // Drain pipes so launched desktop openers cannot deadlock on full OS pipe buffers.
+      unawaited(process.stdout.drain<void>().catchError((_) {}));
+      unawaited(process.stderr.drain<void>().catchError((_) {}));
       final exitCode = await process.exitCode.timeout(
         const Duration(milliseconds: 700),
         onTimeout: () => 0, // Process stayed running (GUI application launched)
@@ -109,18 +206,6 @@ class FileOpenerService {
   }
 
   /// Opens a file with the system default application across platforms.
-  ///
-  /// On Linux:
-  /// 1. Tries desktop launchers (`/usr/local/bin/xdg-open`, `/usr/bin/distrobox-host-exec xdg-open`,
-  ///    `/usr/bin/gio open`, `gio open`, `xdg-open`).
-  /// 2. Tries `launchUrl(Uri.file(filePath))` (GTK / Portal via url_launcher).
-  /// 3. For PDF files (or when desktop has no default registered PDF handler), automatically
-  ///    falls back to installed system web browsers or standalone viewers (Chrome, Chromium,
-  ///    Firefox, Brave, Edge, Evince, Okular, etc., natively and via host-spawn).
-  /// 4. Falls back to [OpenFilex.open].
-  ///
-  /// On other platforms (Android, iOS, macOS, Windows):
-  /// Uses [OpenFilex.open] to trigger the platform's native intent / controller / handler.
   static Future<OpenResult> openSystemFile(String filePath) async {
     if (Platform.isLinux) {
       final safePath = p.canonicalize(filePath);
@@ -154,8 +239,7 @@ class FileOpenerService {
         }
       } catch (_) {}
 
-      // 3. For PDF files: fallback to dedicated viewers and web browsers
-      // (web browsers have built-in high performance PDF viewers)
+      // 3. For PDF files: fallback to dedicated viewers and web browsers (spawned detached)
       if (isPdfFile) {
         final pdfViewers = [
           'evince',
@@ -176,10 +260,13 @@ class FileOpenerService {
         ];
 
         for (final viewer in pdfViewers) {
-          if (await _tryLaunchProcess(viewer, [safePath])) {
+          if (await _tryLaunchProcess(viewer, [safePath], detached: true)) {
             return OpenResult();
           }
-          if (await _tryLaunchProcess('/usr/bin/distrobox-host-exec', [viewer, safePath])) {
+          if (await _tryLaunchProcess(
+            '/usr/bin/distrobox-host-exec',
+            [viewer, safePath],
+          )) {
             return OpenResult();
           }
         }
@@ -206,23 +293,228 @@ class FileOpenerService {
     }
   }
 
-  /// Returns the target cached file in the temporary directory for a given remote and item.
+  bool _isCryptRemote(String remote) {
+    final trimmed = remote.trim();
+    if (trimmed.isEmpty || ref == null) return false;
+    try {
+      final remotes = ref!.read(cloudAccountsProvider).remotes;
+      final match = remotes.where((r) => r.name == trimmed).firstOrNull;
+      return match != null && match.type.toLowerCase() == 'crypt';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Returns the target cached file for a given remote and item.
+  ///
+  /// Uses a short SHA-256 hash of `(remote, fullSrcPath)` as a subfolder so
+  /// identical filenames in different directories never collide.
+  /// Decrypted `crypt` vault files are isolated inside a `0700` ephemeral temp
+  /// directory separate from regular cloud previews.
   Future<File> getCachedFile({
     required String remote,
     required CloudItem item,
+    String? fullSrcPath,
+    bool? isCryptVaultOverride,
   }) async {
-    final tempDir = await _getTempDir();
-    final sanitizedRemote = remote.replaceAll(RegExp('[^a-zA-Z0-9_-]'), '_');
-    final previewDir = Directory(p.join(tempDir.path, 'unifycloud_previews', sanitizedRemote));
+    final isVault = isCryptVaultOverride ?? _isCryptRemote(remote);
+    final baseDir = isVault ? await _getVaultTempDir() : await _getTempDir();
+    final rootFolder =
+        isVault ? vaultCacheFolderName : regularCacheFolderName;
+
+    final rootDir = Directory(p.join(baseDir.path, rootFolder));
+    if (!rootDir.existsSync()) {
+      rootDir.createSync(recursive: true);
+      if (isVault) {
+        unawaited(_restrictPosixDirectoryPermissions(rootDir));
+      }
+    }
+
+    final sanitizedRemote =
+        remote.replaceAll(_unsafeRemoteCharRegex, '_');
+    final canonicalKey =
+        '${remote.trim()}::${(fullSrcPath ?? item.path).trim()}';
+    final pathHash =
+        sha256.convert(utf8.encode(canonicalKey)).toString().substring(0, 12);
+
+    final previewDir = Directory(
+      p.join(rootDir.path, sanitizedRemote, pathHash),
+    );
     if (!previewDir.existsSync()) {
       previewDir.createSync(recursive: true);
     }
+
     final safeName = sanitizeLocalFileName(item.name, fallback: 'preview_file');
     final candidatePath = p.normalize(p.join(previewDir.path, safeName));
     if (!p.isWithin(previewDir.path, candidatePath)) {
       throw ArgumentError('Invalid file name for preview cache: ${item.name}');
     }
     return File(candidatePath);
+  }
+
+  /// Deletes all decrypted ephemeral previews stored for Crypt vaults.
+  Future<void> clearVaultPreviews() async {
+    try {
+      final baseDir = await _getVaultTempDir();
+      final vaultDir = Directory(p.join(baseDir.path, vaultCacheFolderName));
+      if (!vaultDir.existsSync()) return;
+      await vaultDir.delete(recursive: true);
+    } catch (_) {}
+  }
+
+  /// Deletes all cached regular (non-vault) cloud preview files.
+  Future<void> clearRegularPreviews() async {
+    try {
+      final baseDir = await _getTempDir();
+      final regularDir =
+          Directory(p.join(baseDir.path, regularCacheFolderName));
+      if (!regularDir.existsSync()) return;
+      await regularDir.delete(recursive: true);
+    } catch (_) {}
+  }
+
+  /// Deletes both regular cloud previews and Crypt vault previews from disk.
+  Future<void> clearAllPreviews() async {
+    await Future.wait([
+      clearRegularPreviews(),
+      clearVaultPreviews(),
+    ]);
+  }
+
+  /// Computes current file count and total bytes of regular cached previews.
+  Future<PreviewCacheStats> getRegularPreviewCacheStats() async {
+    try {
+      final baseDir = await _getTempDir();
+      final regularDir =
+          Directory(p.join(baseDir.path, regularCacheFolderName));
+      if (!await regularDir.exists()) {
+        return const PreviewCacheStats(fileCount: 0, totalBytes: 0);
+      }
+      var count = 0;
+      var totalBytes = 0;
+      await for (final entity
+          in regularDir.list(recursive: true, followLinks: false)) {
+        if (entity is File) {
+          try {
+            final stat = await entity.stat();
+            count++;
+            totalBytes += stat.size;
+          } catch (_) {}
+        }
+      }
+      return PreviewCacheStats(fileCount: count, totalBytes: totalBytes);
+    } catch (_) {
+      return const PreviewCacheStats(fileCount: 0, totalBytes: 0);
+    }
+  }
+
+  /// Enforces the user's preview cache eviction policy (time-based TTL or size-based LRU)
+  /// on the regular cloud preview cache directory.
+  Future<void> enforcePreviewCachePolicy({
+    PreviewCacheEvictionMode? mode,
+    int? maxAgeHours,
+    int? maxSizeMb,
+    int? maxBytesOverride,
+  }) async {
+    try {
+      final settings = ref != null ? _safeReadSettings() : const AppSettings();
+      final effectiveMode = mode ?? settings.previewCacheEvictionMode;
+      final effectiveAgeHours =
+          (maxAgeHours ?? settings.previewCacheMaxAgeHours).clamp(
+        AppSettings.minPreviewCacheAgeHours,
+        AppSettings.maxPreviewCacheAgeHours,
+      );
+      final effectiveMaxBytes = maxBytesOverride ??
+          ((maxSizeMb ?? settings.previewCacheMaxSizeMb).clamp(
+                AppSettings.minPreviewCacheSizeMb,
+                AppSettings.maxPreviewCacheSizeMb,
+              ) *
+              1024 *
+              1024);
+
+      final baseDir = await _getTempDir();
+      final regularDir =
+          Directory(p.join(baseDir.path, regularCacheFolderName));
+      if (!await regularDir.exists()) return;
+
+      final entries = <({File file, int size, DateTime modified})>[];
+      await for (final entity
+          in regularDir.list(recursive: true, followLinks: false)) {
+        if (entity is File) {
+          try {
+            final stat = await entity.stat();
+            entries.add((
+              file: entity,
+              size: stat.size,
+              modified: stat.modified,
+            ));
+          } catch (_) {}
+        }
+      }
+
+      if (entries.isEmpty) {
+        await _pruneEmptyDirectories(regularDir);
+        return;
+      }
+
+      if (effectiveMode == PreviewCacheEvictionMode.time) {
+        final cutoff = _clock().subtract(Duration(hours: effectiveAgeHours));
+        for (final entry in entries) {
+          if (entry.modified.isBefore(cutoff)) {
+            try {
+              await entry.file.delete();
+            } catch (_) {}
+          }
+        }
+      } else {
+        var totalBytes = 0;
+        for (final entry in entries) {
+          totalBytes += entry.size;
+        }
+        if (totalBytes > effectiveMaxBytes) {
+          // Oldest-modified first (LRU)
+          entries.sort((a, b) => a.modified.compareTo(b.modified));
+          for (final entry in entries) {
+            if (totalBytes <= effectiveMaxBytes) break;
+            try {
+              await entry.file.delete();
+              totalBytes -= entry.size;
+            } catch (_) {}
+          }
+        }
+      }
+
+      await _pruneEmptyDirectories(regularDir);
+    } catch (_) {}
+  }
+
+  AppSettings _safeReadSettings() {
+    try {
+      return ref!.read(settingsProvider);
+    } catch (_) {
+      return const AppSettings();
+    }
+  }
+
+  static Future<void> _pruneEmptyDirectories(Directory root) async {
+    try {
+      final dirs = <Directory>[];
+      await for (final entity
+          in root.list(recursive: true, followLinks: false)) {
+        if (entity is Directory) {
+          dirs.add(entity);
+        }
+      }
+      // Deepest directories first so removing leaf dirs allows parents to empty.
+      dirs.sort((a, b) => b.path.length.compareTo(a.path.length));
+      for (final dir in dirs) {
+        try {
+          if (await dir.list(followLinks: false).isEmpty) {
+            await dir.delete();
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
   }
 
   bool _isLocalRemote(String remote) {
@@ -268,7 +560,11 @@ class FileOpenerService {
     return null;
   }
 
-  void _handleOpenResult(BuildContext? context, CloudItem item, OpenResult result) {
+  void _handleOpenResult(
+    BuildContext? context,
+    CloudItem item,
+    OpenResult result,
+  ) {
     if (context == null || !context.mounted) return;
 
     final l10n = context.l10n;
@@ -294,9 +590,10 @@ class FileOpenerService {
       case ResultType.fileNotFound:
       case ResultType.error:
         final rawMsg = result.message;
-        final displayMsg = (rawMsg.contains('there are some errors') || rawMsg.isEmpty)
-            ? l10n.noDefaultAppFound
-            : rawMsg;
+        final displayMsg =
+            (rawMsg.contains('there are some errors') || rawMsg.isEmpty)
+                ? l10n.noDefaultAppFound
+                : rawMsg;
         messenger.showSnackBar(
           SnackBar(
             content: Text(l10n.unableToOpenFile(displayMsg)),
@@ -305,16 +602,18 @@ class FileOpenerService {
     }
   }
 
-  String? _activeDownloadJobId;
-  File? _activeDownloadPartialFile;
-  bool _cancelRequested = false;
-
   /// Requests cancellation of any in-flight preview download initiated by [openCloudItem].
   Future<void> cancelCurrentOpen() async {
-    _cancelRequested = true;
-    final jobId = _activeDownloadJobId;
-    _activeDownloadJobId = null;
-    final partial = _activeDownloadPartialFile;
+    final token = _currentOperation;
+    if (token == null) return;
+    await _cancelToken(token);
+  }
+
+  Future<void> _cancelToken(_OpenOperationToken token) async {
+    token.cancelled = true;
+    final jobId = token.jobId;
+    token.jobId = null;
+    final partial = token.partialFile;
     if (jobId != null) {
       try {
         await rcloneService.cancelTransfer(jobId);
@@ -322,7 +621,7 @@ class FileOpenerService {
     }
     if (partial != null && partial.existsSync()) {
       try {
-        partial.deleteSync();
+        await partial.delete();
       } catch (_) {}
     }
   }
@@ -419,13 +718,13 @@ class FileOpenerService {
   }
 
   Future<bool> _downloadToPreviewCache({
+    required _OpenOperationToken token,
     required String remote,
     required String fullSrcPath,
     required File cachedFile,
   }) async {
-    _cancelRequested = false;
-    _activeDownloadPartialFile = cachedFile;
-    _activeDownloadJobId = null;
+    token.partialFile = cachedFile;
+    token.jobId = null;
 
     try {
       final job = await rcloneService.startTransfer(
@@ -434,30 +733,30 @@ class FileOpenerService {
         dstRemote: '',
         dstPath: cachedFile.path,
       );
-      _activeDownloadJobId = job.id;
+      token.jobId = job.id;
 
-      if (_cancelRequested) {
-        await cancelCurrentOpen();
+      if (token.cancelled) {
+        await _cancelToken(token);
         return false;
       }
 
-      while (!_cancelRequested) {
+      while (!token.cancelled) {
         await Future<void>.delayed(const Duration(milliseconds: 200));
-        if (_cancelRequested) {
-          await cancelCurrentOpen();
+        if (token.cancelled) {
+          await _cancelToken(token);
           return false;
         }
         final progress = await rcloneService.getTransferProgress(job.id);
         if (progress == null) {
-          return cachedFile.existsSync();
+          return await cachedFile.exists();
         }
         if (progress.status == TransferStatus.completed) {
           return true;
         }
         if (progress.status == TransferStatus.cancelled) {
-          if (cachedFile.existsSync()) {
+          if (await cachedFile.exists()) {
             try {
-              cachedFile.deleteSync();
+              await cachedFile.delete();
             } catch (_) {}
           }
           return false;
@@ -467,28 +766,53 @@ class FileOpenerService {
         }
       }
 
-      await cancelCurrentOpen();
+      await _cancelToken(token);
       return false;
     } finally {
-      _activeDownloadJobId = null;
-      _activeDownloadPartialFile = null;
+      token.jobId = null;
+      token.partialFile = null;
+    }
+  }
+
+  bool _isCacheValid(File cachedFile, CloudItem item) {
+    if (!cachedFile.existsSync()) return false;
+    try {
+      final stat = cachedFile.statSync();
+      if (item.size >= 0 && stat.size != item.size) {
+        return false;
+      }
+      final remoteModTime = item.modTime;
+      if (remoteModTime != null) {
+        // Re-download if the cloud file was modified after our cached copy was written.
+        final cachedUtc = stat.modified.toUtc();
+        final remoteUtc = remoteModTime.toUtc();
+        if (remoteUtc.isAfter(cachedUtc.add(const Duration(seconds: 2)))) {
+          return false;
+        }
+      }
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 
   /// Opens [item] using the system's preferred app.
   /// If the item is already on local disk, it opens it directly without copying.
-  /// If the item is on a remote cloud, it downloads it to the temporary preview cache first.
+  /// If the item is on a remote cloud, it downloads it to the preview cache first.
+  /// Files inside a `crypt` vault are isolated in an ephemeral `0700` temp directory.
   Future<void> openCloudItem({
     BuildContext? context,
     required CloudItem item,
     String? remote,
     String? currentPath,
-    bool isQuickPeek = false,
   }) async {
     if (item.isDir) return;
-    _cancelRequested = false;
 
-    final effectiveRemote = remote ?? ref?.read(fileExplorerProvider).currentRemote ?? '';
+    final token = _OpenOperationToken();
+    _currentOperation = token;
+
+    final effectiveRemote =
+        remote ?? ref?.read(fileExplorerProvider).currentRemote ?? '';
     final isLocal = _isLocalRemote(effectiveRemote);
 
     // 1. Check if item exists directly on local disk (including mounted roots)
@@ -496,7 +820,7 @@ class FileOpenerService {
     if (isLocal) {
       final mountRoot = _resolveLocalMountRoot(effectiveRemote);
       if (mountRoot != null) {
-        final rel = item.path.replaceAll(RegExp('^/+'), '');
+        final rel = item.path.replaceAll(_leadingSlashRegex, '');
         final mountedCandidate = p.join(mountRoot, rel);
         if (File(mountedCandidate).existsSync()) {
           localPath = mountedCandidate;
@@ -513,7 +837,8 @@ class FileOpenerService {
 
     // If local remote and path is relative, check if it's relative to currentPath
     if (localPath == null && isLocal) {
-      final activePath = currentPath ?? ref?.read(fileExplorerProvider).currentPath ?? '';
+      final activePath =
+          currentPath ?? ref?.read(fileExplorerProvider).currentPath ?? '';
       if (activePath.isNotEmpty) {
         final combined = p.join(activePath, item.name);
         if (File(combined).existsSync()) {
@@ -545,41 +870,58 @@ class FileOpenerService {
       return;
     }
 
-    final activePath = currentPath ?? ref?.read(fileExplorerProvider).currentPath ?? '';
+    final activePath =
+        currentPath ?? ref?.read(fileExplorerProvider).currentPath ?? '';
     final fullSrcPath = resolveRemoteItemPath(item.path, activePath);
+    final isVault = _isCryptRemote(effectiveRemote);
 
     try {
-      final cachedFile = await getCachedFile(remote: effectiveRemote, item: item);
+      final cachedFile = await getCachedFile(
+        remote: effectiveRemote,
+        item: item,
+        fullSrcPath: fullSrcPath,
+        isCryptVaultOverride: isVault,
+      );
 
-      // Check if file is already cached with identical size
-      final isCached = cachedFile.existsSync() && cachedFile.lengthSync() == item.size;
-
+      final isCached = _isCacheValid(cachedFile, item);
       if (!isCached) {
         final completed = await _downloadToPreviewCache(
+          token: token,
           remote: effectiveRemote,
           fullSrcPath: fullSrcPath,
           cachedFile: cachedFile,
         );
-        if (!completed || _cancelRequested) {
+        if (!completed || token.cancelled) {
           return;
         }
       }
 
-      if (_cancelRequested) return;
+      if (token.cancelled) return;
 
-      // Open with system application
+      // Update mtime on hit/write so LRU size eviction keeps recently opened previews.
+      if (!isVault) {
+        try {
+          await cachedFile.setLastModified(_clock());
+        } catch (_) {}
+        unawaited(enforcePreviewCachePolicy());
+      }
+
       final result = await _openFile(cachedFile.path);
       if (context != null && context.mounted) {
         _handleOpenResult(context, item, result);
       }
     } catch (e) {
-      if (_cancelRequested) return;
+      if (token.cancelled) return;
       if (context != null && context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(context.l10n.errorOpeningFile(e.toString())),
           ),
         );
+      }
+    } finally {
+      if (identical(_currentOperation, token)) {
+        _currentOperation = null;
       }
     }
   }

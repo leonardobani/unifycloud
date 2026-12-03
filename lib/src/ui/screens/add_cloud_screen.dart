@@ -44,7 +44,6 @@ class _AddCloudScreenState extends ConsumerState<AddCloudScreen> {
   final _hostController = TextEditingController();
   final _userController = TextEditingController();
   final _passController = TextEditingController();
-  final _pathController = TextEditingController();
   final _localRootController = TextEditingController();
 
   // Crypt (E2E Encryption) controllers & state
@@ -104,7 +103,6 @@ class _AddCloudScreenState extends ConsumerState<AddCloudScreen> {
     _hostController.dispose();
     _userController.dispose();
     _passController.dispose();
-    _pathController.dispose();
     _localRootController.dispose();
     _cryptTargetPathController.dispose();
     _cryptPasswordController.dispose();
@@ -337,7 +335,6 @@ class _AddCloudScreenState extends ConsumerState<AddCloudScreen> {
         options['access_key_id'] = _userController.text.trim();
         options['secret_access_key'] = _passController.text.trim();
       case 'local':
-        options['copy_links'] = 'true';
         if (_localRootController.text.trim().isNotEmpty) {
           options['root'] = _localRootController.text.trim();
         }
@@ -392,6 +389,7 @@ class _AddCloudScreenState extends ConsumerState<AddCloudScreen> {
             type: _selectedProvider,
             options: options,
           );
+      if (!mounted) return;
       if (_selectedProvider == 'local' && !ref.read(storageAccessProvider)) {
         await ref.read(storageAccessProvider.notifier).requestAccess();
       }
@@ -968,7 +966,7 @@ class _AddCloudScreenState extends ConsumerState<AddCloudScreen> {
                               try {
                                 // ignore: deprecated_member_use
                                 final dir = await FilePicker.getDirectoryPath();
-                                if (dir != null && dir.isNotEmpty) {
+                                if (mounted && dir != null && dir.isNotEmpty) {
                                   setState(() => _localRootController.text = dir);
                                 }
                               } catch (_) {}

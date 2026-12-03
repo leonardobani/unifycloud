@@ -366,7 +366,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get aboutUnifyCloud => 'O UnifyCloud';
 
   @override
-  String get appVersion => 'Wersja aplikacji: 1.0.1';
+  String get appVersion => 'Wersja aplikacji: 1.0.2';
 
   @override
   String get developerInfo => 'Twórca: Leonardo Bani (@leonardobani)';
@@ -2665,4 +2665,96 @@ class AppLocalizationsPl extends AppLocalizations {
   @override
   String get prefetchModeAggressiveDesc =>
       'Wstępnie ładuje więcej podfolderów i zagnieżdżonych poziomów dla najszybszego przeglądania.';
+
+  @override
+  String get previewCacheTitle => 'Polityka pamięci podręcznej podglądów';
+
+  @override
+  String get previewCacheSubtitle =>
+      'Wybierz sposób czyszczenia pobranych podglądów plików. Podglądy z zaszyfrowanych sejfów są zawsze izolowane i usuwane przy blokadzie lub zamknięciu.';
+
+  @override
+  String get previewCacheTriggerTime => 'Okres czasu';
+
+  @override
+  String get previewCacheTriggerSize => 'Rozmiar pamięci';
+
+  @override
+  String get previewCacheMaxAgeTitle => 'Przechowuj podglądy przez';
+
+  @override
+  String get previewCacheMaxAgeSubtitle =>
+      'Usuwa zapisane podglądy starsze niż wybrany okres';
+
+  @override
+  String get previewCacheMaxSizeTitle => 'Maksymalny rozmiar pamięci';
+
+  @override
+  String get previewCacheMaxSizeSubtitle =>
+      'Usuwa najstarsze podglądy po przekroczeniu tego limitu';
+
+  @override
+  String get previewCacheCustomOption => 'Własna wartość...';
+
+  @override
+  String get previewCacheCustomAgeDialogTitle => 'Własny czas przechowywania';
+
+  @override
+  String get previewCacheCustomAgeHint => 'Godziny (1–720)';
+
+  @override
+  String get previewCacheCustomAgeError =>
+      'Wpisz liczbę całkowitą od 1 do 720 godzin.';
+
+  @override
+  String get previewCacheCustomSizeDialogTitle =>
+      'Własny limit rozmiaru pamięci';
+
+  @override
+  String get previewCacheCustomSizeHint => 'Megabajty (25–10240)';
+
+  @override
+  String get previewCacheCustomSizeError =>
+      'Wpisz liczbę całkowitą od 25 do 10240 MB.';
+
+  @override
+  String get previewCacheClearButton => 'Wyczyść pamięć';
+
+  @override
+  String get previewCacheClearedFeedback =>
+      'Wyczyszczono pamięć podręczną podglądów';
+
+  @override
+  String previewCacheHoursValue(int hours) {
+    String _temp0 = intl.Intl.pluralLogic(
+      hours,
+      locale: localeName,
+      other: '$hours godzin',
+      many: '$hours godzin',
+      few: '$hours godziny',
+      one: '1 godzina',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String previewCacheDaysValue(int days) {
+    String _temp0 = intl.Intl.pluralLogic(
+      days,
+      locale: localeName,
+      other: '$days dni',
+      one: '1 dzień',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String previewCacheMbValue(int mb) {
+    return '$mb MB';
+  }
+
+  @override
+  String previewCacheGbValue(String gb) {
+    return '$gb GB';
+  }
 }

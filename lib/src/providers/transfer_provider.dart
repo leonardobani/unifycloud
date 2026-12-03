@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -17,14 +18,52 @@ import '../services/rclone_service.dart';
 import '../services/tray_service.dart';
 import 'settings_provider.dart';
 
-class TransferState {
+class _ActiveTransferMetrics {
+  const _ActiveTransferMetrics({
+    required this.activeTransfers,
+    required this.totalSpeed,
+    required this.averageProgress,
+  });
 
+  final List<TransferJob> activeTransfers;
+  final double totalSpeed;
+  final double averageProgress;
+}
+
+class TransferState {
   const TransferState({
     this.transfers = const [],
     this.isPolling = false,
   });
+
   final List<TransferJob> transfers;
   final bool isPolling;
+
+  static final Expando<_ActiveTransferMetrics> _metricsCache =
+      Expando<_ActiveTransferMetrics>('TransferState.metrics');
+
+  _ActiveTransferMetrics get _metrics {
+    final cached = _metricsCache[this];
+    if (cached != null) return cached;
+
+    final active = <TransferJob>[];
+    var speedSum = 0.0;
+    var pctSum = 0;
+    for (final t in transfers) {
+      if (t.isActive) {
+        active.add(t);
+        speedSum += t.speed;
+        pctSum += t.percentage;
+      }
+    }
+    final computed = _ActiveTransferMetrics(
+      activeTransfers: List<TransferJob>.unmodifiable(active),
+      totalSpeed: speedSum,
+      averageProgress: active.isEmpty ? 0.0 : pctSum / (active.length * 100),
+    );
+    _metricsCache[this] = computed;
+    return computed;
+  }
 
   TransferState copyWith({
     List<TransferJob>? transfers,
@@ -36,49 +75,80 @@ class TransferState {
     );
   }
 
-  List<TransferJob> get activeTransfers =>
-      transfers.where((t) => t.isActive).toList();
+  List<TransferJob> get activeTransfers => _metrics.activeTransfers;
 
-  int get activeCount => activeTransfers.length;
+  int get activeCount => _metrics.activeTransfers.length;
 
-  double get totalSpeed =>
-      activeTransfers.fold(0.0, (sum, t) => sum + t.speed);
+  double get totalSpeed => _metrics.totalSpeed;
 
   String get formattedTotalSpeed {
-    if (totalSpeed <= 0) return '0 B/s';
-    if (totalSpeed < 1024) return '${totalSpeed.toStringAsFixed(0)} B/s';
-    if (totalSpeed < 1024 * 1024) {
-      return '${(totalSpeed / 1024).toStringAsFixed(1)} KB/s';
+    final speed = totalSpeed;
+    if (speed <= 0) return '0 B/s';
+    if (speed < 1024) return '${speed.toStringAsFixed(0)} B/s';
+    if (speed < 1024 * 1024) {
+      return '${(speed / 1024).toStringAsFixed(1)} KB/s';
     }
-    if (totalSpeed < 1024 * 1024 * 1024) {
-      return '${(totalSpeed / (1024 * 1024)).toStringAsFixed(1)} MB/s';
+    if (speed < 1024 * 1024 * 1024) {
+      return '${(speed / (1024 * 1024)).toStringAsFixed(1)} MB/s';
     }
-    return '${(totalSpeed / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB/s';
+    return '${(speed / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB/s';
   }
 
-  double get averageProgress {
-    final active = activeTransfers;
-    if (active.isEmpty) return 0.0;
-    final totalPercentage =
-        active.fold<int>(0, (sum, t) => sum + t.percentage);
-    return totalPercentage / (active.length * 100);
-  }
+  double get averageProgress => _metrics.averageProgress;
+}
+
+class _PendingTransferSpec {
+  _PendingTransferSpec({
+    required this.pendingId,
+    required this.srcRemote,
+    required this.srcPath,
+    required this.dstRemote,
+    required this.dstPath,
+    required this.isMove,
+  });
+
+  final String pendingId;
+  final String srcRemote;
+  final String srcPath;
+  final String dstRemote;
+  final String dstPath;
+  final bool isMove;
+
+  TransferJob toQueuedJob() => TransferJob(
+        id: pendingId,
+        srcRemote: srcRemote,
+        srcPath: srcPath,
+        dstRemote: dstRemote,
+        dstPath: dstPath,
+        isMove: isMove,
+      );
 }
 
 final transferProvider =
     NotifierProvider<TransferNotifier, TransferState>(TransferNotifier.new);
 
 class TransferNotifier extends Notifier<TransferState> {
+  static const String _pendingPrefix = 'pending_';
+
   Timer? _pollingTimer;
+  bool _isPollingInFlight = false;
+  bool _isDrainingPending = false;
+  int _pendingSeq = 0;
   final Map<String, TransferStatus> _lastKnownStatuses = {};
   final List<TransferJob> _completedInBatch = [];
+  final Queue<_PendingTransferSpec> _pendingQueue = Queue();
 
   @override
   TransferState build() {
     _lastKnownStatuses.clear();
     _completedInBatch.clear();
+    _pendingQueue.clear();
+    _isPollingInFlight = false;
+    _isDrainingPending = false;
     ref.onDispose(() {
       _pollingTimer?.cancel();
+      _pollingTimer = null;
+      _pendingQueue.clear();
     });
     // Initial fetch of existing transfers
     Future.microtask(loadTransfers);
@@ -87,13 +157,93 @@ class TransferNotifier extends Notifier<TransferState> {
 
   RcloneService get _rclone => ref.read(rcloneServiceProvider);
 
+  int get _maxConcurrentTransfers {
+    try {
+      return ref.read(settingsProvider).maxConcurrentTransfers.clamp(1, 16);
+    } catch (_) {
+      return 4;
+    }
+  }
+
+  int _activeBackendCount(List<TransferJob> jobs) {
+    var count = 0;
+    for (final j in jobs) {
+      if (!j.id.startsWith(_pendingPrefix) && j.isActive) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  List<TransferJob> _mergeWithPending(List<TransferJob> backendJobs) {
+    if (_pendingQueue.isEmpty) return backendJobs;
+    return [
+      ..._pendingQueue.map((spec) => spec.toQueuedJob()),
+      ...backendJobs,
+    ];
+  }
+
+  Future<void> _drainPendingQueue(List<TransferJob> currentBackendJobs) async {
+    if (_isDrainingPending || _pendingQueue.isEmpty || !ref.mounted) return;
+    _isDrainingPending = true;
+    try {
+      final maxConc = _maxConcurrentTransfers;
+      var activeCount = _activeBackendCount(currentBackendJobs);
+      final updatedBackend = List<TransferJob>.from(currentBackendJobs);
+
+      while (activeCount < maxConc && _pendingQueue.isNotEmpty && ref.mounted) {
+        final spec = _pendingQueue.removeFirst();
+        try {
+          final job = await _rclone.startTransfer(
+            srcRemote: spec.srcRemote,
+            srcPath: spec.srcPath,
+            dstRemote: spec.dstRemote,
+            dstPath: spec.dstPath,
+            isMove: spec.isMove,
+          );
+          if (!ref.mounted) return;
+          _lastKnownStatuses[job.id] = job.status;
+          updatedBackend.insert(0, job);
+          if (job.isActive) {
+            activeCount++;
+          }
+        } catch (e) {
+          if (!ref.mounted) return;
+          updatedBackend.insert(
+            0,
+            TransferJob(
+              id: spec.pendingId,
+              srcRemote: spec.srcRemote,
+              srcPath: spec.srcPath,
+              dstRemote: spec.dstRemote,
+              dstPath: spec.dstPath,
+              isMove: spec.isMove,
+              status: TransferStatus.failed,
+              error: e.toString(),
+            ),
+          );
+        }
+      }
+
+      if (ref.mounted) {
+        state = state.copyWith(transfers: _mergeWithPending(updatedBackend));
+      }
+    } finally {
+      _isDrainingPending = false;
+    }
+  }
+
   Future<void> loadTransfers() async {
+    if (!ref.mounted) return;
     try {
       final jobs = (await _rclone.getAllTransfers())
           .where((job) => !job.id.startsWith('sync_'))
           .toList();
+      if (!ref.mounted) return;
       _recordTransitions(jobs);
-      state = state.copyWith(transfers: jobs);
+      state = state.copyWith(transfers: _mergeWithPending(jobs));
+      await _drainPendingQueue(jobs);
+      if (!ref.mounted) return;
       _checkPollingStatus();
     } catch (_) {
       // Ignored or handled in UI
@@ -108,8 +258,33 @@ class TransferNotifier extends Notifier<TransferState> {
     bool isMove = false,
   }) async {
     try {
-      unawaited(ref.read(appNotificationServiceProvider).requestPermissionsIfNeeded());
+      unawaited(
+        ref.read(appNotificationServiceProvider).requestPermissionsIfNeeded(),
+      );
     } catch (_) {}
+
+    final maxConc = _maxConcurrentTransfers;
+    final currentActive = _activeBackendCount(state.transfers);
+
+    // Enforce maxConcurrentTransfers by queueing excess transfers in Dart
+    // until a Go slot frees up.
+    if (currentActive >= maxConc || _pendingQueue.isNotEmpty) {
+      final spec = _PendingTransferSpec(
+        pendingId: '$_pendingPrefix${++_pendingSeq}',
+        srcRemote: srcRemote,
+        srcPath: srcPath,
+        dstRemote: dstRemote,
+        dstPath: dstPath,
+        isMove: isMove,
+      );
+      _pendingQueue.addLast(spec);
+      final queuedJob = spec.toQueuedJob();
+      state = state.copyWith(
+        transfers: [queuedJob, ...state.transfers],
+      );
+      _startPolling();
+      return queuedJob;
+    }
 
     final job = await _rclone.startTransfer(
       srcRemote: srcRemote,
@@ -118,6 +293,7 @@ class TransferNotifier extends Notifier<TransferState> {
       dstPath: dstPath,
       isMove: isMove,
     );
+    if (!ref.mounted) return job;
 
     _lastKnownStatuses[job.id] = job.status;
     state = state.copyWith(
@@ -129,12 +305,31 @@ class TransferNotifier extends Notifier<TransferState> {
   }
 
   Future<void> cancelTransfer(String jobId) async {
+    if (jobId.startsWith(_pendingPrefix)) {
+      _pendingQueue.removeWhere((spec) => spec.pendingId == jobId);
+      final updated = state.transfers
+          .map(
+            (t) => t.id == jobId
+                ? t.copyWith(status: TransferStatus.cancelled)
+                : t,
+          )
+          .toList();
+      state = state.copyWith(transfers: updated);
+      _checkPollingStatus();
+      return;
+    }
     await _rclone.cancelTransfer(jobId);
     await loadTransfers();
   }
 
   Future<void> clearCompleted() async {
     await _rclone.clearCompletedTransfers();
+    _lastKnownStatuses.removeWhere(
+      (_, status) =>
+          status == TransferStatus.completed ||
+          status == TransferStatus.failed ||
+          status == TransferStatus.cancelled,
+    );
     await loadTransfers();
   }
 
@@ -176,6 +371,7 @@ class TransferNotifier extends Notifier<TransferState> {
   }) async {
     final launchedJobs = <TransferJob>[];
     for (final file in files) {
+      if (!ref.mounted) break;
       final job = await uploadFile(
         file: file,
         dstRemote: dstRemote,
@@ -222,7 +418,7 @@ class TransferNotifier extends Notifier<TransferState> {
     required String dstRemote,
     required String dstPath,
   }) async {
-    if (!directory.existsSync()) {
+    if (!await directory.exists()) {
       throw FileSystemException('Directory does not exist', directory.path);
     }
 
@@ -237,9 +433,9 @@ class TransferNotifier extends Notifier<TransferState> {
     }
 
     final launchedJobs = <TransferJob>[];
-    final entities = directory.listSync(recursive: true, followLinks: false);
-
-    for (final entity in entities) {
+    await for (final entity
+        in directory.list(recursive: true, followLinks: false)) {
+      if (!ref.mounted) break;
       if (entity is File) {
         final relativePath = p.relative(entity.path, from: directory.path);
         final normalizedRelPath = p.split(relativePath).join('/');
@@ -315,7 +511,8 @@ class TransferNotifier extends Notifier<TransferState> {
 
     await targetDir.create(recursive: true);
 
-    final fileName = sanitizeLocalFileName(srcPath, fallback: 'downloaded_file');
+    final fileName =
+        sanitizeLocalFileName(srcPath, fallback: 'downloaded_file');
     final localDestination = p.normalize(p.join(targetDir.path, fileName));
     if (!p.isWithin(targetDir.path, localDestination)) {
       throw ArgumentError('Invalid destination filename derived from: $srcPath');
@@ -337,6 +534,7 @@ class TransferNotifier extends Notifier<TransferState> {
   }) async {
     final jobs = <TransferJob>[];
     for (final path in srcPaths) {
+      if (!ref.mounted) break;
       final job = await downloadFile(
         srcRemote: srcRemote,
         srcPath: path,
@@ -350,8 +548,10 @@ class TransferNotifier extends Notifier<TransferState> {
   void _recordTransitions(List<TransferJob> jobs) {
     final settings = ref.read(settingsProvider);
     final l10n = resolveAppLocalizations(settings.locale);
+    final presentIds = <String>{};
 
     for (final job in jobs) {
+      presentIds.add(job.id);
       final previous = _lastKnownStatuses[job.id];
       if (previous != job.status) {
         if (job.status == TransferStatus.completed &&
@@ -363,7 +563,8 @@ class TransferNotifier extends Notifier<TransferState> {
             previous != TransferStatus.failed &&
             settings.errorNotificationsEnabled) {
           final errorText = job.error ?? l10n.transferFailedFallback;
-          if (CloudErrorType.fromError(errorText) == CloudErrorType.authExpired) {
+          if (CloudErrorType.fromError(errorText) ==
+              CloudErrorType.authExpired) {
             final remoteName = job.srcRemote.isNotEmpty
                 ? job.srcRemote
                 : (job.dstRemote.isNotEmpty ? job.dstRemote : 'Cloud');
@@ -390,20 +591,25 @@ class TransferNotifier extends Notifier<TransferState> {
         _lastKnownStatuses[job.id] = job.status;
       }
     }
+
+    // Prune status entries for jobs that have been cleared or pruned from Go.
+    _lastKnownStatuses.removeWhere((id, _) => !presentIds.contains(id));
   }
 
   void _invalidateTransferCache(TransferJob job) {
     try {
       final cache = ref.read(directoryCacheServiceProvider);
       if (job.dstRemote.isNotEmpty) {
-        final dstDir = p.dirname(DirectoryCacheService.normalizePath(job.dstPath));
+        final dstDir =
+            p.posix.dirname(DirectoryCacheService.normalizePath(job.dstPath));
         cache.invalidateDirectory(
           job.dstRemote,
           (dstDir == '.' || dstDir == '/') ? '' : dstDir,
         );
       }
       if (job.isMove && job.srcRemote.isNotEmpty) {
-        final srcDir = p.dirname(DirectoryCacheService.normalizePath(job.srcPath));
+        final srcDir =
+            p.posix.dirname(DirectoryCacheService.normalizePath(job.srcPath));
         cache.invalidateDirectory(
           job.srcRemote,
           (srcDir == '.' || srcDir == '/') ? '' : srcDir,
@@ -413,8 +619,7 @@ class TransferNotifier extends Notifier<TransferState> {
   }
 
   void _checkPollingStatus() {
-    _updateBackgroundMetrics();
-    if (state.activeTransfers.isNotEmpty) {
+    if (state.activeTransfers.isNotEmpty || _pendingQueue.isNotEmpty) {
       _startPolling();
     } else {
       _stopPolling();
@@ -422,6 +627,7 @@ class TransferNotifier extends Notifier<TransferState> {
   }
 
   void _updateBackgroundMetrics() {
+    if (!ref.mounted) return;
     try {
       final settings = ref.read(settingsProvider);
       final locale = settings.locale;
@@ -436,13 +642,13 @@ class TransferNotifier extends Notifier<TransferState> {
           l10n,
         );
         ref.read(appBackgroundServiceProvider).notifyTransferProgress(
-          activeCount: state.activeCount,
-          totalSpeed: state.totalSpeed,
-          averagePercentage: pct,
-          formattedSpeed: state.formattedTotalSpeed,
-          customTitle: stableTitle,
-          locale: locale,
-        );
+              activeCount: state.activeCount,
+              totalSpeed: state.totalSpeed,
+              averagePercentage: pct,
+              formattedSpeed: state.formattedTotalSpeed,
+              customTitle: stableTitle,
+              locale: locale,
+            );
         if (settings.transferNotificationsEnabled) {
           unawaited(
             notifService.showTransferProgress(
@@ -454,11 +660,13 @@ class TransferNotifier extends Notifier<TransferState> {
           );
         }
         ref.read(trayServiceProvider).updateTransferStatus(
-          activeTransfers: state.activeCount,
-          formattedSpeed: state.formattedTotalSpeed,
-        );
+              activeTransfers: state.activeCount,
+              formattedSpeed: state.formattedTotalSpeed,
+            );
       } else {
-        ref.read(appBackgroundServiceProvider).notifyTransfersIdle(locale: locale);
+        ref
+            .read(appBackgroundServiceProvider)
+            .notifyTransfersIdle(locale: locale);
         unawaited(notifService.cancelTransferProgress());
         if (_completedInBatch.isNotEmpty) {
           final completed = List<TransferJob>.from(_completedInBatch);
@@ -473,8 +681,8 @@ class TransferNotifier extends Notifier<TransferState> {
           }
         }
         ref.read(trayServiceProvider).updateTransferStatus(
-          activeTransfers: 0,
-        );
+              activeTransfers: 0,
+            );
       }
     } catch (_) {}
   }
@@ -487,18 +695,28 @@ class TransferNotifier extends Notifier<TransferState> {
     _pollingTimer = Timer.periodic(
       const Duration(milliseconds: 500),
       (_) async {
+        if (!ref.mounted || _isPollingInFlight) return;
+        _isPollingInFlight = true;
         try {
           final jobs = (await _rclone.getAllTransfers())
               .where((job) => !job.id.startsWith('sync_'))
               .toList();
+          if (!ref.mounted) return;
           _recordTransitions(jobs);
-          state = state.copyWith(transfers: jobs);
-          _updateBackgroundMetrics();
-          if (state.activeTransfers.isEmpty) {
+          state = state.copyWith(transfers: _mergeWithPending(jobs));
+          await _drainPendingQueue(jobs);
+          if (!ref.mounted) return;
+          if (state.activeTransfers.isEmpty && _pendingQueue.isEmpty) {
             _stopPolling();
+          } else {
+            _updateBackgroundMetrics();
           }
         } catch (_) {
-          _stopPolling();
+          if (ref.mounted) {
+            _stopPolling();
+          }
+        } finally {
+          _isPollingInFlight = false;
         }
       },
     );
@@ -507,7 +725,10 @@ class TransferNotifier extends Notifier<TransferState> {
   void _stopPolling() {
     _pollingTimer?.cancel();
     _pollingTimer = null;
-    state = state.copyWith(isPolling: false);
+    if (!ref.mounted) return;
+    if (state.isPolling) {
+      state = state.copyWith(isPolling: false);
+    }
     _updateBackgroundMetrics();
   }
 }

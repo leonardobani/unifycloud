@@ -47,7 +47,15 @@ class _AppLockScreenState extends ConsumerState<AppLockScreen> {
     }
   }
 
+  static final RegExp _digitRegex = RegExp(r'^[0-9]$');
+
+  bool get _isInputBlocked {
+    final lockState = ref.read(appLockProvider);
+    return lockState.isAuthenticating || lockState.isLockedOut;
+  }
+
   void _onDigitPressed(String digit) {
+    if (_isInputBlocked) return;
     if (_enteredDigits.length < 6) {
       setState(() {
         _enteredDigits.add(digit);
@@ -61,6 +69,7 @@ class _AppLockScreenState extends ConsumerState<AppLockScreen> {
   }
 
   void _onBackspacePressed() {
+    if (_isInputBlocked) return;
     if (_enteredDigits.isNotEmpty) {
       setState(_enteredDigits.removeLast);
     }
@@ -100,7 +109,7 @@ class _AppLockScreenState extends ConsumerState<AppLockScreen> {
                   _onBackspacePressed();
                 } else {
                   final char = event.character;
-                  if (char != null && RegExp(r'^[0-9]$').hasMatch(char)) {
+                  if (char != null && _digitRegex.hasMatch(char)) {
                     _onDigitPressed(char);
                   }
                 }

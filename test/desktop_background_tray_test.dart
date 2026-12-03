@@ -202,6 +202,16 @@ void main() {
       );
       expect(await badService.setAutostartEnabled(true), isFalse);
     });
+
+    test('escapeDesktopExecArg escapes quotes, backslashes, dollar signs, and percent signs', () {
+      final escaped = DesktopAutostartService.escapeDesktopExecArg(
+        r'/opt/My "App" $HOME/100%\unifycloud',
+      );
+      expect(escaped, contains(r'\"App\"'));
+      expect(escaped, contains(r'\$HOME'));
+      expect(escaped, contains('100%%'));
+      expect(escaped, contains(r'\\unifycloud'));
+    });
   });
 
   group('TrayService Lifecycle & Interaction Tests', () {

@@ -95,6 +95,27 @@ https://oauth.example.com/cb?code=auth_code_99&client_secret=my_secret_xyz&state
       }
       expect(service.getReport(firstId!), isNull);
     });
+
+    test('sanitizeDiagnostics redacts URL credentials, Basic auth, password2, and home paths', () {
+      const raw = '''
+Failed connecting to https://alice:super_secret_pw@nextcloud.example.com/dav
+Authorization: Basic YWxpY2U6c2VjcmV0
+password2 = my_vault_salt_99
+secret_access_key = AWS_SECRET_XYZ
+local path: /home/leonardo/Documents/private.txt and C:\\Users\\leonardo\\Desktop\\key.pem
+''';
+      final cleaned = BugReportService.sanitizeDiagnostics(raw);
+      expect(cleaned, isNot(contains('super_secret_pw')));
+      expect(cleaned, isNot(contains('YWxpY2U6c2VjcmV0')));
+      expect(cleaned, isNot(contains('my_vault_salt_99')));
+      expect(cleaned, isNot(contains('AWS_SECRET_XYZ')));
+      expect(cleaned, isNot(contains('/home/leonardo')));
+      expect(cleaned, isNot(contains(r'C:\Users\leonardo')));
+      expect(cleaned, contains('https://[REDACTED]@nextcloud.example.com/dav'));
+      expect(cleaned, contains('Basic [REDACTED]'));
+      expect(cleaned, contains('/home/[USER]/Documents/private.txt'));
+      expect(cleaned, contains(r'C:\Users\[USER]\Desktop\key.pem'));
+    });
   });
 
   group('BugReportService Preview Dialog Widget Tests', () {

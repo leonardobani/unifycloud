@@ -2,6 +2,8 @@ import 'dart:convert';
 
 /// Utilities for normalizing and sanitizing OAuth token JSON and Rclone INI configs.
 class TokenUtils {
+  static final RegExp _keyStartRegex = RegExp(r'^[a-zA-Z0-9_-]+$');
+
   /// Normalizes a token string into valid JSON for Rclone / golang.org/x/oauth2.
   ///
   /// Handles:
@@ -23,36 +25,12 @@ class TokenUtils {
       return trimmed;
     } catch (_) {}
 
-    // 2. If not valid JSON, check if it is formatted like Dart's Map.toString():
+    // 2. Deterministic O(n) parser for Dart Map.toString() output:
     // e.g. {access_token: ya29.xxx, refresh_token: 1//xxx, scope: https://..., token_type: Bearer, expires_in: 3599}
     if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
       try {
         final inner = trimmed.substring(1, trimmed.length - 1).trim();
-        final map = <String, dynamic>{};
-
-        // Match key: value pairs where key is word characters and value goes until next key: or end
-        final entryRegex = RegExp(
-          r'(?:^|,\s*)([a-zA-Z0-9_-]+)\s*:\s*([^,]+(?:\s+[^,:]+)*(?=,\s*[a-zA-Z0-9_-]+\s*:|$))',
-        );
-        final matches = entryRegex.allMatches(inner);
-        for (final m in matches) {
-          final key = m.group(1)!.trim();
-          var valStr = m.group(2)!.trim();
-          if (num.tryParse(valStr) != null) {
-            map[key] = num.parse(valStr);
-          } else if (valStr.toLowerCase() == 'true') {
-            map[key] = true;
-          } else if (valStr.toLowerCase() == 'false') {
-            map[key] = false;
-          } else {
-            if ((valStr.startsWith('"') && valStr.endsWith('"')) ||
-                (valStr.startsWith("'") && valStr.endsWith("'"))) {
-              valStr = valStr.substring(1, valStr.length - 1);
-            }
-            map[key] = valStr;
-          }
-        }
-
+        final map = _parseDartMapEntriesLinear(inner);
         if (map.isNotEmpty) {
           _ensureExpiry(map);
           return jsonEncode(map);
@@ -61,6 +39,80 @@ class TokenUtils {
     }
 
     return trimmed;
+  }
+
+  /// Linear-time O(n) parser for unquoted `key: value, key2: value2` pairs
+  /// (immune to regex catastrophic backtracking / ReDoS).
+  static Map<String, dynamic> _parseDartMapEntriesLinear(String inner) {
+    final map = <String, dynamic>{};
+    if (inner.isEmpty) return map;
+
+    // Find all `, <validKey>:` boundaries in a single left-to-right pass.
+    final entryStarts = <({int start, String key, int valStart})>[];
+
+    ({String key, int valStart})? tryReadKeyAt(int pos) {
+      var i = pos;
+      while (i < inner.length && (inner[i] == ' ' || inner[i] == '\t')) {
+        i++;
+      }
+      final keyStart = i;
+      while (i < inner.length) {
+        final c = inner.codeUnitAt(i);
+        final isKeyChar = (c >= 48 && c <= 57) || // 0-9
+            (c >= 65 && c <= 90) || // A-Z
+            (c >= 97 && c <= 122) || // a-z
+            c == 95 || // _
+            c == 45; // -
+        if (!isKeyChar) break;
+        i++;
+      }
+      if (i == keyStart) return null;
+      final key = inner.substring(keyStart, i);
+      if (!_keyStartRegex.hasMatch(key)) return null;
+      while (i < inner.length && (inner[i] == ' ' || inner[i] == '\t')) {
+        i++;
+      }
+      if (i >= inner.length || inner[i] != ':') return null;
+      return (key: key, valStart: i + 1);
+    }
+
+    final first = tryReadKeyAt(0);
+    if (first == null) return map;
+    entryStarts.add((start: 0, key: first.key, valStart: first.valStart));
+
+    for (var i = first.valStart; i < inner.length; i++) {
+      if (inner[i] == ',') {
+        final next = tryReadKeyAt(i + 1);
+        if (next != null) {
+          entryStarts.add((start: i, key: next.key, valStart: next.valStart));
+          i = next.valStart - 1;
+        }
+      }
+    }
+
+    for (var idx = 0; idx < entryStarts.length; idx++) {
+      final entry = entryStarts[idx];
+      final valEnd =
+          idx + 1 < entryStarts.length ? entryStarts[idx + 1].start : inner.length;
+      var valStr = inner.substring(entry.valStart, valEnd).trim();
+      final parsedNum = num.tryParse(valStr);
+      if (parsedNum != null) {
+        map[entry.key] = parsedNum;
+      } else if (valStr.toLowerCase() == 'true') {
+        map[entry.key] = true;
+      } else if (valStr.toLowerCase() == 'false') {
+        map[entry.key] = false;
+      } else {
+        if (valStr.length >= 2 &&
+            ((valStr.startsWith('"') && valStr.endsWith('"')) ||
+                (valStr.startsWith("'") && valStr.endsWith("'")))) {
+          valStr = valStr.substring(1, valStr.length - 1);
+        }
+        map[entry.key] = valStr;
+      }
+    }
+
+    return map;
   }
 
   /// Calculates RFC3339 / ISO8601 expiry if expires_in is present and expiry is absent.
@@ -85,18 +137,19 @@ class TokenUtils {
     final sanitizedLines = <String>[];
 
     for (final line in lines) {
-      final trimmed = line.trim();
-      if (trimmed.startsWith('token') && trimmed.contains('=')) {
-        final eqIdx = line.indexOf('=');
-        final keyPart = line.substring(0, eqIdx + 1);
-        final valPart = line.substring(eqIdx + 1).trim();
-
-        if (valPart.isNotEmpty) {
-          final normalized = normalizeTokenJson(valPart);
-          if (normalized != valPart) {
-            sanitizedLines.add('$keyPart $normalized');
-            modified = true;
-            continue;
+      final eqIdx = line.indexOf('=');
+      if (eqIdx > 0) {
+        final rawKey = line.substring(0, eqIdx).trim();
+        if (rawKey == 'token') {
+          final keyPart = line.substring(0, eqIdx + 1);
+          final valPart = line.substring(eqIdx + 1).trim();
+          if (valPart.isNotEmpty) {
+            final normalized = normalizeTokenJson(valPart);
+            if (normalized != valPart) {
+              sanitizedLines.add('$keyPart $normalized');
+              modified = true;
+              continue;
+            }
           }
         }
       }

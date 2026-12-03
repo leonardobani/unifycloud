@@ -610,7 +610,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(accounts.addRemoteCalls.last.type, 'local');
-      expect(accounts.addRemoteCalls.last.options, {'copy_links': 'true'});
+      expect(accounts.addRemoteCalls.last.options, isEmpty);
     });
 
     testWidgets('addRemote failure keeps screen open and shows error SnackBar',

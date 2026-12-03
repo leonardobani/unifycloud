@@ -34,7 +34,8 @@ class TrayService with TrayListener, WindowListener {
   ])  : _customTrayManager = trayManager,
         _customWindowManager = windowManager,
         isSupportedOverride = null,
-        exitHandler = null;
+        exitHandler = null,
+        throttleInterval = const Duration(milliseconds: 1500);
 
   @visibleForTesting
   TrayService.forTesting(
@@ -43,6 +44,7 @@ class TrayService with TrayListener, WindowListener {
     WindowManager? windowManager,
     this.isSupportedOverride,
     this.exitHandler,
+    this.throttleInterval = const Duration(milliseconds: 1500),
   })  : _customTrayManager = trayManager,
         _customWindowManager = windowManager;
 
@@ -53,6 +55,11 @@ class TrayService with TrayListener, WindowListener {
   final bool Function()? isSupportedOverride;
   @visibleForTesting
   final void Function(int code)? exitHandler;
+  final Duration throttleInterval;
+
+  /// Optional cleanup hook invoked before `exit(0)` (e.g. wipe vault previews & dispose container).
+  Future<void> Function()? onBeforeQuit;
+
   bool _isInitialized = false;
   int _activeTransfers = 0;
   String _formattedSpeed = '';
@@ -60,6 +67,10 @@ class TrayService with TrayListener, WindowListener {
   String _syncRuleName = '';
   String _syncFormattedSpeed = '';
   int _syncPercentage = 0;
+  String? _lastSentTooltip;
+  String? _lastSentMenuSignature;
+  DateTime? _lastStatusFlushAt;
+  Timer? _throttleTimer;
 
   TrayManager get _trayManager => _customTrayManager ?? trayManager;
   WindowManager get _windowManager =>
@@ -120,9 +131,10 @@ class TrayService with TrayListener, WindowListener {
     required int activeTransfers,
     String? formattedSpeed,
   }) async {
+    final countChanged = _activeTransfers != activeTransfers;
     _activeTransfers = activeTransfers;
     _formattedSpeed = formattedSpeed ?? '';
-    await refreshStatus();
+    await refreshStatus(forceImmediate: countChanged);
   }
 
   /// Updates active sync metrics in the system tray menu and tooltip.
@@ -132,6 +144,7 @@ class TrayService with TrayListener, WindowListener {
     String? formattedSpeed,
     int? percentage,
   }) async {
+    final countChanged = _activeSyncs != activeSyncs;
     _activeSyncs = activeSyncs;
     if (activeSyncs > 0) {
       _syncRuleName = ruleName ?? '';
@@ -142,7 +155,7 @@ class TrayService with TrayListener, WindowListener {
       _syncFormattedSpeed = '';
       _syncPercentage = 0;
     }
-    await refreshStatus();
+    await refreshStatus(forceImmediate: countChanged);
   }
 
   String _buildSyncStatusLabel(AppLocalizations l10n) {
@@ -172,16 +185,39 @@ class TrayService with TrayListener, WindowListener {
   }
 
   /// Refreshes both tooltip and context menu to reflect current transfer & sync state.
-  Future<void> refreshStatus() async {
+  ///
+  /// Deduplicates identical payloads and throttles high-frequency progress ticks
+  /// to avoid rebuilding native OS tray menus twice per second.
+  Future<void> refreshStatus({bool forceImmediate = true}) async {
     if (!_isInitialized || !isSupported) return;
+
+    final now = DateTime.now();
+    final isBusy = _activeTransfers > 0 || _activeSyncs > 0;
+    if (!forceImmediate &&
+        isBusy &&
+        _lastStatusFlushAt != null &&
+        now.difference(_lastStatusFlushAt!) < throttleInterval) {
+      final remaining = throttleInterval - now.difference(_lastStatusFlushAt!);
+      _throttleTimer ??= Timer(remaining, () {
+        _throttleTimer = null;
+        unawaited(refreshStatus());
+      });
+      return;
+    }
+
+    _throttleTimer?.cancel();
+    _throttleTimer = null;
+    _lastStatusFlushAt = now;
 
     try {
       final l10n = _l10n;
-      final isBusy = _activeTransfers > 0 || _activeSyncs > 0;
       final tooltip = isBusy
           ? '${l10n.appTitle}: ${_buildCombinedStatusLabel(l10n)}'
           : l10n.trayTooltip;
-      await _trayManager.setToolTip(tooltip);
+      if (tooltip != _lastSentTooltip) {
+        _lastSentTooltip = tooltip;
+        await _trayManager.setToolTip(tooltip);
+      }
       await updateTrayMenu();
     } catch (e) {
       debugPrint('[TrayService] Error updating tray status: $e');
@@ -195,6 +231,12 @@ class TrayService with TrayListener, WindowListener {
     try {
       final l10n = _l10n;
       final statusLabel = _buildCombinedStatusLabel(l10n);
+      final menuSignature =
+          '${l10n.trayShowWindow}|${l10n.trayHideWindow}|${l10n.trayStatusLine(statusLabel)}|${l10n.trayQuit}';
+      if (menuSignature == _lastSentMenuSignature) {
+        return;
+      }
+      _lastSentMenuSignature = menuSignature;
 
       final menu = Menu(
         items: [
@@ -271,6 +313,13 @@ class TrayService with TrayListener, WindowListener {
 
   /// Closes the application completely and cleans up native resources.
   Future<void> quitApp() async {
+    _throttleTimer?.cancel();
+    _throttleTimer = null;
+    if (onBeforeQuit != null) {
+      try {
+        await onBeforeQuit!();
+      } catch (_) {}
+    }
     try {
       if (isSupported) {
         await _windowManager.destroy();
@@ -285,6 +334,8 @@ class TrayService with TrayListener, WindowListener {
 
   /// Cleans up listeners when service is disposed.
   void dispose() {
+    _throttleTimer?.cancel();
+    _throttleTimer = null;
     if (!isSupported) return;
     _trayManager.removeListener(this);
     _windowManager.removeListener(this);

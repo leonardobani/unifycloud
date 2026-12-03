@@ -191,108 +191,102 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
           color: sidebarBg,
           child: SizedBox(
             width: width,
-            child: LayoutBuilder(
-              builder: (context, railConstraints) {
-                return SingleChildScrollView(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      minHeight: railConstraints.maxHeight,
+            child: CustomScrollView(
+              slivers: [
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: _horizontalPadding,
                     ),
-                    child: IntrinsicHeight(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: _horizontalPadding,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 20.0),
+                          child: Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: SizedBox(
+                              width: _iconSlotWidth,
+                              child: Center(child: UnifyCloudLogo(size: 32)),
+                            ),
+                          ),
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 20.0),
-                              child: Align(
-                                alignment: AlignmentDirectional.centerStart,
-                                child: SizedBox(
-                                  width: _iconSlotWidth,
-                                  child: Center(child: UnifyCloudLogo(size: 32)),
-                                ),
-                              ),
-                            ),
-                            _buildSidebarItem(
-                              context: context,
-                              animationValue: t,
-                              icon: currentIndex == 0
-                                  ? Icons.home
-                                  : Icons.home_outlined,
-                              label: l10n.home,
-                              isActive: currentIndex == 0,
-                              onTap: () => _onDestinationSelected(0),
-                            ),
-                            const SizedBox(height: 4),
-                            _buildSidebarItem(
-                              context: context,
-                              animationValue: t,
-                              icon: currentIndex == 1
-                                  ? Icons.folder
-                                  : Icons.folder_outlined,
-                              label: l10n.explorer,
-                              isActive: currentIndex == 1,
-                              onTap: () => _onDestinationSelected(1),
-                            ),
-                            const SizedBox(height: 4),
-                            _buildSidebarItem(
-                              context: context,
-                              animationValue: t,
-                              icon: currentIndex == 2
-                                  ? Icons.sync
-                                  : Icons.sync_outlined,
-                              label: l10n.sync,
-                              isActive: currentIndex == 2,
-                              onTap: () => _onDestinationSelected(2),
-                            ),
-                            if (sidebarShortcuts.isNotEmpty) ...[
-                              const Padding(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: 4.0,
-                                  vertical: 10.0,
-                                ),
-                                child: Divider(height: 1),
-                              ),
-                              ..._buildEnabledSidebarShortcuts(
-                                context: context,
-                                l10n: l10n,
-                                animationValue: t,
-                                isDualPane: isDualPane,
-                                sidebarShortcuts: sidebarShortcuts,
-                              ),
-                            ],
-                            const Spacer(),
-                            Padding(
-                              padding: const EdgeInsets.only(
-                                top: 8.0,
-                                bottom: 12.0,
-                              ),
-                              child: _buildSidebarItem(
-                                context: context,
-                                animationValue: t,
-                                icon: isExtended
-                                    ? Icons.chevron_left_rounded
-                                    : Icons.chevron_right_rounded,
-                                label: isExtended
-                                    ? l10n.collapseSidebar
-                                    : l10n.expandSidebar,
-                                onTap: () {
-                                  setState(() {
-                                    _isRailExtendedOverride = !isExtended;
-                                  });
-                                },
-                              ),
-                            ),
-                          ],
+                        _buildSidebarItem(
+                          context: context,
+                          animationValue: t,
+                          icon: currentIndex == 0
+                              ? Icons.home
+                              : Icons.home_outlined,
+                          label: l10n.home,
+                          isActive: currentIndex == 0,
+                          onTap: () => _onDestinationSelected(0),
                         ),
-                      ),
+                        const SizedBox(height: 4),
+                        _buildSidebarItem(
+                          context: context,
+                          animationValue: t,
+                          icon: currentIndex == 1
+                              ? Icons.folder
+                              : Icons.folder_outlined,
+                          label: l10n.explorer,
+                          isActive: currentIndex == 1,
+                          onTap: () => _onDestinationSelected(1),
+                        ),
+                        const SizedBox(height: 4),
+                        _buildSidebarItem(
+                          context: context,
+                          animationValue: t,
+                          icon: currentIndex == 2
+                              ? Icons.sync
+                              : Icons.sync_outlined,
+                          label: l10n.sync,
+                          isActive: currentIndex == 2,
+                          onTap: () => _onDestinationSelected(2),
+                        ),
+                        if (sidebarShortcuts.isNotEmpty) ...[
+                          const Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 4.0,
+                              vertical: 10.0,
+                            ),
+                            child: Divider(height: 1),
+                          ),
+                          ..._buildEnabledSidebarShortcuts(
+                            context: context,
+                            l10n: l10n,
+                            animationValue: t,
+                            isDualPane: isDualPane,
+                            sidebarShortcuts: sidebarShortcuts,
+                          ),
+                        ],
+                        const Spacer(),
+                        Padding(
+                          padding: const EdgeInsets.only(
+                            top: 8.0,
+                            bottom: 12.0,
+                          ),
+                          child: _buildSidebarItem(
+                            context: context,
+                            animationValue: t,
+                            icon: isExtended
+                                ? Icons.chevron_left_rounded
+                                : Icons.chevron_right_rounded,
+                            label: isExtended
+                                ? l10n.collapseSidebar
+                                : l10n.expandSidebar,
+                            onTap: () {
+                              setState(() {
+                                _isRailExtendedOverride = !isExtended;
+                              });
+                            },
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                );
-              },
+                ),
+              ],
             ),
           ),
         );

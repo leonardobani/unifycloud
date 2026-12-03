@@ -6,12 +6,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'l10n/l10n_extension.dart';
+import 'src/providers/app_lock_provider.dart';
 import 'src/providers/settings_provider.dart';
 import 'src/providers/sync_provider.dart';
 import 'src/router/app_router.dart';
 import 'src/services/background_service.dart';
 import 'src/services/bug_report_service.dart';
 import 'src/services/desktop_autostart_service.dart';
+import 'src/services/file_opener_service.dart';
 import 'src/services/notification_service.dart';
 import 'src/services/rclone_service.dart';
 import 'src/services/secure_config_service.dart';
@@ -73,16 +75,27 @@ void main([List<String> args = const []]) async {
       settingsStorageProvider.overrideWithValue(storage),
       settingsProvider.overrideWith(() => SettingsNotifier(initialSettings)),
       desktopAutostartServiceProvider.overrideWithValue(autostartService),
-      rcloneServiceProvider.overrideWithValue(rclone),
+      rcloneServiceProvider.overrideWith((ref) {
+        ref.onDispose(rclone.dispose);
+        return rclone;
+      }),
       secureConfigServiceProvider.overrideWithValue(secureConfig),
       appBackgroundServiceProvider.overrideWithValue(backgroundService),
     ],
   );
 
+  // Wipe any leftover decrypted Crypt vault previews from a prior crash and
+  // enforce the user's configured regular preview cache eviction policy.
+  final fileOpener = container.read(fileOpenerServiceProvider);
+  unawaited(fileOpener.clearVaultPreviews());
+  unawaited(fileOpener.enforcePreviewCachePolicy());
+
   // Initialize local notifications & wire tap-response routing
   final notificationService = container.read(appNotificationServiceProvider);
   await notificationService.initialize(
     onNotificationTap: (payload) {
+      // Never navigate or present dialogs while App Lock is engaged.
+      if (container.read(appLockProvider).isLocked) return;
       final ctx = rootNavigatorKey.currentContext;
       if (ctx == null || payload == null) return;
       if (payload.startsWith(AppNotificationService.gitlabPayloadPrefix)) {
@@ -168,6 +181,10 @@ void main([List<String> args = const []]) async {
 
   // Initialize desktop system tray and window lifecycle
   final trayService = container.read(trayServiceProvider);
+  trayService.onBeforeQuit = () async {
+    await fileOpener.clearVaultPreviews();
+    container.dispose();
+  };
   if (trayService.isSupported) {
     await trayService.initialize(startHidden: startHidden);
   }
@@ -186,7 +203,9 @@ class UnifyCloudApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider);
+    final (themePreset, themeMode, locale) = ref.watch(
+      settingsProvider.select((s) => (s.themePreset, s.themeMode, s.locale)),
+    );
 
     return DynamicColorBuilder(
       builder: (ColorScheme? lightDynamic, ColorScheme? darkDynamic) {
@@ -194,17 +213,17 @@ class UnifyCloudApp extends ConsumerWidget {
           title: 'UnifyCloud',
           debugShowCheckedModeBanner: false,
           theme: AppTheme.buildTheme(
-            preset: settings.themePreset,
+            preset: themePreset,
             brightness: Brightness.light,
             dynamicColorScheme: lightDynamic,
           ),
           darkTheme: AppTheme.buildTheme(
-            preset: settings.themePreset,
+            preset: themePreset,
             brightness: Brightness.dark,
             dynamicColorScheme: darkDynamic,
           ),
-          themeMode: settings.themeMode,
-          locale: settings.locale,
+          themeMode: themeMode,
+          locale: locale,
           supportedLocales: AppLocalizations.supportedLocales,
           localizationsDelegates: appLocalizationsDelegates,
           localeResolutionCallback: (locale, supportedLocales) {

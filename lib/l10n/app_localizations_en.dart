@@ -365,7 +365,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get aboutUnifyCloud => 'About UnifyCloud';
 
   @override
-  String get appVersion => 'App Version: 1.0.1';
+  String get appVersion => 'App Version: 1.0.2';
 
   @override
   String get developerInfo => 'Developer: Leonardo Bani (@leonardobani)';
@@ -2654,4 +2654,92 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get prefetchModeAggressiveDesc =>
       'Preloads more subfolders and nested levels ahead of time for the fastest browsing.';
+
+  @override
+  String get previewCacheTitle => 'Preview Cache Policy';
+
+  @override
+  String get previewCacheSubtitle =>
+      'Choose how downloaded file previews are cleaned up. Encrypted vault previews are always isolated and wiped on lock or exit.';
+
+  @override
+  String get previewCacheTriggerTime => 'Time period';
+
+  @override
+  String get previewCacheTriggerSize => 'Cache size';
+
+  @override
+  String get previewCacheMaxAgeTitle => 'Keep previews for';
+
+  @override
+  String get previewCacheMaxAgeSubtitle =>
+      'Delete cached previews older than the chosen duration';
+
+  @override
+  String get previewCacheMaxSizeTitle => 'Maximum cache size';
+
+  @override
+  String get previewCacheMaxSizeSubtitle =>
+      'Remove oldest previews once the cache exceeds this limit';
+
+  @override
+  String get previewCacheCustomOption => 'Custom...';
+
+  @override
+  String get previewCacheCustomAgeDialogTitle => 'Custom preview retention';
+
+  @override
+  String get previewCacheCustomAgeHint => 'Hours (1–720)';
+
+  @override
+  String get previewCacheCustomAgeError =>
+      'Enter a whole number between 1 and 720 hours.';
+
+  @override
+  String get previewCacheCustomSizeDialogTitle => 'Custom cache size limit';
+
+  @override
+  String get previewCacheCustomSizeHint => 'Megabytes (25–10240)';
+
+  @override
+  String get previewCacheCustomSizeError =>
+      'Enter a whole number between 25 and 10240 MB.';
+
+  @override
+  String get previewCacheClearButton => 'Clear cache';
+
+  @override
+  String get previewCacheClearedFeedback => 'Preview cache cleared';
+
+  @override
+  String previewCacheHoursValue(int hours) {
+    String _temp0 = intl.Intl.pluralLogic(
+      hours,
+      locale: localeName,
+      other: '$hours hours',
+      one: '1 hour',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String previewCacheDaysValue(int days) {
+    String _temp0 = intl.Intl.pluralLogic(
+      days,
+      locale: localeName,
+      other: '$days days',
+      one: '1 day',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String previewCacheMbValue(int mb) {
+    return '$mb MB';
+  }
+
+  @override
+  String previewCacheGbValue(String gb) {
+    return '$gb GB';
+  }
 }

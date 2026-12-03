@@ -229,6 +229,24 @@ class RcloneBindings {
         ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)
       >();
 
+  ffi.Pointer<ffi.Char> GetSearchStatusSince(
+    ffi.Pointer<ffi.Char> jobId,
+    int offset,
+  ) {
+    return _GetSearchStatusSince(jobId, offset);
+  }
+
+  late final _GetSearchStatusSincePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>, ffi.Int)
+        >
+      >('GetSearchStatusSince');
+  late final _GetSearchStatusSince =
+      _GetSearchStatusSincePtr.asFunction<
+        ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>, int)
+      >();
+
   ffi.Pointer<ffi.Char> GetTransferProgress(ffi.Pointer<ffi.Char> jobId) {
     return _GetTransferProgress(jobId);
   }
@@ -332,6 +350,36 @@ class RcloneBindings {
         ffi.Pointer<ffi.Char> Function(
           ffi.Pointer<ffi.Char>,
           ffi.Pointer<ffi.Char>,
+        )
+      >();
+
+  ffi.Pointer<ffi.Char> MoveItem(
+    ffi.Pointer<ffi.Char> remote,
+    ffi.Pointer<ffi.Char> srcPath,
+    ffi.Pointer<ffi.Char> dstPath,
+    int isDir,
+  ) {
+    return _MoveItem(remote, srcPath, dstPath, isDir);
+  }
+
+  late final _MoveItemPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Int,
+          )
+        >
+      >('MoveItem');
+  late final _MoveItem =
+      _MoveItemPtr.asFunction<
+        ffi.Pointer<ffi.Char> Function(
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          int,
         )
       >();
 

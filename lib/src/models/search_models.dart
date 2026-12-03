@@ -79,6 +79,8 @@ class SearchJobSnapshot {
     this.scannedDirs = 0,
     this.currentRemote = '',
     this.truncated = false,
+    this.totalResults,
+    this.offset = 0,
     this.results = const [],
     this.warnings = const [],
     this.error,
@@ -87,6 +89,10 @@ class SearchJobSnapshot {
   factory SearchJobSnapshot.fromJson(Map<String, dynamic> json) {
     final rawResults = json['results'] as List<dynamic>? ?? const [];
     final rawWarnings = json['warnings'] as List<dynamic>? ?? const [];
+    final parsedResults = rawResults
+        .whereType<Map<String, dynamic>>()
+        .map(CloudItem.fromJson)
+        .toList();
 
     return SearchJobSnapshot(
       jobId: json['job_id'] as String? ?? '',
@@ -95,10 +101,9 @@ class SearchJobSnapshot {
       scannedDirs: (json['scanned_dirs'] as num?)?.toInt() ?? 0,
       currentRemote: json['current_remote'] as String? ?? '',
       truncated: json['truncated'] as bool? ?? false,
-      results: rawResults
-          .whereType<Map<String, dynamic>>()
-          .map(CloudItem.fromJson)
-          .toList(),
+      totalResults: (json['total_results'] as num?)?.toInt(),
+      offset: (json['offset'] as num?)?.toInt() ?? 0,
+      results: parsedResults,
       warnings: rawWarnings.map((e) => e.toString()).toList(),
       error: json['error'] as String?,
     );
@@ -110,6 +115,8 @@ class SearchJobSnapshot {
   final int scannedDirs;
   final String currentRemote;
   final bool truncated;
+  final int? totalResults;
+  final int offset;
   final List<CloudItem> results;
   final List<String> warnings;
   final String? error;
@@ -121,6 +128,8 @@ class SearchJobSnapshot {
     int? scannedDirs,
     String? currentRemote,
     bool? truncated,
+    int? totalResults,
+    int? offset,
     List<CloudItem>? results,
     List<String>? warnings,
     String? error,
@@ -132,6 +141,8 @@ class SearchJobSnapshot {
       scannedDirs: scannedDirs ?? this.scannedDirs,
       currentRemote: currentRemote ?? this.currentRemote,
       truncated: truncated ?? this.truncated,
+      totalResults: totalResults ?? this.totalResults,
+      offset: offset ?? this.offset,
       results: results ?? this.results,
       warnings: warnings ?? this.warnings,
       error: error ?? this.error,

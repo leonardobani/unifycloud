@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/settings_models.dart';
 import '../services/desktop_autostart_service.dart';
+import '../services/file_opener_service.dart';
 import '../services/secure_config_service.dart';
 
 /// Provider exposing the persistent [AppSettings] state.
@@ -25,6 +26,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
   static const String settingsStorageKey = 'unifycloud_settings_v1';
   final AppSettings? _initialSettings;
   bool _hasLocalChanges = false;
+  Future<void> _persistQueue = Future<void>.value();
 
   FlutterSecureStorage get _storage => ref.read(settingsStorageProvider);
 
@@ -74,6 +76,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
   Future<void> _loadFromStorage() async {
     try {
       final rawJson = await _storage.read(key: settingsStorageKey);
+      if (!ref.mounted) return;
       if (!_hasLocalChanges && rawJson != null && rawJson.trim().isNotEmpty) {
         final decoded = jsonDecode(rawJson) as Map<String, dynamic>;
         var loaded = AppSettings.fromJson(decoded);
@@ -88,24 +91,36 @@ class SettingsNotifier extends Notifier<AppSettings> {
     }
 
     try {
+      if (!ref.mounted) return;
       final autostartService = ref.read(desktopAutostartServiceProvider);
       if (!_hasLocalChanges && autostartService.isSupported) {
         final isActuallyEnabled = await autostartService.isAutostartEnabled();
-        if (state.autostartOnBoot != isActuallyEnabled) {
+        if (!ref.mounted) return;
+        if (!_hasLocalChanges && state.autostartOnBoot != isActuallyEnabled) {
           state = state.copyWith(autostartOnBoot: isActuallyEnabled);
         }
       }
     } catch (_) {}
   }
 
-  /// Persists current settings to secure storage.
-  Future<void> _persist(AppSettings newSettings) async {
+  /// Persists current settings to secure storage sequentially so rapid toggles
+  /// never race or overwrite newer values out of order.
+  Future<void> _persist(AppSettings newSettings) {
     _hasLocalChanges = true;
     state = newSettings;
-    try {
-      final jsonString = jsonEncode(newSettings.toJson());
-      await _storage.write(key: settingsStorageKey, value: jsonString);
-    } catch (_) {}
+    final completer = Completer<void>();
+    _persistQueue = _persistQueue.then((_) async {
+      try {
+        final jsonString = jsonEncode(newSettings.toJson());
+        await _storage.write(key: settingsStorageKey, value: jsonString);
+      } catch (_) {
+      } finally {
+        if (!completer.isCompleted) {
+          completer.complete();
+        }
+      }
+    });
+    return completer.future;
   }
 
   /// Changes the application theme mode (system, light, dark).
@@ -215,6 +230,52 @@ class SettingsNotifier extends Notifier<AppSettings> {
   /// Updates the action performed when long-pressing an item in Explorer.
   Future<void> setLongPressAction(LongPressAction action) async {
     await _persist(state.copyWith(longPressAction: action));
+  }
+
+  void _enforcePreviewCacheBestEffort(AppSettings updated) {
+    if (!ref.mounted) return;
+    try {
+      unawaited(
+        ref.read(fileOpenerServiceProvider).enforcePreviewCachePolicy(
+              mode: updated.previewCacheEvictionMode,
+              maxAgeHours: updated.previewCacheMaxAgeHours,
+              maxSizeMb: updated.previewCacheMaxSizeMb,
+            ),
+      );
+    } catch (_) {}
+  }
+
+  /// Updates the regular preview cache eviction trigger (time period vs cache size).
+  Future<void> setPreviewCacheEvictionMode(
+    PreviewCacheEvictionMode mode,
+  ) async {
+    final updated = state.copyWith(previewCacheEvictionMode: mode);
+    await _persist(updated);
+    _enforcePreviewCacheBestEffort(updated);
+  }
+
+  /// Updates the regular preview cache maximum retention period in hours.
+  Future<void> setPreviewCacheMaxAgeHours(int hours) async {
+    final updated = state.copyWith(
+      previewCacheMaxAgeHours: hours.clamp(
+        AppSettings.minPreviewCacheAgeHours,
+        AppSettings.maxPreviewCacheAgeHours,
+      ),
+    );
+    await _persist(updated);
+    _enforcePreviewCacheBestEffort(updated);
+  }
+
+  /// Updates the regular preview cache maximum disk size in megabytes.
+  Future<void> setPreviewCacheMaxSizeMb(int mb) async {
+    final updated = state.copyWith(
+      previewCacheMaxSizeMb: mb.clamp(
+        AppSettings.minPreviewCacheSizeMb,
+        AppSettings.maxPreviewCacheSizeMb,
+      ),
+    );
+    await _persist(updated);
+    _enforcePreviewCacheBestEffort(updated);
   }
 
   /// Resets all settings to their default values.

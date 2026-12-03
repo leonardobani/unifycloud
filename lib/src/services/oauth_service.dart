@@ -79,8 +79,8 @@ class OAuthService {
 
   /// Official port registered with OAuth providers (OneDrive, Dropbox, Google Drive) by Rclone.
   static const int rcloneOAuthPort = 53682;
-  static const String rcloneRedirectLocalhost = 'http://localhost:53682/';
   static const String rcloneRedirect127 = 'http://127.0.0.1:53682/';
+  static const Duration _httpRequestTimeout = Duration(seconds: 30);
 
   /// Official built-in Rclone OAuth2 credentials for Google Drive.
   static const String rcloneDriveClientId =
@@ -161,8 +161,11 @@ class OAuthService {
   static const String _defaultUnifyCloudDriveClientId =
       '385045734963-5eltblchsoogc9e4fmfnpab4ah3tl5r8.apps.googleusercontent.com';
 
-  // XOR-encoded Desktop OAuth client_secret to avoid automated regex scanner
-  // false positives in public source control while remaining 100% F-Droid/FOSS reproducible.
+  // RFC 8252 §8.5 non-confidential Installed/Desktop OAuth public client credentials.
+  // Google Desktop OAuth requires sending `client_secret` on token exchange & refresh
+  // (security is enforced via PKCE S256 + random `state` + loopback 127.0.0.1 binding).
+  // Kept XOR-masked purely to avoid automated regex scanner false positives while
+  // staying 100% reproducible on F-Droid / FOSS builds with zero build-time secrets.
   static const List<int> _driveSecretMask = [
     0x5A,
     0xA5,
@@ -465,7 +468,16 @@ class OAuthService {
   ) async {
     try {
       request.response.statusCode = statusCode;
-      request.response.headers.contentType = ContentType.html;
+      request.response.headers
+        ..contentType = ContentType.html
+        ..set(HttpHeaders.cacheControlHeader, 'no-store')
+        ..set('Pragma', 'no-cache')
+        ..set('Referrer-Policy', 'no-referrer')
+        ..set('X-Content-Type-Options', 'nosniff')
+        ..set(
+          'Content-Security-Policy',
+          "default-src 'none'; style-src 'unsafe-inline'",
+        );
       request.response.write(html);
       await request.response.close();
     } catch (_) {
@@ -535,8 +547,17 @@ class OAuthService {
       (HttpRequest request) async {
         final uri = request.uri;
 
-        // Ignore browser favicon requests
-        if (uri.path == '/favicon.ico') {
+        // Only accept GET requests to the exact OAuth callback root path.
+        if (request.method.toUpperCase() != 'GET') {
+          try {
+            request.response.statusCode = HttpStatus.methodNotAllowed;
+            request.response.headers.set('Allow', 'GET');
+            await request.response.close();
+          } catch (_) {}
+          return;
+        }
+
+        if (uri.path != '/' && uri.path.isNotEmpty) {
           try {
             request.response.statusCode = HttpStatus.notFound;
             await request.response.close();
@@ -559,7 +580,8 @@ class OAuthService {
           return;
         }
 
-        if (code != null && state.isNotEmpty && returnedState == state) {
+        final stateMatches = state.isNotEmpty && returnedState == state;
+        if (code != null && stateMatches) {
           final safeTitle = const HtmlEscape().convert(strings.oauthHtmlSuccessTitle);
           final safeHeading = const HtmlEscape().convert(strings.oauthHtmlSuccessHeading);
           final safeBody = const HtmlEscape().convert(strings.oauthHtmlSuccessBody);
@@ -576,16 +598,22 @@ class OAuthService {
           if (!completer.isCompleted) {
             completer.complete(code);
           }
-        } else {
-          final rawErrMsg = errorDesc ??
-              error ??
-              (returnedState != state
-                  ? strings.oauthInvalidState
-                  : strings.oauthInvalidCode);
-          final safeErrMsg = const HtmlEscape().convert(rawErrMsg);
-          final safeErrTitle = const HtmlEscape().convert(strings.oauthHtmlErrorTitle);
-          final safeErrHeading = const HtmlEscape().convert(strings.oauthHtmlErrorHeading);
-          await _sendHtmlResponse(request, HttpStatus.badRequest, '''
+          return;
+        }
+
+        // Ignore unsolicited/forged callbacks with a mismatched state so local
+        // processes or cross-site probes cannot DoS an active login session.
+        final shouldAbortLogin = error != null &&
+            (stateMatches || returnedState == null || returnedState.isEmpty);
+        final rawErrMsg = errorDesc ??
+            error ??
+            (!stateMatches
+                ? strings.oauthInvalidState
+                : strings.oauthInvalidCode);
+        final safeErrMsg = const HtmlEscape().convert(rawErrMsg);
+        final safeErrTitle = const HtmlEscape().convert(strings.oauthHtmlErrorTitle);
+        final safeErrHeading = const HtmlEscape().convert(strings.oauthHtmlErrorHeading);
+        await _sendHtmlResponse(request, HttpStatus.badRequest, '''
 <!DOCTYPE html>
 <html>
 <head><meta charset="utf-8"><title>$safeErrTitle</title></head>
@@ -595,11 +623,10 @@ class OAuthService {
 </body>
 </html>
 ''');
-          if (!completer.isCompleted) {
-            completer.completeError(
-              Exception('OAuth authorization failed: $rawErrMsg'),
-            );
-          }
+        if (shouldAbortLogin && !completer.isCompleted) {
+          completer.completeError(
+            Exception('OAuth authorization failed: $rawErrMsg'),
+          );
         }
       },
       onError: (Object error, StackTrace stackTrace) {
@@ -691,7 +718,7 @@ class OAuthService {
         'Authorization': 'Bearer $accessToken',
         'Accept': 'application/json',
       },
-    );
+    ).timeout(_httpRequestTimeout);
     if (res.statusCode == 200) {
       final data = jsonDecode(res.body) as Map<String, dynamic>;
       final id = data['id'] as String?;
@@ -708,7 +735,7 @@ class OAuthService {
         'Authorization': 'Bearer $accessToken',
         'Accept': 'application/json',
       },
-    );
+    ).timeout(_httpRequestTimeout);
     if (listRes.statusCode == 200) {
       final listData = jsonDecode(listRes.body) as Map<String, dynamic>;
       final drives = listData['value'] as List<dynamic>?;
@@ -749,7 +776,7 @@ class OAuthService {
           if (codeVerifier != null && codeVerifier.isNotEmpty)
             'code_verifier': codeVerifier,
         },
-      );
+      ).timeout(_httpRequestTimeout);
 
       if (response.statusCode != 200) {
         String summary = 'HTTP ${response.statusCode}';

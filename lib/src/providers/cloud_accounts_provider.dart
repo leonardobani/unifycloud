@@ -79,29 +79,65 @@ class CloudAccountsNotifier extends Notifier<CloudAccountsState> {
   SecureConfigService get _secureConfigService =>
       ref.read(secureConfigServiceProvider);
 
+  bool _didHealInitialConfig = false;
+  int _loadGeneration = 0;
+
   @override
   CloudAccountsState build() {
-    scheduleMicrotask(loadRemotes);
+    _didHealInitialConfig = false;
+    _loadGeneration = 0;
+    scheduleMicrotask(() {
+      if (ref.mounted && _loadGeneration == 0) {
+        unawaited(loadRemotes());
+      }
+    });
     return const CloudAccountsState(isLoading: true);
   }
 
   /// Refreshes the list of remotes from the Go core.
+  /// Emits remote metadata immediately once `listRemotes()` returns, then fills
+  /// storage quotas progressively without blocking the initial cloud list.
   Future<void> loadRemotes() async {
+    final generation = ++_loadGeneration;
     state = state.copyWith(isLoading: true);
     try {
-      // Auto-heal any malformed token lines in memory and persistent storage
-      try {
-        final currentIni = await _rcloneService.exportConfigInMemory();
-        final sanitized = TokenUtils.sanitizeIniConfig(currentIni);
-        if (sanitized != currentIni) {
-          await _rcloneService.loadConfigInMemory(sanitized);
-          await _secureConfigService.saveEncryptedConfig(sanitized);
-        }
-      } catch (_) {}
+      // Auto-heal any malformed token lines once on initial load (avoiding full-INI
+      // plaintext export on every subsequent refresh).
+      if (!_didHealInitialConfig) {
+        _didHealInitialConfig = true;
+        try {
+          final currentIni = await _rcloneService.exportConfigInMemory();
+          if (!ref.mounted || generation != _loadGeneration) return;
+          final sanitized = TokenUtils.sanitizeIniConfig(currentIni);
+          if (sanitized != currentIni) {
+            await _rcloneService.loadConfigInMemory(sanitized);
+            await _secureConfigService.saveEncryptedConfig(sanitized);
+          }
+        } catch (_) {}
+      }
+
+      if (!ref.mounted || generation != _loadGeneration) return;
 
       final list = (await _rcloneService.listRemotes())
           .where((r) => !DeviceMount.isDeviceMountRemoteName(r.name))
           .toList();
+      if (!ref.mounted || generation != _loadGeneration) return;
+
+      // Preserve any previously known quota while updated quota fetches are in flight.
+      final existingQuotas = {
+        for (final r in state.remotes)
+          if (r.quota != null) r.name: r.quota,
+      };
+      final immediateRemotes = list
+          .map(
+            (r) => existingQuotas.containsKey(r.name)
+                ? r.copyWith(quota: existingQuotas[r.name])
+                : r,
+          )
+          .toList();
+
+      state = state.copyWith(isLoading: false, remotes: immediateRemotes);
+
       final remotesWithQuota = await Future.wait(
         list.map((remote) async {
           try {
@@ -112,6 +148,8 @@ class CloudAccountsNotifier extends Notifier<CloudAccountsState> {
           }
         }),
       );
+      if (!ref.mounted || generation != _loadGeneration) return;
+
       state = state.copyWith(isLoading: false, remotes: remotesWithQuota);
       try {
         ref
@@ -119,6 +157,7 @@ class CloudAccountsNotifier extends Notifier<CloudAccountsState> {
             .prewarmRemotes(remotesWithQuota.map((r) => r.name));
       } catch (_) {}
     } catch (e) {
+      if (!ref.mounted || generation != _loadGeneration) return;
       state = state.copyWith(isLoading: false, error: e.toString());
     }
   }

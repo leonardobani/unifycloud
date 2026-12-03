@@ -721,21 +721,36 @@ void main() {
 
       final transferNotifFinder =
           find.byKey(const ValueKey('settings_transfer_notifications_switch'));
-      await tester.ensureVisible(transferNotifFinder);
+      await tester.scrollUntilVisible(
+        transferNotifFinder,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(transferNotifFinder);
       await tester.pumpAndSettle();
       expect(container.read(settingsProvider).transferNotificationsEnabled, isFalse);
 
       final syncNotifFinder =
           find.byKey(const ValueKey('settings_sync_notifications_switch'));
-      await tester.ensureVisible(syncNotifFinder);
+      await tester.scrollUntilVisible(
+        syncNotifFinder,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(syncNotifFinder);
       await tester.pumpAndSettle();
       expect(container.read(settingsProvider).syncNotificationsEnabled, isFalse);
 
       final errorNotifFinder =
           find.byKey(const ValueKey('settings_error_notifications_switch'));
-      await tester.ensureVisible(errorNotifFinder);
+      await tester.scrollUntilVisible(
+        errorNotifFinder,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(errorNotifFinder);
       await tester.pumpAndSettle();
       expect(container.read(settingsProvider).errorNotificationsEnabled, isFalse);
@@ -769,14 +784,24 @@ void main() {
       final l10n = AppLocalizations.of(tester.element(find.byType(SettingsScreen)))!;
 
       final autostartFinder = find.text(l10n.autostartOnBoot);
-      await tester.ensureVisible(autostartFinder);
+      await tester.scrollUntilVisible(
+        autostartFinder,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(autostartFinder);
       await tester.pumpAndSettle();
       expect(container.read(settingsProvider).autostartOnBoot, isTrue);
       expect(autostart.setCalls, [true]);
 
       final trayFinder = find.text(l10n.minimizeToTray);
-      await tester.ensureVisible(trayFinder);
+      await tester.scrollUntilVisible(
+        trayFinder,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(trayFinder);
       await tester.pumpAndSettle();
       expect(container.read(settingsProvider).minimizeToTray, isFalse);
@@ -893,7 +918,12 @@ void main() {
 
       final l10n = AppLocalizations.of(tester.element(find.byType(SettingsScreen)))!;
       final aboutHeader = find.text(l10n.aboutUnifyCloud);
-      await tester.ensureVisible(aboutHeader);
+      await tester.scrollUntilVisible(
+        aboutHeader,
+        400,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
 
       expect(aboutHeader, findsOneWidget);
       expect(find.text(l10n.websiteLink), findsOneWidget);
@@ -927,7 +957,12 @@ void main() {
 
       final l10n = AppLocalizations.of(tester.element(find.byType(SettingsScreen)))!;
       final syncTile = find.text(l10n.syncCloudAccounts);
-      await tester.ensureVisible(syncTile);
+      await tester.scrollUntilVisible(
+        syncTile,
+        400,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(syncTile);
       await tester.pumpAndSettle();
       // First tap initializes cloudAccountsProvider (microtask loadRemotes) + manual loadRemotes
@@ -941,7 +976,12 @@ void main() {
       expect(rclone.listRemotesCalls, callsAfterFirstSync + 1);
 
       final clearTile = find.text(l10n.clearAllCredentials);
-      await tester.ensureVisible(clearTile);
+      await tester.scrollUntilVisible(
+        clearTile,
+        400,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(clearTile);
       await tester.pumpAndSettle();
       expect(find.text(l10n.clearCredentialsDialogTitle), findsOneWidget);
@@ -1064,6 +1104,133 @@ void main() {
         jsonDecode(storage.data[SettingsNotifier.settingsStorageKey]!)['navigation_prefetch_mode'],
         'aggressive',
       );
+    });
+
+    test('AppSettings preview cache policy serializes and clamps bounds cleanly', () {
+      const defaults = AppSettings();
+      expect(defaults.previewCacheEvictionMode, PreviewCacheEvictionMode.size);
+      expect(defaults.previewCacheMaxAgeHours, 24);
+      expect(defaults.previewCacheMaxSizeMb, 250);
+
+      final custom = const AppSettings().copyWith(
+        previewCacheEvictionMode: PreviewCacheEvictionMode.time,
+        previewCacheMaxAgeHours: 48,
+        previewCacheMaxSizeMb: 512,
+      );
+      final restored = AppSettings.fromJson(custom.toJson());
+      expect(restored, equals(custom));
+
+      // Out-of-bounds values in JSON are safely clamped
+      final clamped = AppSettings.fromJson({
+        'preview_cache_eviction_mode': 'time',
+        'preview_cache_max_age_hours': 99999,
+        'preview_cache_max_size_mb': 1,
+      });
+      expect(clamped.previewCacheMaxAgeHours, AppSettings.maxPreviewCacheAgeHours);
+      expect(clamped.previewCacheMaxSizeMb, AppSettings.minPreviewCacheSizeMb);
+    });
+
+    testWidgets(
+        'Preview Cache Policy lets user toggle Time vs Size trigger, set custom quantity, and clear cache',
+        (tester) async {
+      final storage = _InMemorySecureStorage();
+      await tester.pumpWidget(createSettingsApp(storage: storage));
+      await tester.pumpAndSettle();
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(SettingsScreen)),
+      );
+      final l10n =
+          AppLocalizations.of(tester.element(find.byType(SettingsScreen)))!;
+
+      final modeSegmented =
+          find.byKey(const ValueKey('settings_preview_cache_mode_segmented'));
+      await tester.scrollUntilVisible(
+        modeSegmented,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+
+      // Default mode is Size (250 MB)
+      expect(
+        container.read(settingsProvider).previewCacheEvictionMode,
+        PreviewCacheEvictionMode.size,
+      );
+      expect(
+        find.byKey(const ValueKey('settings_preview_cache_size_dropdown')),
+        findsOneWidget,
+      );
+
+      // Select Custom... size -> invalid value shows error, valid value persists
+      final sizeDropdown =
+          find.byKey(const ValueKey('settings_preview_cache_size_dropdown'));
+      await tester.scrollUntilVisible(
+        sizeDropdown,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(sizeDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.previewCacheCustomOption).last);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('settings_preview_cache_custom_input')),
+        '5',
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('settings_preview_cache_custom_save')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.previewCacheCustomSizeError), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('settings_preview_cache_custom_input')),
+        '750',
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('settings_preview_cache_custom_save')),
+      );
+      await tester.pumpAndSettle();
+      expect(container.read(settingsProvider).previewCacheMaxSizeMb, 750);
+
+      // Switch to Time period mode and pick 72h (3 days) preset
+      await tester.ensureVisible(modeSegmented);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.previewCacheTriggerTime));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(settingsProvider).previewCacheEvictionMode,
+        PreviewCacheEvictionMode.time,
+      );
+      final ageDropdown =
+          find.byKey(const ValueKey('settings_preview_cache_age_dropdown'));
+      await tester.scrollUntilVisible(
+        ageDropdown,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(ageDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.previewCacheDaysValue(3)).last);
+      await tester.pumpAndSettle();
+      expect(container.read(settingsProvider).previewCacheMaxAgeHours, 72);
+
+      // Tap Clear cache button -> shows confirmation SnackBar
+      final clearBtn =
+          find.byKey(const ValueKey('settings_clear_preview_cache_button'));
+      await tester.scrollUntilVisible(
+        clearBtn,
+        -200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(clearBtn);
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.previewCacheClearedFeedback), findsOneWidget);
     });
   });
 }

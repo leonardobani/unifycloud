@@ -369,7 +369,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get aboutUnifyCloud => 'Acerca de UnifyCloud';
 
   @override
-  String get appVersion => 'Versión de la app: 1.0.1';
+  String get appVersion => 'Versión de la app: 1.0.2';
 
   @override
   String get developerInfo => 'Desarrollador: Leonardo Bani (@leonardobani)';
@@ -2685,4 +2685,94 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get prefetchModeAggressiveDesc =>
       'Precarga más subcarpetas y niveles anidados con antelación para la navegación más rápida.';
+
+  @override
+  String get previewCacheTitle => 'Política de caché de vistas previas';
+
+  @override
+  String get previewCacheSubtitle =>
+      'Elige cómo limpiar las vistas previas descargadas. Las vistas previas de bóvedas cifradas siempre están aisladas y se borran al bloquear o salir.';
+
+  @override
+  String get previewCacheTriggerTime => 'Período de tiempo';
+
+  @override
+  String get previewCacheTriggerSize => 'Tamaño de caché';
+
+  @override
+  String get previewCacheMaxAgeTitle => 'Conservar vistas previas durante';
+
+  @override
+  String get previewCacheMaxAgeSubtitle =>
+      'Elimina las vistas previas en caché más antiguas que la duración elegida';
+
+  @override
+  String get previewCacheMaxSizeTitle => 'Tamaño máximo de caché';
+
+  @override
+  String get previewCacheMaxSizeSubtitle =>
+      'Elimina las vistas previas más antiguas cuando la caché supera este límite';
+
+  @override
+  String get previewCacheCustomOption => 'Personalizado...';
+
+  @override
+  String get previewCacheCustomAgeDialogTitle =>
+      'Retención personalizada de vistas previas';
+
+  @override
+  String get previewCacheCustomAgeHint => 'Horas (1–720)';
+
+  @override
+  String get previewCacheCustomAgeError =>
+      'Introduce un número entero entre 1 y 720 horas.';
+
+  @override
+  String get previewCacheCustomSizeDialogTitle =>
+      'Límite de tamaño de caché personalizado';
+
+  @override
+  String get previewCacheCustomSizeHint => 'Megabytes (25–10240)';
+
+  @override
+  String get previewCacheCustomSizeError =>
+      'Introduce un número entero entre 25 y 10240 MB.';
+
+  @override
+  String get previewCacheClearButton => 'Vaciar caché';
+
+  @override
+  String get previewCacheClearedFeedback => 'Caché de vistas previas vaciada';
+
+  @override
+  String previewCacheHoursValue(int hours) {
+    String _temp0 = intl.Intl.pluralLogic(
+      hours,
+      locale: localeName,
+      other: '$hours horas',
+      one: '1 hora',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String previewCacheDaysValue(int days) {
+    String _temp0 = intl.Intl.pluralLogic(
+      days,
+      locale: localeName,
+      other: '$days días',
+      one: '1 día',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String previewCacheMbValue(int mb) {
+    return '$mb MB';
+  }
+
+  @override
+  String previewCacheGbValue(String gb) {
+    return '$gb GB';
+  }
 }

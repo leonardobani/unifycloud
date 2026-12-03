@@ -87,6 +87,8 @@ class DirectoryCacheService {
     required this.readPrefetchMode,
     DateTime Function()? clock,
     this.maxEntries = 250,
+    this.maxTotalItems = 25000,
+    this.maxSingleDirItems = 10000,
     this.freshTtl = const Duration(seconds: 60),
     this.maxStaleAge = const Duration(minutes: 10),
     this.maxConcurrentPrefetchesPerRemote = 2,
@@ -98,6 +100,8 @@ class DirectoryCacheService {
   final NavigationPrefetchMode Function() readPrefetchMode;
   final DateTime Function() _clock;
   final int maxEntries;
+  final int maxTotalItems;
+  final int maxSingleDirItems;
   final Duration freshTtl;
   final Duration maxStaleAge;
   final int maxConcurrentPrefetchesPerRemote;
@@ -111,6 +115,7 @@ class DirectoryCacheService {
   final Map<String, int> _activePrefetchesPerRemote = {};
   final Map<String, DateTime> _remoteCooldownUntil = {};
 
+  int _totalItems = 0;
   int _activeTotalPrefetches = 0;
   int _generation = 0;
   bool _disposed = false;
@@ -133,11 +138,21 @@ class DirectoryCacheService {
   /// Current number of cached directories in RAM.
   int get length => _cache.length;
 
+  /// Current total number of cached [CloudItem]s held across all entries in RAM.
+  int get totalCachedItems => _totalItems;
+
   /// Number of currently active in-flight directory listing requests.
   int get inFlightCount => _inFlight.length;
 
   /// Number of pending queued background prefetches.
   int get pendingPrefetchCount => _prefetchQueue.length;
+
+  void _removeKey(String key) {
+    final removed = _cache.remove(key);
+    if (removed != null) {
+      _totalItems = (_totalItems - removed.items.length).clamp(0, 1 << 30);
+    }
+  }
 
   /// Looks up `(remote, path)` in the RAM LRU cache without triggering network I/O.
   DirectoryCacheLookup lookup(String remote, String path) {
@@ -149,7 +164,7 @@ class DirectoryCacheService {
 
     final age = _clock().difference(entry.fetchedAt);
     if (age > maxStaleAge) {
-      _cache.remove(key);
+      _removeKey(key);
       return const DirectoryCacheLookup.miss();
     }
 
@@ -170,16 +185,25 @@ class DirectoryCacheService {
   }
 
   /// Inserts or refreshes a directory listing in the bounded LRU cache.
+  /// Enforces both [maxEntries] and [maxTotalItems] RAM budgets.
   void put(String remote, String path, List<CloudItem> items) {
     if (_disposed) return;
     final key = cacheKey(remote, path);
-    _cache.remove(key);
-    _cache[key] = DirectoryCacheEntry(
+    _removeKey(key);
+    if (items.length > maxSingleDirItems) {
+      // Skip caching single mega-directories to prevent OOM on mobile devices.
+      return;
+    }
+    final entry = DirectoryCacheEntry(
       items: items,
       fetchedAt: _clock(),
     );
-    while (_cache.length > maxEntries) {
-      _cache.remove(_cache.keys.first);
+    _cache[key] = entry;
+    _totalItems += entry.items.length;
+
+    while (_cache.length > maxEntries ||
+        (_totalItems > maxTotalItems && _cache.length > 1)) {
+      _removeKey(_cache.keys.first);
     }
   }
 
@@ -554,7 +578,7 @@ class DirectoryCacheService {
   /// Invalidates a single cached directory entry `(remote, path)`.
   void invalidateDirectory(String remote, String path) {
     final key = cacheKey(remote, path);
-    _cache.remove(key);
+    _removeKey(key);
     _inFlight.remove(key);
     _prefetchQueue.removeWhere((req) {
       final match = req.key == key;
@@ -574,7 +598,12 @@ class DirectoryCacheService {
 
     final exactKey = cacheKey(cleanRemote, cleanPath);
     final childPrefix = '$exactKey/';
-    _cache.removeWhere((k, _) => k == exactKey || k.startsWith(childPrefix));
+    final keysToRemove = _cache.keys
+        .where((k) => k == exactKey || k.startsWith(childPrefix))
+        .toList(growable: false);
+    for (final k in keysToRemove) {
+      _removeKey(k);
+    }
     _inFlight.removeWhere((k, _) => k == exactKey || k.startsWith(childPrefix));
     _prefetchQueue.removeWhere((req) {
       final match = req.key == exactKey || req.key.startsWith(childPrefix);
@@ -587,7 +616,12 @@ class DirectoryCacheService {
   void invalidateRemote(String remote) {
     final cleanRemote = remote.trim();
     final prefix = '$cleanRemote::';
-    _cache.removeWhere((k, _) => k.startsWith(prefix));
+    final keysToRemove = _cache.keys
+        .where((k) => k.startsWith(prefix))
+        .toList(growable: false);
+    for (final k in keysToRemove) {
+      _removeKey(k);
+    }
     _inFlight.removeWhere((k, _) => k.startsWith(prefix));
     _remoteCooldownUntil.remove(cleanRemote);
     _prefetchQueue.removeWhere((req) {
@@ -600,6 +634,7 @@ class DirectoryCacheService {
   /// Clears all RAM cache entries, cooldowns, and queued prefetches.
   void clearAll() {
     _cache.clear();
+    _totalItems = 0;
     _inFlight.clear();
     _remoteCooldownUntil.clear();
     _prefetchQueue.clear();

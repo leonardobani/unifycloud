@@ -34,30 +34,44 @@ final bugReportServiceProvider = Provider<BugReportService>((ref) {
 
 /// Sanitizes error diagnostics and builds pre-filled GitLab issue reports.
 class BugReportService {
-  static const String appVersion = '1.0.1+2';
+  static const String appVersion = '1.0.2+3';
   static const String gitlabNewIssueUrl =
       'https://gitlab.com/leonardobani/unifycloud/-/issues/new';
 
   static final RegExp _jsonSecretPattern = RegExp(
-    r'''"(access_token|refresh_token|id_token|client_secret|password|password2|secret_access_key|token)"\s*:\s*("([^"\\]|\\.)*"|\{[^}]*\})''',
+    r'''"(access_token|refresh_token|id_token|client_secret|password|password2|pass|salt|secret_access_key|secret_key|access_key_id|private_key|key_pem|key_file_pass|cookie|authorization|sas_url|token)"\s*:\s*("([^"\\]|\\.)*"|\{[^}]*\})''',
     caseSensitive: false,
   );
   static final RegExp _iniSecretPattern = RegExp(
-    r'^(\s*(?:token|pass|password|password2|client_secret|secret_access_key)\s*=\s*)(.+)$',
+    r'^(\s*(?:token|pass|password|password2|salt|client_secret|secret_access_key|secret_key|access_key_id|private_key|key_pem|key_file_pass|cookie|authorization|sas_url)\s*=\s*)(.+)$',
     caseSensitive: false,
     multiLine: true,
   );
   static final RegExp _inlineSecretPattern = RegExp(
-    r'(\b(?:token|pass|password|password2|client_secret|secret_access_key)\s*=\s*)([^\s,;&]+)',
+    r'(\b(?:token|pass|password|password2|salt|client_secret|secret_access_key|secret_key|access_key_id|private_key|key_pem|key_file_pass|cookie|authorization|sas_url)\s*[=:]\s*)(?!(?:Bearer|Basic)\s+\[REDACTED\])([^\s,;&]+)',
     caseSensitive: false,
   );
   static final RegExp _bearerPattern = RegExp(
     r'Bearer\s+[A-Za-z0-9\-._~+/]+=*',
     caseSensitive: false,
   );
-  static final RegExp _querySecretPattern = RegExp(
-    r'([?&](?:access_token|refresh_token|client_secret|code|password)=)([^&\s]+)',
+  static final RegExp _basicAuthHeaderPattern = RegExp(
+    r'Basic\s+[A-Za-z0-9+/]+=*',
     caseSensitive: false,
+  );
+  static final RegExp _urlCredentialsPattern = RegExp(
+    r'((?:https?|sftp|ftp|ftps|webdav|davs?)://)([^:@/\s]+):([^@/\s]+)@',
+    caseSensitive: false,
+  );
+  static final RegExp _querySecretPattern = RegExp(
+    r'([?&](?:access_token|refresh_token|client_secret|code|password|sig|signature|token)=)([^&\s]+)',
+    caseSensitive: false,
+  );
+  static final RegExp _unixHomePathPattern = RegExp(
+    r'(/(?:home|Users)/)([^/\s:,"' "'" r')]+)',
+  );
+  static final RegExp _windowsHomePathPattern = RegExp(
+    r'([A-Za-z]:\\Users\\)([^\\\s:,"' "'" r')]+)',
   );
 
   final Map<String, BugReportPayload> _reports = {};
@@ -80,9 +94,16 @@ class BugReportService {
     }
   }
 
-  /// Redacts OAuth tokens, passwords, salts, and bearer secrets from [raw].
+  /// Redacts OAuth tokens, passwords, salts, embedded URL credentials,
+  /// bearer/basic auth headers, and local user home paths from [raw].
   static String sanitizeDiagnostics(String raw) {
     var clean = raw.replaceAllMapped(
+      _urlCredentialsPattern,
+      (m) => '${m.group(1)}[REDACTED]@',
+    );
+    clean = clean.replaceAll(_bearerPattern, 'Bearer [REDACTED]');
+    clean = clean.replaceAll(_basicAuthHeaderPattern, 'Basic [REDACTED]');
+    clean = clean.replaceAllMapped(
       _jsonSecretPattern,
       (m) => '"${m.group(1)}": "[REDACTED]"',
     );
@@ -94,10 +115,17 @@ class BugReportService {
       _inlineSecretPattern,
       (m) => '${m.group(1)}[REDACTED]',
     );
-    clean = clean.replaceAll(_bearerPattern, 'Bearer [REDACTED]');
     clean = clean.replaceAllMapped(
       _querySecretPattern,
       (m) => '${m.group(1)}[REDACTED]',
+    );
+    clean = clean.replaceAllMapped(
+      _unixHomePathPattern,
+      (m) => '${m.group(1)}[USER]',
+    );
+    clean = clean.replaceAllMapped(
+      _windowsHomePathPattern,
+      (m) => '${m.group(1)}[USER]',
     );
     return clean.trim();
   }

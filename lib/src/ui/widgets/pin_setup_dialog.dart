@@ -88,7 +88,10 @@ class _PinSetupDialogState extends State<PinSetupDialog> {
     }
   }
 
+  static final RegExp _digitRegex = RegExp(r'^[0-9]$');
+
   void _onDigitPressed(String digit) {
+    if (_isLoading) return;
     if (_pinController.text.length < 6) {
       setState(() {
         _errorMessage = null;
@@ -98,6 +101,7 @@ class _PinSetupDialogState extends State<PinSetupDialog> {
   }
 
   void _onBackspacePressed() {
+    if (_isLoading) return;
     if (_pinController.text.isNotEmpty) {
       setState(() {
         _errorMessage = null;
@@ -108,6 +112,7 @@ class _PinSetupDialogState extends State<PinSetupDialog> {
   }
 
   Future<void> _submitCurrentStep() async {
+    if (_isLoading) return;
     final l10n = context.l10n;
     final pin = _pinController.text.trim();
     if (pin.length != 6) {
@@ -123,6 +128,7 @@ class _PinSetupDialogState extends State<PinSetupDialog> {
       final isValid = widget.onVerifyOldPin != null
           ? await widget.onVerifyOldPin!(pin)
           : true;
+      if (!mounted) return;
       setState(() => _isLoading = false);
 
       if (!isValid) {
@@ -134,7 +140,7 @@ class _PinSetupDialogState extends State<PinSetupDialog> {
       }
 
       if (widget.mode == PinDialogMode.verify) {
-        if (mounted) Navigator.of(context).pop(true);
+        Navigator.of(context).pop(true);
         return;
       }
 
@@ -167,11 +173,10 @@ class _PinSetupDialogState extends State<PinSetupDialog> {
       if (widget.onSaveNewPin != null) {
         await widget.onSaveNewPin!(_enteredNewPin);
       }
+      if (!mounted) return;
       setState(() => _isLoading = false);
 
-      if (mounted) {
-        Navigator.of(context).pop(true);
-      }
+      Navigator.of(context).pop(true);
     }
   }
 
@@ -280,7 +285,7 @@ class _PinSetupDialogState extends State<PinSetupDialog> {
                       _submitCurrentStep();
                     } else {
                       final char = event.character;
-                      if (char != null && RegExp(r'^[0-9]$').hasMatch(char)) {
+                      if (char != null && _digitRegex.hasMatch(char)) {
                         _onDigitPressed(char);
                       }
                     }

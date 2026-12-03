@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../ffi/rclone_bindings.dart';
@@ -12,52 +13,128 @@ import '../models/cloud_models.dart';
 import '../models/search_models.dart';
 import '../models/transfer_models.dart';
 
-/// Priority levels for directory listing requests on the background FFI worker pool.
+/// Priority levels for directory listing & FFI RPC requests on the background worker pool.
 class ListDirectoryPriority {
   static const int foreground = 0;
   static const int hover = 1;
   static const int prefetch = 2;
 }
 
-void _listDirectoryWorkerMain(SendPort mainPort) {
-  final receivePort = ReceivePort();
-  mainPort.send(receivePort.sendPort);
+const String _opListDir = 'listDir';
+const String _opGetRemoteAbout = 'getRemoteAbout';
+const String _opCopyFile = 'copyFile';
+const String _opMoveItem = 'moveItem';
+const String _opDeleteFile = 'deleteFile';
+const String _opMakeDir = 'makeDir';
+const String _opCreatePublicLink = 'createPublicLink';
+const String _opStartSearch = 'startSearch';
+const String _opGetSearchStatus = 'getSearchStatus';
+const String _opGetSearchStatusSince = 'getSearchStatusSince';
+const String _opCancelSearch = 'cancelSearch';
+const String _opClearSearch = 'clearSearch';
 
-  final worker = RcloneService();
+void _ffiWorkerMain(SendPort mainPort) {
+  final receivePort = ReceivePort();
+  late final RcloneService worker;
+  try {
+    worker = RcloneService();
+  } catch (e) {
+    mainPort.send(('init_error', e.toString()));
+    receivePort.close();
+    return;
+  }
+  mainPort.send(('ready', receivePort.sendPort));
+
   receivePort.listen((dynamic message) {
     if (message == null) {
       receivePort.close();
       return;
     }
-    final request = message as (SendPort, String, String);
-    final (replyPort, remote, path) = request;
+    final request = message as (SendPort, String, List<Object?>);
+    final (replyPort, op, args) = request;
     try {
-      final items = worker._listDirectoryInternal(remote: remote, path: path);
-      replyPort.send((true, items));
+      final Object? result = switch (op) {
+        _opListDir => worker._listDirectoryInternal(
+            remote: args[0]! as String,
+            path: args[1]! as String,
+          ),
+        _opGetRemoteAbout => worker._getRemoteAboutInternal(args[0]! as String),
+        _opCopyFile => () {
+            worker._copyFileInternal(
+              srcRemote: args[0]! as String,
+              srcPath: args[1]! as String,
+              dstRemote: args[2]! as String,
+              dstPath: args[3]! as String,
+            );
+            return null;
+          }(),
+        _opMoveItem => () {
+            worker._moveItemInternal(
+              remote: args[0]! as String,
+              srcPath: args[1]! as String,
+              dstPath: args[2]! as String,
+              isDir: args[3]! as bool,
+            );
+            return null;
+          }(),
+        _opDeleteFile => () {
+            worker._deleteFileInternal(
+              remote: args[0]! as String,
+              filePath: args[1]! as String,
+            );
+            return null;
+          }(),
+        _opMakeDir => () {
+            worker._makeDirInternal(
+              remote: args[0]! as String,
+              dirPath: args[1]! as String,
+            );
+            return null;
+          }(),
+        _opCreatePublicLink => worker._createPublicLinkInternal(
+            remote: args[0]! as String,
+            filePath: args[1]! as String,
+            unlink: args[2]! as bool,
+          ),
+        _opStartSearch => worker._startSearchInternal(args[0]! as String),
+        _opGetSearchStatus =>
+          worker._getSearchStatusInternal(args[0]! as String),
+        _opGetSearchStatusSince => worker._getSearchStatusSinceInternal(
+            args[0]! as String,
+            args[1]! as int,
+          ),
+        _opCancelSearch => worker._cancelSearchInternal(args[0]! as String),
+        _opClearSearch => () {
+            worker._clearSearchInternal(args[0]! as String);
+            return null;
+          }(),
+        _ => throw UnsupportedError('Unknown FFI worker op: $op'),
+      };
+      replyPort.send((true, result));
     } catch (e) {
       replyPort.send((false, e.toString()));
     }
   });
 }
 
-class _ListDirTask {
-  _ListDirTask({
-    required this.remote,
-    required this.path,
+class _FfiTask {
+  _FfiTask({
+    required this.op,
+    required this.args,
     required this.priority,
     required this.sequence,
     required this.completer,
   });
 
-  final String remote;
-  final String path;
+  final String op;
+  final List<Object?> args;
   final int priority;
   final int sequence;
-  final Completer<List<CloudItem>> completer;
+  final Completer<Object?> completer;
 }
 
-class _ListDirWorker {
-  _ListDirWorker(this.isolate, this.sendPort);
+class _FfiWorker {
+  _FfiWorker(this.isolate, this.sendPort);
 
   final Isolate isolate;
   final SendPort sendPort;
@@ -74,8 +151,8 @@ class _ListDirWorker {
   }
 }
 
-class _ListDirectoryWorkerPool {
-  _ListDirectoryWorkerPool({
+class _FfiWorkerPool {
+  _FfiWorkerPool({
     Duration? idleTimeout,
   }) : idleTimeout = idleTimeout ??
             (Platform.environment.containsKey('FLUTTER_TEST')
@@ -84,34 +161,36 @@ class _ListDirectoryWorkerPool {
 
   static const int maxWorkers = 3;
   final Duration idleTimeout;
-  final List<_ListDirWorker> _workers = [];
-  final List<_ListDirTask> _queue = [];
+  final List<_FfiWorker> _workers = [];
+  final List<_FfiTask> _queue = [];
   int _spawning = 0;
   int _seq = 0;
   bool _disposed = false;
 
-  Future<List<CloudItem>> enqueue({
-    required String remote,
-    required String path,
+  Future<T> enqueue<T>({
+    required String op,
+    required List<Object?> args,
     int priority = ListDirectoryPriority.foreground,
   }) {
     if (_disposed) {
-      return Future.error(StateError('RcloneService worker pool is disposed'));
+      return Future<T>.error(
+        StateError('RcloneService worker pool is disposed'),
+      );
     }
-    final completer = Completer<List<CloudItem>>();
-    final task = _ListDirTask(
-      remote: remote,
-      path: path,
+    final completer = Completer<Object?>();
+    final task = _FfiTask(
+      op: op,
+      args: args,
       priority: priority,
       sequence: ++_seq,
       completer: completer,
     );
     _insertTask(task);
     _pump();
-    return completer.future;
+    return completer.future.then((value) => value as T);
   }
 
-  void _insertTask(_ListDirTask task) {
+  void _insertTask(_FfiTask task) {
     var insertAt = _queue.length;
     for (var i = 0; i < _queue.length; i++) {
       if (task.priority < _queue[i].priority) {
@@ -139,27 +218,78 @@ class _ListDirectoryWorkerPool {
   }
 
   Future<void> _spawnWorker() async {
+    final readyPort = ReceivePort();
+    final errorPort = ReceivePort();
+    final exitPort = ReceivePort();
+    Isolate? spawnedIsolate;
     try {
-      final readyPort = ReceivePort();
-      final isolate = await Isolate.spawn(
-        _listDirectoryWorkerMain,
+      spawnedIsolate = await Isolate.spawn(
+        _ffiWorkerMain,
         readyPort.sendPort,
-        debugName: 'unifycloud_rclone_listdir',
+        onError: errorPort.sendPort,
+        onExit: exitPort.sendPort,
+        debugName: 'unifycloud_rclone_worker',
       );
-      final sendPort = await readyPort.first as SendPort;
-      readyPort.close();
+
+      final handshake = Completer<SendPort>();
+      late final StreamSubscription<dynamic> readySub;
+      late final StreamSubscription<dynamic> errorSub;
+      late final StreamSubscription<dynamic> exitSub;
+
+      readySub = readyPort.listen((dynamic msg) {
+        if (handshake.isCompleted) return;
+        if (msg is (String, Object?)) {
+          if (msg.$1 == 'ready' && msg.$2 is SendPort) {
+            handshake.complete(msg.$2! as SendPort);
+          } else {
+            handshake.completeError(
+              Exception('Worker initialization failed: ${msg.$2}'),
+            );
+          }
+        } else if (msg is SendPort) {
+          handshake.complete(msg);
+        }
+      });
+      errorSub = errorPort.listen((dynamic err) {
+        if (!handshake.isCompleted) {
+          handshake.completeError(Exception('Worker isolate error: $err'));
+        }
+      });
+      exitSub = exitPort.listen((_) {
+        if (!handshake.isCompleted) {
+          handshake.completeError(
+            StateError('Worker isolate exited before ready'),
+          );
+        }
+      });
+
+      final SendPort sendPort;
+      try {
+        sendPort = await handshake.future.timeout(const Duration(seconds: 10));
+      } finally {
+        await readySub.cancel();
+        await errorSub.cancel();
+        await exitSub.cancel();
+        readyPort.close();
+        errorPort.close();
+        exitPort.close();
+      }
 
       if (_disposed) {
         sendPort.send(null);
-        isolate.kill(priority: Isolate.immediate);
+        spawnedIsolate.kill(priority: Isolate.immediate);
         return;
       }
 
-      final worker = _ListDirWorker(isolate, sendPort);
+      final worker = _FfiWorker(spawnedIsolate, sendPort);
       _workers.add(worker);
     } catch (e) {
+      readyPort.close();
+      errorPort.close();
+      exitPort.close();
+      spawnedIsolate?.kill(priority: Isolate.immediate);
       if (_workers.isEmpty && _spawning <= 1 && _queue.isNotEmpty) {
-        final failed = List<_ListDirTask>.from(_queue);
+        final failed = List<_FfiTask>.from(_queue);
         _queue.clear();
         for (final t in failed) {
           if (!t.completer.isCompleted) {
@@ -173,7 +303,7 @@ class _ListDirectoryWorkerPool {
     }
   }
 
-  void _dispatchToWorker(_ListDirWorker worker, _ListDirTask task) {
+  void _dispatchToWorker(_FfiWorker worker, _FfiTask task) {
     worker.busy = true;
     worker.idleTimer?.cancel();
     worker.idleTimer = null;
@@ -184,7 +314,7 @@ class _ListDirectoryWorkerPool {
       final tuple = result as (bool, Object?);
       if (!task.completer.isCompleted) {
         if (tuple.$1) {
-          task.completer.complete(tuple.$2! as List<CloudItem>);
+          task.completer.complete(tuple.$2);
         } else {
           task.completer.completeError(Exception(tuple.$2.toString()));
         }
@@ -214,7 +344,7 @@ class _ListDirectoryWorkerPool {
     });
 
     try {
-      worker.sendPort.send((replyPort.sendPort, task.remote, task.path));
+      worker.sendPort.send((replyPort.sendPort, task.op, task.args));
     } catch (e) {
       replyPort.close();
       worker.busy = false;
@@ -229,11 +359,11 @@ class _ListDirectoryWorkerPool {
 
   void dispose() {
     _disposed = true;
-    for (final worker in List<_ListDirWorker>.from(_workers)) {
+    for (final worker in List<_FfiWorker>.from(_workers)) {
       worker.shutdown();
     }
     _workers.clear();
-    for (final task in List<_ListDirTask>.from(_queue)) {
+    for (final task in List<_FfiTask>.from(_queue)) {
       if (!task.completer.isCompleted) {
         task.completer.completeError(StateError('Worker pool disposed'));
       }
@@ -259,29 +389,36 @@ class RcloneService {
   late final ffi.DynamicLibrary _dylib;
   late final RcloneBindings _bindings;
   final bool _isCustomDylib;
-  _ListDirectoryWorkerPool? _listWorkerPool;
+  _FfiWorkerPool? _workerPool;
 
-  /// Disposes any persistent background directory worker isolates.
+  _FfiWorkerPool get _pool => _workerPool ??= _FfiWorkerPool();
+
+  /// Disposes any persistent background worker isolates.
   void dispose() {
-    _listWorkerPool?.dispose();
-    _listWorkerPool = null;
+    _workerPool?.dispose();
+    _workerPool = null;
   }
+
+  static bool get _allowDevWorkingDirLibrary =>
+      kDebugMode || Platform.environment.containsKey('FLUTTER_TEST');
 
   static ffi.DynamicLibrary _loadLibrary() {
     if (Platform.isLinux) {
-      // 1. Check relative to current working directory (useful during dev & tests)
-      final localBackendLib = File(
-        '${Directory.current.path}/go_backend/librclone_wrapper.so',
-      );
-      if (localBackendLib.existsSync()) {
-        return ffi.DynamicLibrary.open(localBackendLib.path);
-      }
-
-      // 2. Check relative to executable directory (packaged desktop app)
+      // 1. ALWAYS check executable-adjacent bundled library FIRST (prevents CWD .so hijacking)
       final exeDir = File(Platform.resolvedExecutable).parent.path;
       final bundledLib = File('$exeDir/lib/librclone_wrapper.so');
       if (bundledLib.existsSync()) {
         return ffi.DynamicLibrary.open(bundledLib.path);
+      }
+
+      // 2. Allow CWD go_backend/ ONLY in debug builds or flutter test environments
+      if (_allowDevWorkingDirLibrary) {
+        final localBackendLib = File(
+          '${Directory.current.path}/go_backend/librclone_wrapper.so',
+        );
+        if (localBackendLib.existsSync()) {
+          return ffi.DynamicLibrary.open(localBackendLib.path);
+        }
       }
 
       // 3. Fallback to system dynamic library search path
@@ -289,19 +426,21 @@ class RcloneService {
     } else if (Platform.isMacOS) {
       return ffi.DynamicLibrary.open('librclone_wrapper.dylib');
     } else if (Platform.isWindows) {
-      // 1. Check relative to current working directory (dev & tests)
-      final localBackendLib = File(
-        '${Directory.current.path}/go_backend/librclone_wrapper.dll',
-      );
-      if (localBackendLib.existsSync()) {
-        return ffi.DynamicLibrary.open(localBackendLib.path);
-      }
-
-      // 2. Check relative to executable directory (packaged desktop app)
+      // 1. ALWAYS check executable-adjacent bundled library FIRST (prevents CWD DLL hijacking)
       final exeDir = File(Platform.resolvedExecutable).parent.path;
       final bundledLib = File('$exeDir/librclone_wrapper.dll');
       if (bundledLib.existsSync()) {
         return ffi.DynamicLibrary.open(bundledLib.path);
+      }
+
+      // 2. Allow CWD go_backend/ ONLY in debug builds or flutter test environments
+      if (_allowDevWorkingDirLibrary) {
+        final localBackendLib = File(
+          '${Directory.current.path}/go_backend/librclone_wrapper.dll',
+        );
+        if (localBackendLib.existsSync()) {
+          return ffi.DynamicLibrary.open(localBackendLib.path);
+        }
       }
 
       // 3. Fallback to system dynamic library search path
@@ -458,10 +597,11 @@ class RcloneService {
     if (_isCustomDylib) {
       return _getRemoteAboutInternal(remote);
     }
-    return Isolate.run(() {
-      final worker = RcloneService();
-      return worker._getRemoteAboutInternal(remote);
-    });
+    return _pool.enqueue<StorageQuota?>(
+      op: _opGetRemoteAbout,
+      args: [remote],
+      priority: ListDirectoryPriority.prefetch,
+    );
   }
 
   StorageQuota? _getRemoteAboutInternal(String remote) {
@@ -505,10 +645,9 @@ class RcloneService {
     if (_isCustomDylib) {
       return _listDirectoryInternal(remote: remote, path: path);
     }
-    _listWorkerPool ??= _ListDirectoryWorkerPool();
-    return _listWorkerPool!.enqueue(
-      remote: remote,
-      path: path,
+    return _pool.enqueue<List<CloudItem>>(
+      op: _opListDir,
+      args: [remote, path],
       priority: priority,
     );
   }
@@ -542,7 +681,7 @@ class RcloneService {
   /// Copies a file from source to destination.
   ///
   /// Works across remotes (cloud-to-cloud, cloud-to-local, local-to-cloud).
-  /// Offloads execution to a background [Isolate] so the UI thread stays responsive.
+  /// Offloads execution to the persistent background worker pool so the UI thread stays responsive.
   Future<void> copyFile({
     required String srcRemote,
     required String srcPath,
@@ -557,15 +696,10 @@ class RcloneService {
         dstPath: dstPath,
       );
     }
-    return Isolate.run(() {
-      final worker = RcloneService();
-      worker._copyFileInternal(
-        srcRemote: srcRemote,
-        srcPath: srcPath,
-        dstRemote: dstRemote,
-        dstPath: dstPath,
-      );
-    });
+    await _pool.enqueue<void>(
+      op: _opCopyFile,
+      args: [srcRemote, srcPath, dstRemote, dstPath],
+    );
   }
 
   void _copyFileInternal({
@@ -599,6 +733,53 @@ class RcloneService {
     });
   }
 
+  /// Atomically moves or renames a file or directory within [remote].
+  Future<void> moveItem({
+    required String remote,
+    required String srcPath,
+    required String dstPath,
+    required bool isDir,
+  }) async {
+    if (_isCustomDylib) {
+      return _moveItemInternal(
+        remote: remote,
+        srcPath: srcPath,
+        dstPath: dstPath,
+        isDir: isDir,
+      );
+    }
+    await _pool.enqueue<void>(
+      op: _opMoveItem,
+      args: [remote, srcPath, dstPath, isDir],
+    );
+  }
+
+  void _moveItemInternal({
+    required String remote,
+    required String srcPath,
+    required String dstPath,
+    required bool isDir,
+  }) {
+    using((Arena arena) {
+      final cRemote = remote.toNativeUtf8(allocator: arena).cast<ffi.Char>();
+      final cSrcPath = srcPath.toNativeUtf8(allocator: arena).cast<ffi.Char>();
+      final cDstPath = dstPath.toNativeUtf8(allocator: arena).cast<ffi.Char>();
+
+      final raw = _invokeAndFree(
+        () => _bindings.MoveItem(cRemote, cSrcPath, cDstPath, isDir ? 1 : 0),
+      );
+
+      final response = RcloneResponse.fromJson(
+        raw,
+        (data) => data as Map<String, dynamic>,
+      );
+
+      if (!response.success) {
+        throw Exception('MoveItem failed: ${response.error}');
+      }
+    });
+  }
+
   /// Deletes a file or directory at [filePath] on [remote].
   Future<void> deleteFile({
     required String remote,
@@ -607,10 +788,10 @@ class RcloneService {
     if (_isCustomDylib) {
       return _deleteFileInternal(remote: remote, filePath: filePath);
     }
-    return Isolate.run(() {
-      final worker = RcloneService();
-      worker._deleteFileInternal(remote: remote, filePath: filePath);
-    });
+    await _pool.enqueue<void>(
+      op: _opDeleteFile,
+      args: [remote, filePath],
+    );
   }
 
   void _deleteFileInternal({
@@ -640,7 +821,20 @@ class RcloneService {
     required String remote,
     required String dirPath,
   }) async {
-    return using((Arena arena) {
+    if (_isCustomDylib) {
+      return _makeDirInternal(remote: remote, dirPath: dirPath);
+    }
+    await _pool.enqueue<void>(
+      op: _opMakeDir,
+      args: [remote, dirPath],
+    );
+  }
+
+  void _makeDirInternal({
+    required String remote,
+    required String dirPath,
+  }) {
+    using((Arena arena) {
       final cRemote = remote.toNativeUtf8(allocator: arena).cast<ffi.Char>();
       final cDirPath = dirPath.toNativeUtf8(allocator: arena).cast<ffi.Char>();
 
@@ -664,6 +858,24 @@ class RcloneService {
     required String filePath,
     bool unlink = false,
   }) async {
+    if (_isCustomDylib) {
+      return _createPublicLinkInternal(
+        remote: remote,
+        filePath: filePath,
+        unlink: unlink,
+      );
+    }
+    return _pool.enqueue<String>(
+      op: _opCreatePublicLink,
+      args: [remote, filePath, unlink],
+    );
+  }
+
+  String _createPublicLinkInternal({
+    required String remote,
+    required String filePath,
+    bool unlink = false,
+  }) {
     return using((Arena arena) {
       final cRemote = remote.toNativeUtf8(allocator: arena).cast<ffi.Char>();
       final cFilePath = filePath.toNativeUtf8(allocator: arena).cast<ffi.Char>();
@@ -852,10 +1064,10 @@ class RcloneService {
     if (_isCustomDylib) {
       return _startSearchInternal(requestJson);
     }
-    return Isolate.run(() {
-      final worker = RcloneService();
-      return worker._startSearchInternal(requestJson);
-    });
+    return _pool.enqueue<SearchJobSnapshot>(
+      op: _opStartSearch,
+      args: [requestJson],
+    );
   }
 
   SearchJobSnapshot _startSearchInternal(String requestJson) {
@@ -880,10 +1092,26 @@ class RcloneService {
     if (_isCustomDylib) {
       return _getSearchStatusInternal(jobId);
     }
-    return Isolate.run(() {
-      final worker = RcloneService();
-      return worker._getSearchStatusInternal(jobId);
-    });
+    return _pool.enqueue<SearchJobSnapshot>(
+      op: _opGetSearchStatus,
+      args: [jobId],
+      priority: ListDirectoryPriority.hover,
+    );
+  }
+
+  /// Polls the live status and only results appended at or after [offset].
+  Future<SearchJobSnapshot> getSearchStatusSince(
+    String jobId,
+    int offset,
+  ) async {
+    if (_isCustomDylib) {
+      return _getSearchStatusSinceInternal(jobId, offset);
+    }
+    return _pool.enqueue<SearchJobSnapshot>(
+      op: _opGetSearchStatusSince,
+      args: [jobId, offset],
+      priority: ListDirectoryPriority.hover,
+    );
   }
 
   SearchJobSnapshot _getSearchStatusInternal(String jobId) {
@@ -903,15 +1131,34 @@ class RcloneService {
     });
   }
 
+  SearchJobSnapshot _getSearchStatusSinceInternal(String jobId, int offset) {
+    return using((Arena arena) {
+      final cJobId = jobId.toNativeUtf8(allocator: arena).cast<ffi.Char>();
+      final raw = _invokeAndFree(
+        () => _bindings.GetSearchStatusSince(cJobId, offset),
+      );
+
+      final response = RcloneResponse.fromJson(
+        raw,
+        (data) => SearchJobSnapshot.fromJson(data as Map<String, dynamic>),
+      );
+
+      if (!response.success || response.data == null) {
+        throw Exception('GetSearchStatusSince failed: ${response.error}');
+      }
+      return response.data!;
+    });
+  }
+
   /// Cancels an active global search job.
   Future<bool> cancelSearch(String jobId) async {
     if (_isCustomDylib) {
       return _cancelSearchInternal(jobId);
     }
-    return Isolate.run(() {
-      final worker = RcloneService();
-      return worker._cancelSearchInternal(jobId);
-    });
+    return _pool.enqueue<bool>(
+      op: _opCancelSearch,
+      args: [jobId],
+    );
   }
 
   bool _cancelSearchInternal(String jobId) {
@@ -933,10 +1180,11 @@ class RcloneService {
     if (_isCustomDylib) {
       return _clearSearchInternal(jobId);
     }
-    return Isolate.run(() {
-      final worker = RcloneService();
-      return worker._clearSearchInternal(jobId);
-    });
+    await _pool.enqueue<void>(
+      op: _opClearSearch,
+      args: [jobId],
+      priority: ListDirectoryPriority.prefetch,
+    );
   }
 
   void _clearSearchInternal(String jobId) {

@@ -914,5 +914,68 @@ void main() {
       expect(container.read(settingsProvider).appLockEnabled, isFalse);
       expect(await lockService.hasPin(), isFalse);
     });
+
+    test('savePin and verifyPin work end-to-end inside a background Isolate', () async {
+      final storage = FakeSecureStorage();
+      final service = AppLockService(
+        storage: storage,
+        localAuth: FakeLocalAuthentication(),
+        useIsolate: true,
+      );
+      await service.savePin('246810');
+      expect(await service.verifyPin('246810'), isTrue);
+      expect(await service.verifyPin('000000'), isFalse);
+    });
+
+    test('toggling unrelated settings does not relock an unlocked session or wipe persisted lockout', () async {
+      final storage = FakeSecureStorage();
+      final lockService = AppLockService(
+        storage: storage,
+        localAuth: FakeLocalAuthentication(isSupported: false, canCheck: false),
+      );
+      await lockService.savePin('123456');
+
+      final container = ProviderContainer(
+        overrides: [
+          settingsStorageProvider.overrideWithValue(storage),
+          desktopAutostartServiceProvider.overrideWithValue(_FakeAutostart()),
+          appLockServiceProvider.overrideWithValue(lockService),
+          settingsProvider.overrideWith(
+            () => SettingsNotifier(const AppSettings(appLockEnabled: true)),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      // Fail PIN 5 times -> triggers persisted lockout
+      for (var i = 0; i < 5; i++) {
+        await container.read(appLockProvider.notifier).verifyPin('999999');
+      }
+      expect(container.read(appLockProvider).isLockedOut, isTrue);
+
+      // Simulate restart with a new ProviderContainer sharing storage -> lockout persists!
+      final restarted = ProviderContainer(
+        overrides: [
+          settingsStorageProvider.overrideWithValue(storage),
+          desktopAutostartServiceProvider.overrideWithValue(_FakeAutostart()),
+          appLockServiceProvider.overrideWithValue(lockService),
+          settingsProvider.overrideWith(
+            () => SettingsNotifier(const AppSettings(appLockEnabled: true)),
+          ),
+        ],
+      );
+      addTearDown(restarted.dispose);
+      await restarted.read(appLockProvider.notifier).refreshCapabilities();
+      expect(restarted.read(appLockProvider).failedAttempts, 5);
+      expect(restarted.read(appLockProvider).isLockedOut, isTrue);
+
+      // Unlocking clears persisted lockout; toggling theme/language stays unlocked
+      restarted.read(appLockProvider.notifier).unlock();
+      expect(restarted.read(appLockProvider).isLocked, isFalse);
+
+      await restarted.read(settingsProvider.notifier).setThemeMode(ThemeMode.dark);
+      await restarted.read(settingsProvider.notifier).setLanguage('it');
+      expect(restarted.read(appLockProvider).isLocked, isFalse);
+    });
   });
 }

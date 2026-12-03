@@ -48,10 +48,14 @@ app.*.map.json
 .widget_preview/
 
 # Flatpak build artifacts
+/.flatpak-builder/
 /packaging/flatpak/.flatpak-builder/
 /packaging/flatpak/build-dir/
 /packaging/flatpak/repo/
 /packaging/flatpak/*.flatpak
+
+# Python bytecode caches
+**/__pycache__/
 
 # Go backend build artifacts
 go_backend/*.so

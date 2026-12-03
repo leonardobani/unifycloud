@@ -369,7 +369,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get aboutUnifyCloud => 'Informazioni su UnifyCloud';
 
   @override
-  String get appVersion => 'Versione App: 1.0.1';
+  String get appVersion => 'Versione App: 1.0.2';
 
   @override
   String get developerInfo => 'Sviluppatore: Leonardo Bani (@leonardobani)';
@@ -2680,4 +2680,94 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get prefetchModeAggressiveDesc =>
       'Precarica più sottocartelle e livelli annidati in anticipo per la massima velocità di navigazione.';
+
+  @override
+  String get previewCacheTitle => 'Gestione cache anteprime';
+
+  @override
+  String get previewCacheSubtitle =>
+      'Scegli come pulire le anteprime scaricate. Le anteprime dei vault cifrati sono sempre isolate ed eliminate al blocco o all\'uscita.';
+
+  @override
+  String get previewCacheTriggerTime => 'Periodo di tempo';
+
+  @override
+  String get previewCacheTriggerSize => 'Dimensione cache';
+
+  @override
+  String get previewCacheMaxAgeTitle => 'Mantieni le anteprime per';
+
+  @override
+  String get previewCacheMaxAgeSubtitle =>
+      'Elimina le anteprime in cache più vecchie della durata scelta';
+
+  @override
+  String get previewCacheMaxSizeTitle => 'Dimensione massima cache';
+
+  @override
+  String get previewCacheMaxSizeSubtitle =>
+      'Rimuove le anteprime meno recenti quando la cache supera questo limite';
+
+  @override
+  String get previewCacheCustomOption => 'Personalizzato...';
+
+  @override
+  String get previewCacheCustomAgeDialogTitle =>
+      'Durata personalizzata anteprime';
+
+  @override
+  String get previewCacheCustomAgeHint => 'Ore (1–720)';
+
+  @override
+  String get previewCacheCustomAgeError =>
+      'Inserisci un numero intero tra 1 e 720 ore.';
+
+  @override
+  String get previewCacheCustomSizeDialogTitle =>
+      'Limite dimensione cache personalizzato';
+
+  @override
+  String get previewCacheCustomSizeHint => 'Megabyte (25–10240)';
+
+  @override
+  String get previewCacheCustomSizeError =>
+      'Inserisci un numero intero tra 25 e 10240 MB.';
+
+  @override
+  String get previewCacheClearButton => 'Svuota cache';
+
+  @override
+  String get previewCacheClearedFeedback => 'Cache anteprime svuotata';
+
+  @override
+  String previewCacheHoursValue(int hours) {
+    String _temp0 = intl.Intl.pluralLogic(
+      hours,
+      locale: localeName,
+      other: '$hours ore',
+      one: '1 ora',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String previewCacheDaysValue(int days) {
+    String _temp0 = intl.Intl.pluralLogic(
+      days,
+      locale: localeName,
+      other: '$days giorni',
+      one: '1 giorno',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String previewCacheMbValue(int mb) {
+    return '$mb MB';
+  }
+
+  @override
+  String previewCacheGbValue(String gb) {
+    return '$gb GB';
+  }
 }

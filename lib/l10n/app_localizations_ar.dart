@@ -363,7 +363,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get aboutUnifyCloud => 'حول UnifyCloud';
 
   @override
-  String get appVersion => 'إصدار التطبيق: 1.0.1';
+  String get appVersion => 'إصدار التطبيق: 1.0.2';
 
   @override
   String get developerInfo => 'المطور: Leonardo Bani (@leonardobani)';
@@ -2651,4 +2651,98 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get prefetchModeAggressiveDesc =>
       'يحمل المزيد من المجلدات الفرعية والمستويات المتداخلة مسبقاً لأسرع تصفح ممكن.';
+
+  @override
+  String get previewCacheTitle => 'سياسة ذاكرة معاينة الملفات';
+
+  @override
+  String get previewCacheSubtitle =>
+      'اختر كيفية تنظيف معاينات الملفات المنزَّلة. تُعزل معاينات الخزائن المشفرة دائماً وتُمسح عند القفل أو الإغلاق.';
+
+  @override
+  String get previewCacheTriggerTime => 'مدة زمنية';
+
+  @override
+  String get previewCacheTriggerSize => 'حجم الذاكرة';
+
+  @override
+  String get previewCacheMaxAgeTitle => 'الاحتفاظ بالمعاينات لمدة';
+
+  @override
+  String get previewCacheMaxAgeSubtitle =>
+      'حذف المعاينات المخزنة الأقدم من المدة المحددة';
+
+  @override
+  String get previewCacheMaxSizeTitle => 'الحد الأقصى لحجم الذاكرة';
+
+  @override
+  String get previewCacheMaxSizeSubtitle =>
+      'حذف أقدم المعاينات عند تجاوز الذاكرة لهذا الحد';
+
+  @override
+  String get previewCacheCustomOption => 'مخصّص...';
+
+  @override
+  String get previewCacheCustomAgeDialogTitle => 'مدة احتفاظ مخصصة بالمعاينات';
+
+  @override
+  String get previewCacheCustomAgeHint => 'الساعات (1–720)';
+
+  @override
+  String get previewCacheCustomAgeError => 'أدخل عدداً صحيحاً بين 1 و720 ساعة.';
+
+  @override
+  String get previewCacheCustomSizeDialogTitle =>
+      'حد مخصص لحجم الذاكرة المؤقتة';
+
+  @override
+  String get previewCacheCustomSizeHint => 'ميغابايت (25–10240)';
+
+  @override
+  String get previewCacheCustomSizeError =>
+      'أدخل عدداً صحيحاً بين 25 و10240 ميغابايت.';
+
+  @override
+  String get previewCacheClearButton => 'مسح الذاكرة';
+
+  @override
+  String get previewCacheClearedFeedback => 'تم مسح ذاكرة المعاينة المؤقتة';
+
+  @override
+  String previewCacheHoursValue(int hours) {
+    String _temp0 = intl.Intl.pluralLogic(
+      hours,
+      locale: localeName,
+      other: '$hours ساعة',
+      many: '$hours ساعة',
+      few: '$hours ساعات',
+      two: 'ساعتان',
+      one: 'ساعة واحدة',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String previewCacheDaysValue(int days) {
+    String _temp0 = intl.Intl.pluralLogic(
+      days,
+      locale: localeName,
+      other: '$days يوم',
+      many: '$days يوماً',
+      few: '$days أيام',
+      two: 'يومان',
+      one: 'يوم واحد',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String previewCacheMbValue(int mb) {
+    return '$mb ميغابايت';
+  }
+
+  @override
+  String previewCacheGbValue(String gb) {
+    return '$gb غيغابايت';
+  }
 }

@@ -1,11 +1,14 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:local_auth/local_auth.dart';
 
 import '../../l10n/l10n_extension.dart';
 import '../services/app_lock_service.dart';
+import '../services/file_opener_service.dart';
 import 'settings_provider.dart';
 
 /// Structured error types for App Lock authentication.
@@ -103,13 +106,48 @@ final appLockProvider =
 class AppLockNotifier extends Notifier<AppLockState>
     with WidgetsBindingObserver {
   static const int _maxFreeAttempts = 5;
+  static const Duration _activityThrottle = Duration(seconds: 5);
+  static const MethodChannel _platformChannel =
+      MethodChannel('dev.leonardobani.unifycloud/storage_permission');
+
   bool _disposed = false;
   Timer? _inactivityTimer;
+  Timer? _activityThrottleTimer;
+  bool _activityThrottled = false;
 
   @override
   AppLockState build() {
-    final settings = ref.watch(settingsProvider);
+    final settings = ref.read(settingsProvider);
     _disposed = false;
+    _activityThrottled = false;
+
+    // Only react to app-lock-specific settings so toggling theme/language/etc.
+    // NEVER re-locks an already unlocked session or wipes PIN lockout state.
+    ref.listen<(bool, int)>(
+      settingsProvider.select(
+        (s) => (s.appLockEnabled, s.autoLockTimeoutMinutes),
+      ),
+      (previous, next) {
+        if (_disposed) return;
+        final wasEnabled = previous?.$1 ?? settings.appLockEnabled;
+        final isEnabled = next.$1;
+        if (!isEnabled) {
+          if (state.isLocked || _inactivityTimer != null) {
+            unlock();
+          }
+          return;
+        }
+        if (!wasEnabled && isEnabled) {
+          // User just enabled App Lock in Settings: stay unlocked in this session
+          // and arm the inactivity timer.
+          _resetInactivityTimer();
+          return;
+        }
+        if (previous?.$2 != next.$2 && !state.isLocked) {
+          _resetInactivityTimer();
+        }
+      },
+    );
 
     // Initial state: locked if appLockEnabled is true
     final initialState = AppLockState(
@@ -122,10 +160,22 @@ class AppLockNotifier extends Notifier<AppLockState>
     ref.onDispose(() {
       _disposed = true;
       _inactivityTimer?.cancel();
+      _inactivityTimer = null;
+      _activityThrottleTimer?.cancel();
+      _activityThrottleTimer = null;
       binding.removeObserver(this);
     });
 
-    // Check biometrics and PIN in background
+    if (settings.appLockEnabled) {
+      scheduleMicrotask(() {
+        if (!_disposed) {
+          _applySecureScreenFlag(true);
+          _clearVaultPreviewsBestEffort();
+        }
+      });
+    }
+
+    // Check biometrics, PIN presence, and persisted lockout counters in background
     scheduleMicrotask(() {
       if (!_disposed) {
         refreshCapabilities();
@@ -133,6 +183,26 @@ class AppLockNotifier extends Notifier<AppLockState>
     });
 
     return initialState;
+  }
+
+  void _clearVaultPreviewsBestEffort() {
+    if (_disposed || !ref.mounted) return;
+    try {
+      unawaited(ref.read(fileOpenerServiceProvider).clearVaultPreviews());
+    } catch (_) {}
+  }
+
+  void _applySecureScreenFlag(bool secure) {
+    if (!Platform.isAndroid || Platform.environment.containsKey('FLUTTER_TEST')) {
+      return;
+    }
+    try {
+      unawaited(
+        _platformChannel
+            .invokeMethod<void>('setSecureFlag', secure)
+            .catchError((_) {}),
+      );
+    } catch (_) {}
   }
 
   void _resetInactivityTimer() {
@@ -152,12 +222,23 @@ class AppLockNotifier extends Notifier<AppLockState>
   }
 
   /// Records user interaction to postpone foreground inactivity auto-lock.
+  /// Throttled with a timer so pointer/scroll floods do not recreate timers every frame
+  /// while remaining deterministic under FakeAsync clocks.
   void recordActivity() {
-    if (_disposed || state.isLocked) return;
+    if (_disposed || state.isLocked || _activityThrottled) return;
+    final settings = ref.read(settingsProvider);
+    if (!settings.appLockEnabled || settings.autoLockTimeoutMinutes <= 0) {
+      return;
+    }
+    _activityThrottled = true;
+    _activityThrottleTimer?.cancel();
+    _activityThrottleTimer = Timer(_activityThrottle, () {
+      _activityThrottled = false;
+    });
     _resetInactivityTimer();
   }
 
-  /// Refreshes biometric capabilities and PIN presence from secure storage.
+  /// Refreshes biometric capabilities, PIN presence, and persisted lockout state.
   Future<void> refreshCapabilities() async {
     if (_disposed) return;
     final service = ref.read(appLockServiceProvider);
@@ -167,11 +248,25 @@ class AppLockNotifier extends Notifier<AppLockState>
     if (_disposed) return;
     final hasPin = await service.hasPin();
     if (_disposed) return;
+    final persistedLockout = await service.loadLockoutState();
+    if (_disposed) return;
+
+    final now = DateTime.now();
+    final activeLockoutUntil = persistedLockout.lockoutUntil != null &&
+            now.isBefore(persistedLockout.lockoutUntil!)
+        ? persistedLockout.lockoutUntil
+        : null;
+    final restoredFailedAttempts = persistedLockout.failedAttempts > state.failedAttempts
+        ? persistedLockout.failedAttempts
+        : state.failedAttempts;
+    final effectiveLockoutUntil = state.lockoutUntil ?? activeLockoutUntil;
 
     state = state.copyWith(
       canCheckBiometrics: canBio,
       availableBiometrics: biometrics,
       hasPin: hasPin,
+      failedAttempts: restoredFailedAttempts,
+      lockoutUntil: () => effectiveLockoutUntil,
     );
   }
 
@@ -191,10 +286,14 @@ class AppLockNotifier extends Notifier<AppLockState>
         final timeout = Duration(minutes: settings.autoLockTimeoutMinutes);
 
         if (elapsed >= timeout) {
+          _inactivityTimer?.cancel();
+          _inactivityTimer = null;
           this.state = this.state.copyWith(
             isLocked: true,
             lastPausedAt: () => null,
           );
+          _clearVaultPreviewsBestEffort();
+          _applySecureScreenFlag(true);
         } else {
           this.state = this.state.copyWith(lastPausedAt: () => null);
         }
@@ -202,10 +301,14 @@ class AppLockNotifier extends Notifier<AppLockState>
     }
   }
 
-  /// Manually locks the app immediately.
+  /// Manually locks the app immediately and wipes ephemeral Crypt vault previews.
   void lock() {
     if (_disposed) return;
     _inactivityTimer?.cancel();
+    _inactivityTimer = null;
+    _activityThrottleTimer?.cancel();
+    _activityThrottleTimer = null;
+    _activityThrottled = false;
     state = state.copyWith(
       isLocked: true,
       errorMessage: () => null,
@@ -213,11 +316,16 @@ class AppLockNotifier extends Notifier<AppLockState>
       lockoutRemainingSeconds: () => null,
       errorDetail: () => null,
     );
+    _clearVaultPreviewsBestEffort();
+    _applySecureScreenFlag(true);
   }
 
   /// Unlocks the app and clears any error message and failed attempt counters.
   void unlock() {
     if (_disposed) return;
+    _activityThrottleTimer?.cancel();
+    _activityThrottleTimer = null;
+    _activityThrottled = false;
     state = state.copyWith(
       isLocked: false,
       isAuthenticating: false,
@@ -228,6 +336,10 @@ class AppLockNotifier extends Notifier<AppLockState>
       failedAttempts: 0,
       lockoutUntil: () => null,
     );
+    _applySecureScreenFlag(false);
+    try {
+      unawaited(ref.read(appLockServiceProvider).clearLockoutState());
+    } catch (_) {}
     _resetInactivityTimer();
   }
 
@@ -277,6 +389,11 @@ class AppLockNotifier extends Notifier<AppLockState>
           errType = AppLockErrorType.tooManyAttempts;
           remainingSec = cooldownSec;
         }
+        await service.saveLockoutState(
+          failedAttempts: nextAttempts,
+          lockoutUntil: nextLockout,
+        );
+        if (_disposed) return false;
         state = state.copyWith(
           isAuthenticating: false,
           failedAttempts: nextAttempts,

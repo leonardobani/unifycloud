@@ -306,41 +306,43 @@ void main() {
         throwsUnsupportedError,
       );
 
-      // Loopback: favicon (404), non-callback (404), then state mismatch (400 + throws)
+      // Loopback: favicon (404), non-callback (404), POST (405), and forged state mismatch (400)
+      // are all rejected without aborting the active login session, so the real callback succeeds.
       late Future<List<http.Response>> mismatchResponses;
       final mismatchService = OAuthService.forTesting(
-        httpClient: MockClient((_) async => http.Response('{}', 200)),
+        httpClient: MockClient(
+          (_) async => http.Response(jsonEncode({'access_token': 'ok_after_probe'}), 200),
+        ),
         browserLauncher: (authUrl) async {
           final redirectUri = Uri.parse(authUrl.queryParameters['redirect_uri']!);
+          final validState = authUrl.queryParameters['state']!;
           mismatchResponses = () async {
             final fav = await http.get(redirectUri.replace(path: '/favicon.ico'));
             final other = await http.get(redirectUri.replace(path: '/other'));
+            final postAttempt = await http.post(redirectUri);
             final bad = await http.get(
               redirectUri.replace(queryParameters: {'code': 'abc', 'state': 'wrong_state'}),
             );
-            return [fav, other, bad];
+            final good = await http.get(
+              redirectUri.replace(queryParameters: {'code': 'valid_code', 'state': validState}),
+            );
+            return [fav, other, postAttempt, bad, good];
           }();
           return true;
         },
       );
 
-      await expectLater(
-        () => mismatchService.authenticate(
-          providerType: 'drive',
-          clientId: OAuthService.rcloneDriveClientId,
-        ),
-        throwsA(
-          isA<Exception>().having(
-            (e) => e.toString(),
-            'message',
-            contains('Invalid OAuth state parameter'),
-          ),
-        ),
+      final probeTokens = await mismatchService.authenticate(
+        providerType: 'drive',
+        clientId: OAuthService.rcloneDriveClientId,
       );
+      expect(probeTokens['access_token'], equals('ok_after_probe'));
       final responses = await mismatchResponses;
       expect(responses[0].statusCode, equals(404));
       expect(responses[1].statusCode, equals(404));
-      expect(responses[2].statusCode, equals(400));
+      expect(responses[2].statusCode, equals(405));
+      expect(responses[3].statusCode, equals(400));
+      expect(responses[4].statusCode, equals(200));
 
       // OAuth error_description returned by provider
       late Future<http.Response> errResponse;

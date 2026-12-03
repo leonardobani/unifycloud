@@ -14,6 +14,7 @@ import '../../providers/device_mounts_provider.dart';
 import '../../providers/file_explorer_provider.dart';
 import '../../providers/search_provider.dart';
 import '../../providers/settings_provider.dart';
+import '../../services/directory_cache_service.dart';
 import '../../services/file_opener_service.dart';
 import '../../services/rclone_service.dart';
 import '../theme/app_theme.dart';
@@ -37,6 +38,7 @@ class GlobalSearchView extends ConsumerStatefulWidget {
 }
 
 class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
+  static final RegExp _extSplitRegex = RegExp(r'[\s,;]+');
   String? _openingItemKey;
 
   String _displayRemoteLabel(String remoteName, List<DeviceMount> mounts) {
@@ -279,9 +281,9 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
       ),
     );
 
-    if (result != null) {
+    if (result != null && mounted) {
       final exts = result
-          .split(RegExp(r'[\s,;]+'))
+          .split(_extSplitRegex)
           .map((e) => e.trim())
           .where((e) => e.isNotEmpty)
           .map((e) => e.startsWith('.') ? e.toLowerCase() : '.${e.toLowerCase()}')
@@ -380,12 +382,21 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
       shouldDelete = confirmed == true;
     }
 
-    if (!shouldDelete) return;
+    if (!shouldDelete || !mounted) return;
 
     try {
       await ref
           .read(rcloneServiceProvider)
           .deleteFile(remote: remote, filePath: item.path);
+      if (!mounted) return;
+      final dirCache = ref.read(directoryCacheServiceProvider);
+      final parentDir = p.posix.dirname(item.path);
+      final normalizedParent =
+          (parentDir == '.' || parentDir == '/') ? '' : parentDir;
+      dirCache.invalidateDirectory(remote, normalizedParent);
+      if (item.isDir) {
+        dirCache.invalidateSubtree(remote, item.path);
+      }
       ref.read(searchProvider.notifier).removeResult(item);
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -800,14 +811,21 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
       );
     }
 
+    final remoteByName = <String, CloudRemote>{
+      for (final r in remotes) r.name: r,
+    };
+    final mountByName = <String, DeviceMount>{
+      for (final m in mounts) m.remoteName: m,
+    };
+
     return ListView.separated(
       itemCount: results.length,
       separatorBuilder: (context, index) => const Divider(height: 1),
       itemBuilder: (context, index) {
         final item = results[index];
         final remoteName = item.remote ?? '';
-        final remoteObj = remotes.where((r) => r.name == remoteName).firstOrNull;
-        final mountObj = mounts.where((m) => m.remoteName == remoteName).firstOrNull;
+        final remoteObj = remoteByName[remoteName];
+        final mountObj = mountByName[remoteName];
         final displaySource = mountObj?.label ?? remoteName;
         final badgeColor = mountObj != null
             ? AppTheme.getMountColor(mountObj.kind)

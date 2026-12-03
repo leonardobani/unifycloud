@@ -12,11 +12,12 @@ import android.os.Environment
 import android.os.StatFs
 import android.os.storage.StorageManager
 import android.provider.Settings
-import io.flutter.embedding.android.FlutterActivity
+import android.view.WindowManager
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity() {
+class MainActivity : FlutterFragmentActivity() {
     companion object {
         private const val CHANNEL = "dev.leonardobani.unifycloud/storage_permission"
         private const val TRANSFER_NOTIFICATION_CHANNEL_ID = "unifycloud_transfers"
@@ -54,9 +55,33 @@ class MainActivity : FlutterActivity() {
                     "hasAllFilesAccess" -> result.success(hasAllFilesAccess())
                     "requestAllFilesAccess" -> handleRequestAllFilesAccess(result)
                     "listStorageVolumes" -> result.success(listStorageVolumes())
+                    "setSecureFlag" -> {
+                        val secure = when (val args = call.arguments) {
+                            is Boolean -> args
+                            is Map<*, *> -> (args["secure"] as? Boolean) ?: false
+                            else -> false
+                        }
+                        setSecureFlag(secure)
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun setSecureFlag(secure: Boolean) {
+        runOnUiThread {
+            if (secure) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        pendingPermissionResult = null
+        super.onDestroy()
     }
 
     private fun hasAllFilesAccess(): Boolean {

@@ -17,9 +17,9 @@ class AppLockGate extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final lockState = ref.watch(appLockProvider);
+    final isLocked = ref.watch(appLockProvider.select((s) => s.isLocked));
 
-    if (lockState.isLocked) {
+    if (isLocked) {
       return const AppLockScreen();
     }
 

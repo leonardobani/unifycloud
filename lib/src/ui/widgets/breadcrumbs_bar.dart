@@ -5,58 +5,81 @@ import 'package:material_ui/material_ui.dart';
 import '../../providers/file_explorer_provider.dart';
 
 /// An interactive horizontal breadcrumb bar allowing one-tap navigation to any parent directory.
-class BreadcrumbsBar extends ConsumerWidget {
-
+class BreadcrumbsBar extends ConsumerStatefulWidget {
   const BreadcrumbsBar({
     super.key,
     this.provider,
   });
+
   final NotifierProvider<FileExplorerNotifier, FileExplorerState>? provider;
 
+  @override
+  ConsumerState<BreadcrumbsBar> createState() => _BreadcrumbsBarState();
+}
+
+class _BreadcrumbsBarState extends ConsumerState<BreadcrumbsBar> {
+  final ScrollController _scrollController = ScrollController();
+  String? _lastRemote;
+  String? _lastPath;
+
   NotifierProvider<FileExplorerNotifier, FileExplorerState> get _provider =>
-      provider ?? fileExplorerProvider;
+      widget.provider ?? fileExplorerProvider;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(_provider);
-    final breadcrumbs = state.breadcrumbs;
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _scheduleAutoScroll() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients) return;
+      _scrollController.animateTo(
+        _scrollController.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final (currentRemote, currentPath, breadcrumbs) = ref.watch(
+      _provider.select((s) => (s.currentRemote, s.currentPath, s.breadcrumbs)),
+    );
 
     if (breadcrumbs.isEmpty) {
       return const SizedBox.shrink();
     }
 
-    final scrollController = ScrollController();
+    if (currentRemote != _lastRemote || currentPath != _lastPath) {
+      _lastRemote = currentRemote;
+      _lastPath = currentPath;
+      _scheduleAutoScroll();
+    }
 
-    // Auto-scroll to the right whenever the path changes
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (scrollController.hasClients) {
-        scrollController.animateTo(
-          scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOut,
-        );
-      }
-    });
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
 
     return Container(
       height: 48,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
-        color: Theme.of(context).cardTheme.color ?? Theme.of(context).colorScheme.surface,
+        color: theme.cardTheme.color ?? colorScheme.surface,
         border: Border(
           bottom: BorderSide(
-            color: Theme.of(context).dividerColor.withValues(alpha: 0.1),
+            color: theme.dividerColor.withValues(alpha: 0.1),
           ),
         ),
       ),
       child: ListView.separated(
-        controller: scrollController,
+        controller: _scrollController,
         scrollDirection: Axis.horizontal,
         itemCount: breadcrumbs.length,
         separatorBuilder: (context, index) => Icon(
           Icons.chevron_right,
           size: 18,
-          color: Theme.of(context).colorScheme.outlineVariant,
+          color: colorScheme.outlineVariant,
         ),
         itemBuilder: (context, index) {
           final item = breadcrumbs[index];
@@ -82,8 +105,8 @@ class BreadcrumbsBar extends ConsumerWidget {
                         Icons.home_outlined,
                         size: 18,
                         color: isLast
-                            ? Theme.of(context).colorScheme.primary
-                            : Theme.of(context).colorScheme.onSurfaceVariant,
+                            ? colorScheme.primary
+                            : colorScheme.onSurfaceVariant,
                       ),
                       const SizedBox(width: 4),
                     ],
@@ -93,8 +116,8 @@ class BreadcrumbsBar extends ConsumerWidget {
                         fontSize: 13,
                         fontWeight: isLast ? FontWeight.w600 : FontWeight.normal,
                         color: isLast
-                            ? Theme.of(context).colorScheme.primary
-                            : Theme.of(context).colorScheme.onSurface,
+                            ? colorScheme.primary
+                            : colorScheme.onSurface,
                       ),
                     ),
                   ],

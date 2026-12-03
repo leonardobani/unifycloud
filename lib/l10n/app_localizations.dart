@@ -775,7 +775,7 @@ abstract class AppLocalizations {
   /// Localized message for app version.
   ///
   /// In en, this message translates to:
-  /// **'App Version: 1.0.1'**
+  /// **'App Version: 1.0.2'**
   String get appVersion;
 
   /// Localized message for developer info.
@@ -4593,6 +4593,132 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Preloads more subfolders and nested levels ahead of time for the fastest browsing.'**
   String get prefetchModeAggressiveDesc;
+
+  /// Settings section title for configuring file preview cache cleanup.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview Cache Policy'**
+  String get previewCacheTitle;
+
+  /// Explanation of preview cache cleanup and encrypted vault isolation.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose how downloaded file previews are cleaned up. Encrypted vault previews are always isolated and wiped on lock or exit.'**
+  String get previewCacheSubtitle;
+
+  /// Segmented button option to evict cached previews after a time duration.
+  ///
+  /// In en, this message translates to:
+  /// **'Time period'**
+  String get previewCacheTriggerTime;
+
+  /// Segmented button option to evict cached previews once a disk size limit is reached.
+  ///
+  /// In en, this message translates to:
+  /// **'Cache size'**
+  String get previewCacheTriggerSize;
+
+  /// Row label for selecting the preview cache retention duration.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep previews for'**
+  String get previewCacheMaxAgeTitle;
+
+  /// Row subtitle for time-based preview cache eviction.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete cached previews older than the chosen duration'**
+  String get previewCacheMaxAgeSubtitle;
+
+  /// Row label for selecting the maximum preview cache size.
+  ///
+  /// In en, this message translates to:
+  /// **'Maximum cache size'**
+  String get previewCacheMaxSizeTitle;
+
+  /// Row subtitle for size-based preview cache eviction.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove oldest previews once the cache exceeds this limit'**
+  String get previewCacheMaxSizeSubtitle;
+
+  /// Dropdown option to enter a custom numeric preview cache limit.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom...'**
+  String get previewCacheCustomOption;
+
+  /// Dialog title for entering a custom preview cache retention duration in hours.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom preview retention'**
+  String get previewCacheCustomAgeDialogTitle;
+
+  /// Input field label/hint for custom preview retention in hours.
+  ///
+  /// In en, this message translates to:
+  /// **'Hours (1–720)'**
+  String get previewCacheCustomAgeHint;
+
+  /// Validation error for custom preview retention duration.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a whole number between 1 and 720 hours.'**
+  String get previewCacheCustomAgeError;
+
+  /// Dialog title for entering a custom preview cache size limit in MB.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom cache size limit'**
+  String get previewCacheCustomSizeDialogTitle;
+
+  /// Input field label/hint for custom preview cache size in megabytes.
+  ///
+  /// In en, this message translates to:
+  /// **'Megabytes (25–10240)'**
+  String get previewCacheCustomSizeHint;
+
+  /// Validation error for custom preview cache size limit.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a whole number between 25 and 10240 MB.'**
+  String get previewCacheCustomSizeError;
+
+  /// Button label to immediately clear the downloaded preview cache.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear cache'**
+  String get previewCacheClearButton;
+
+  /// Snackbar confirmation after clearing the preview cache.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview cache cleared'**
+  String get previewCacheClearedFeedback;
+
+  /// Formatted hour duration for preview cache retention.
+  ///
+  /// In en, this message translates to:
+  /// **'{hours, plural, =1{1 hour} other{{hours} hours}}'**
+  String previewCacheHoursValue(int hours);
+
+  /// Formatted day duration for preview cache retention.
+  ///
+  /// In en, this message translates to:
+  /// **'{days, plural, =1{1 day} other{{days} days}}'**
+  String previewCacheDaysValue(int days);
+
+  /// Formatted megabyte size limit for preview cache.
+  ///
+  /// In en, this message translates to:
+  /// **'{mb} MB'**
+  String previewCacheMbValue(int mb);
+
+  /// Formatted gigabyte size limit for preview cache.
+  ///
+  /// In en, this message translates to:
+  /// **'{gb} GB'**
+  String previewCacheGbValue(String gb);
 }
 
 class _AppLocalizationsDelegate

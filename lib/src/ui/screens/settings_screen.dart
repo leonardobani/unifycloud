@@ -9,8 +9,13 @@ import '../../../l10n/app_localizations.dart';
 import '../../models/settings_models.dart';
 import '../../providers/app_lock_provider.dart';
 import '../../providers/cloud_accounts_provider.dart';
+import '../../providers/favorites_provider.dart';
+import '../../providers/file_explorer_provider.dart';
+import '../../providers/search_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../services/app_lock_service.dart';
+import '../../services/directory_cache_service.dart';
+import '../../services/file_opener_service.dart';
 import '../../services/notification_service.dart';
 import '../../services/rclone_service.dart';
 import '../../services/secure_config_service.dart';
@@ -106,7 +111,7 @@ class SettingsScreen extends ConsumerWidget {
           const SizedBox(height: 16),
 
           // Section 2: File & Esplorazione
-          _buildFilesCard(context, settings, settingsNotifier, l10n),
+          _buildFilesCard(context, ref, settings, settingsNotifier, l10n),
           const SizedBox(height: 16),
 
           // Section 3: Notifiche & Segnalazione Errori
@@ -725,6 +730,7 @@ class SettingsScreen extends ConsumerWidget {
   /// File explorer preferences and download directory card.
   Widget _buildFilesCard(
     BuildContext context,
+    WidgetRef ref,
     AppSettings settings,
     SettingsNotifier notifier,
     AppLocalizations l10n,
@@ -924,8 +930,275 @@ class SettingsScreen extends ConsumerWidget {
               ],
             ),
           ),
+          const Divider(height: 1),
+          _buildPreviewCacheSection(context, ref, settings, notifier, l10n),
         ],
       ),
+    );
+  }
+
+  static const List<int> _previewAgeHourPresets = [1, 6, 24, 72, 168, 720];
+  static const List<int> _previewSizeMbPresets = [50, 100, 250, 500, 1024, 2048];
+  static const int _customPreviewLimitSentinel = -1;
+
+  String _formatPreviewAgeLabel(int hours, AppLocalizations l10n) {
+    if (hours >= 24 && hours % 24 == 0) {
+      return l10n.previewCacheDaysValue(hours ~/ 24);
+    }
+    return l10n.previewCacheHoursValue(hours);
+  }
+
+  String _formatPreviewSizeLabel(int mb, AppLocalizations l10n) {
+    if (mb >= 1024 && mb % 1024 == 0) {
+      return l10n.previewCacheGbValue((mb ~/ 1024).toString());
+    }
+    if (mb >= 1024 && mb % 512 == 0) {
+      return l10n.previewCacheGbValue((mb / 1024).toStringAsFixed(1));
+    }
+    return l10n.previewCacheMbValue(mb);
+  }
+
+  Widget _buildPreviewCacheSection(
+    BuildContext context,
+    WidgetRef ref,
+    AppSettings settings,
+    SettingsNotifier notifier,
+    AppLocalizations l10n,
+  ) {
+    final isTimeMode =
+        settings.previewCacheEvictionMode == PreviewCacheEvictionMode.time;
+
+    final ageOptions = <int>[
+      ..._previewAgeHourPresets,
+      if (!_previewAgeHourPresets.contains(settings.previewCacheMaxAgeHours))
+        settings.previewCacheMaxAgeHours,
+    ]..sort();
+
+    final sizeOptions = <int>[
+      ..._previewSizeMbPresets,
+      if (!_previewSizeMbPresets.contains(settings.previewCacheMaxSizeMb))
+        settings.previewCacheMaxSizeMb,
+    ]..sort();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.cached_rounded,
+                    size: 20,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      l10n.previewCacheTitle,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  FilledButton.tonalIcon(
+                    key: const ValueKey('settings_clear_preview_cache_button'),
+                    icon: const Icon(Icons.cleaning_services_outlined, size: 16),
+                    label: Text(l10n.previewCacheClearButton),
+                    onPressed: () async {
+                      await ref
+                          .read(fileOpenerServiceProvider)
+                          .clearRegularPreviews();
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(l10n.previewCacheClearedFeedback),
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                l10n.previewCacheSubtitle,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<PreviewCacheEvictionMode>(
+                  key: const ValueKey('settings_preview_cache_mode_segmented'),
+                  segments: [
+                    ButtonSegment<PreviewCacheEvictionMode>(
+                      value: PreviewCacheEvictionMode.time,
+                      icon: const Icon(Icons.schedule_outlined),
+                      label: Text(l10n.previewCacheTriggerTime),
+                    ),
+                    ButtonSegment<PreviewCacheEvictionMode>(
+                      value: PreviewCacheEvictionMode.size,
+                      icon: const Icon(Icons.data_usage_outlined),
+                      label: Text(l10n.previewCacheTriggerSize),
+                    ),
+                  ],
+                  selected: {settings.previewCacheEvictionMode},
+                  onSelectionChanged: (selection) {
+                    if (selection.isNotEmpty) {
+                      notifier.setPreviewCacheEvictionMode(selection.first);
+                    }
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (isTimeMode)
+          _buildResponsiveSettingRow(
+            context: context,
+            leadingIcon: Icons.timer_outlined,
+            title: l10n.previewCacheMaxAgeTitle,
+            subtitle: Text(
+              l10n.previewCacheMaxAgeSubtitle,
+              style: const TextStyle(fontSize: 12),
+            ),
+            controlBuilder: (isCompact) => _wrapCompactDropdown(
+              context,
+              isCompact: isCompact,
+              child: DropdownButton<int>(
+                key: const ValueKey('settings_preview_cache_age_dropdown'),
+                value: settings.previewCacheMaxAgeHours,
+                isExpanded: isCompact,
+                alignment: isCompact
+                    ? AlignmentDirectional.centerStart
+                    : AlignmentDirectional.centerEnd,
+                underline: const SizedBox.shrink(),
+                selectedItemBuilder: (context) => _buildDropdownSelectedItems(
+                  [
+                    ...ageOptions.map((h) => _formatPreviewAgeLabel(h, l10n)),
+                    l10n.previewCacheCustomOption,
+                  ],
+                  isCompact: isCompact,
+                ),
+                items: [
+                  ...ageOptions.map(
+                    (h) => DropdownMenuItem<int>(
+                      value: h,
+                      child: Text(
+                        _formatPreviewAgeLabel(h, l10n),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                  DropdownMenuItem<int>(
+                    value: _customPreviewLimitSentinel,
+                    child: Text(
+                      l10n.previewCacheCustomOption,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+                onChanged: (val) async {
+                  if (val == null) return;
+                  if (val == _customPreviewLimitSentinel) {
+                    final custom = await showDialog<int>(
+                      context: context,
+                      builder: (ctx) => _CustomNumericLimitDialog(
+                        title: l10n.previewCacheCustomAgeDialogTitle,
+                        labelText: l10n.previewCacheCustomAgeHint,
+                        errorText: l10n.previewCacheCustomAgeError,
+                        initialValue: settings.previewCacheMaxAgeHours,
+                        minValue: AppSettings.minPreviewCacheAgeHours,
+                        maxValue: AppSettings.maxPreviewCacheAgeHours,
+                      ),
+                    );
+                    if (custom != null) {
+                      await notifier.setPreviewCacheMaxAgeHours(custom);
+                    }
+                  } else {
+                    await notifier.setPreviewCacheMaxAgeHours(val);
+                  }
+                },
+              ),
+            ),
+          )
+        else
+          _buildResponsiveSettingRow(
+            context: context,
+            leadingIcon: Icons.sd_storage_outlined,
+            title: l10n.previewCacheMaxSizeTitle,
+            subtitle: Text(
+              l10n.previewCacheMaxSizeSubtitle,
+              style: const TextStyle(fontSize: 12),
+            ),
+            controlBuilder: (isCompact) => _wrapCompactDropdown(
+              context,
+              isCompact: isCompact,
+              child: DropdownButton<int>(
+                key: const ValueKey('settings_preview_cache_size_dropdown'),
+                value: settings.previewCacheMaxSizeMb,
+                isExpanded: isCompact,
+                alignment: isCompact
+                    ? AlignmentDirectional.centerStart
+                    : AlignmentDirectional.centerEnd,
+                underline: const SizedBox.shrink(),
+                selectedItemBuilder: (context) => _buildDropdownSelectedItems(
+                  [
+                    ...sizeOptions.map((mb) => _formatPreviewSizeLabel(mb, l10n)),
+                    l10n.previewCacheCustomOption,
+                  ],
+                  isCompact: isCompact,
+                ),
+                items: [
+                  ...sizeOptions.map(
+                    (mb) => DropdownMenuItem<int>(
+                      value: mb,
+                      child: Text(
+                        _formatPreviewSizeLabel(mb, l10n),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                  DropdownMenuItem<int>(
+                    value: _customPreviewLimitSentinel,
+                    child: Text(
+                      l10n.previewCacheCustomOption,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+                onChanged: (val) async {
+                  if (val == null) return;
+                  if (val == _customPreviewLimitSentinel) {
+                    final custom = await showDialog<int>(
+                      context: context,
+                      builder: (ctx) => _CustomNumericLimitDialog(
+                        title: l10n.previewCacheCustomSizeDialogTitle,
+                        labelText: l10n.previewCacheCustomSizeHint,
+                        errorText: l10n.previewCacheCustomSizeError,
+                        initialValue: settings.previewCacheMaxSizeMb,
+                        minValue: AppSettings.minPreviewCacheSizeMb,
+                        maxValue: AppSettings.maxPreviewCacheSizeMb,
+                      ),
+                    );
+                    if (custom != null) {
+                      await notifier.setPreviewCacheMaxSizeMb(custom);
+                    }
+                  } else {
+                    await notifier.setPreviewCacheMaxSizeMb(val);
+                  }
+                },
+              ),
+            ),
+          ),
+      ],
     );
   }
 
@@ -936,102 +1209,12 @@ class SettingsScreen extends ConsumerWidget {
     SettingsNotifier notifier,
     AppLocalizations l10n,
   ) async {
-    final controller =
-        TextEditingController(text: settings.customDownloadPath ?? '');
     await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Row(
-          children: [
-            const Icon(Icons.folder_outlined),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                l10n.defaultDownloadFolder,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
-        content: SizedBox(
-          width: 480,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                l10n.customDownloadFolderDialogPrompt,
-                style: const TextStyle(fontSize: 13),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: controller,
-                      decoration: InputDecoration(
-                        labelText: l10n.folderPath,
-                        hintText: l10n.folderPathHint,
-                        border: const OutlineInputBorder(),
-                        isDense: true,
-                        prefixIcon: const Icon(Icons.folder_open, size: 20),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton.filledTonal(
-                    icon: const Icon(Icons.search),
-                    tooltip: l10n.browseWithSystemPicker,
-                    onPressed: () async {
-                      try {
-                        // Directory() and rclone require a filesystem path rather than an Android SAF content:// URI.
-                        // ignore: deprecated_member_use
-                        final selectedPath = await FilePicker.getDirectoryPath();
-                        if (selectedPath != null && selectedPath.isNotEmpty) {
-                          controller.text = selectedPath;
-                        }
-                      } catch (e) {
-                        if (ctx.mounted) {
-                          ScaffoldMessenger.of(ctx).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                l10n.errorOpenPicker(e.toString()),
-                              ),
-                            ),
-                          );
-                        }
-                      }
-                    },
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          if (settings.customDownloadPath != null)
-            TextButton(
-              onPressed: () {
-                Navigator.of(ctx).pop();
-                notifier.setCustomDownloadPath(null);
-              },
-              child: Text(
-                l10n.restoreDefault,
-              ),
-            ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () {
-              final text = controller.text.trim();
-              notifier.setCustomDownloadPath(text.isEmpty ? null : text);
-              Navigator.of(ctx).pop();
-            },
-            child: Text(l10n.save),
-          ),
-        ],
+      builder: (ctx) => _CustomDownloadFolderDialog(
+        initialPath: settings.customDownloadPath,
+        notifier: notifier,
+        l10n: l10n,
       ),
     );
   }
@@ -1449,6 +1632,12 @@ class SettingsScreen extends ConsumerWidget {
               if (confirm == true) {
                 await ref.read(secureConfigServiceProvider).clearConfig();
                 await ref.read(rcloneServiceProvider).loadConfigInMemory('');
+                ref.read(directoryCacheServiceProvider).clearAll();
+                await ref.read(favoritesProvider.notifier).clearAll();
+                await ref.read(searchProvider.notifier).clearSearch();
+                ref.read(fileExplorerProvider.notifier).reset();
+                ref.read(secondaryFileExplorerProvider.notifier).reset();
+                await ref.read(fileOpenerServiceProvider).clearAllPreviews();
                 await ref.read(cloudAccountsProvider.notifier).loadRemotes();
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -1602,6 +1791,215 @@ class SettingsScreen extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _CustomDownloadFolderDialog extends StatefulWidget {
+  const _CustomDownloadFolderDialog({
+    required this.initialPath,
+    required this.notifier,
+    required this.l10n,
+  });
+
+  final String? initialPath;
+  final SettingsNotifier notifier;
+  final AppLocalizations l10n;
+
+  @override
+  State<_CustomDownloadFolderDialog> createState() =>
+      _CustomDownloadFolderDialogState();
+}
+
+class _CustomDownloadFolderDialogState
+    extends State<_CustomDownloadFolderDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialPath ?? '',
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = widget.l10n;
+    return AlertDialog(
+      title: Row(
+        children: [
+          const Icon(Icons.folder_outlined),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              l10n.defaultDownloadFolder,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: 480,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              l10n.customDownloadFolderDialogPrompt,
+              style: const TextStyle(fontSize: 13),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _controller,
+                    decoration: InputDecoration(
+                      labelText: l10n.folderPath,
+                      hintText: l10n.folderPathHint,
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                      prefixIcon: const Icon(Icons.folder_open, size: 20),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton.filledTonal(
+                  icon: const Icon(Icons.search),
+                  tooltip: l10n.browseWithSystemPicker,
+                  onPressed: () async {
+                    try {
+                      // Directory() and rclone require a filesystem path rather than an Android SAF content:// URI.
+                      // ignore: deprecated_member_use
+                      final selectedPath = await FilePicker.getDirectoryPath();
+                      if (mounted &&
+                          selectedPath != null &&
+                          selectedPath.isNotEmpty) {
+                        _controller.text = selectedPath;
+                      }
+                    } catch (e) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              l10n.errorOpenPicker(e.toString()),
+                            ),
+                          ),
+                        );
+                      }
+                    }
+                  },
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        if (widget.initialPath != null)
+          TextButton(
+            onPressed: () {
+              Navigator.of(context).pop();
+              widget.notifier.setCustomDownloadPath(null);
+            },
+            child: Text(l10n.restoreDefault),
+          ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          onPressed: () {
+            final text = _controller.text.trim();
+            widget.notifier.setCustomDownloadPath(text.isEmpty ? null : text);
+            Navigator.of(context).pop();
+          },
+          child: Text(l10n.save),
+        ),
+      ],
+    );
+  }
+}
+
+class _CustomNumericLimitDialog extends StatefulWidget {
+  const _CustomNumericLimitDialog({
+    required this.title,
+    required this.labelText,
+    required this.errorText,
+    required this.initialValue,
+    required this.minValue,
+    required this.maxValue,
+  });
+
+  final String title;
+  final String labelText;
+  final String errorText;
+  final int initialValue;
+  final int minValue;
+  final int maxValue;
+
+  @override
+  State<_CustomNumericLimitDialog> createState() =>
+      _CustomNumericLimitDialogState();
+}
+
+class _CustomNumericLimitDialogState extends State<_CustomNumericLimitDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialValue.toString(),
+  );
+  String? _validationError;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final parsed = int.tryParse(_controller.text.trim());
+    if (parsed == null ||
+        parsed < widget.minValue ||
+        parsed > widget.maxValue) {
+      setState(() => _validationError = widget.errorText);
+      return;
+    }
+    Navigator.of(context).pop(parsed);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        key: const ValueKey('settings_preview_cache_custom_input'),
+        controller: _controller,
+        autofocus: true,
+        keyboardType: TextInputType.number,
+        onChanged: (_) {
+          if (_validationError != null) {
+            setState(() => _validationError = null);
+          }
+        },
+        onSubmitted: (_) => _submit(),
+        decoration: InputDecoration(
+          labelText: widget.labelText,
+          errorText: _validationError,
+          border: const OutlineInputBorder(),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          key: const ValueKey('settings_preview_cache_custom_save'),
+          onPressed: _submit,
+          child: Text(l10n.save),
+        ),
+      ],
     );
   }
 }

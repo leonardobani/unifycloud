@@ -52,6 +52,8 @@ final deviceMountsProvider =
 class DeviceMountsNotifier extends Notifier<DeviceMountsState>
     with WidgetsBindingObserver {
   bool _disposed = false;
+  bool _isRefreshing = false;
+  bool _refreshPending = false;
   final Set<String> _registeredRemotes = {};
 
   DeviceMountsService get _service => ref.read(deviceMountsServiceProvider);
@@ -96,6 +98,11 @@ class DeviceMountsNotifier extends Notifier<DeviceMountsState>
   /// Re-scans OS storage mounts and syncs ephemeral in-memory rclone remotes.
   Future<void> refresh() async {
     if (_disposed) return;
+    if (_isRefreshing) {
+      _refreshPending = true;
+      return;
+    }
+    _isRefreshing = true;
     state = state.copyWith(isLoading: true);
     try {
       var includeAll = false;
@@ -124,7 +131,6 @@ class DeviceMountsNotifier extends Notifier<DeviceMountsState>
               remoteType: 'local',
               options: {
                 'root': mount.mountPath,
-                'copy_links': 'true',
               },
             );
             _registeredRemotes.add(mount.remoteName);
@@ -147,6 +153,12 @@ class DeviceMountsNotifier extends Notifier<DeviceMountsState>
     } catch (e) {
       if (_disposed) return;
       state = state.copyWith(isLoading: false, error: e.toString());
+    } finally {
+      _isRefreshing = false;
+      if (_refreshPending && !_disposed) {
+        _refreshPending = false;
+        unawaited(refresh());
+      }
     }
   }
 }

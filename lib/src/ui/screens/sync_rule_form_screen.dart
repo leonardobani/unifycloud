@@ -88,6 +88,7 @@ class _SyncRuleFormScreenState extends ConsumerState<SyncRuleFormScreen> {
     // Directory() and rclone require a filesystem path rather than an Android SAF content:// URI.
     // ignore: deprecated_member_use
     final selected = await FilePicker.getDirectoryPath();
+    if (!mounted) return;
     if (selected != null && selected.isNotEmpty) {
       setState(() {
         _localPathController.text = selected;

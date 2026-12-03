@@ -76,17 +76,24 @@ class AppTheme {
   static const cosmicCardLight = Color(0xFFFFFFFF);
   static const cosmicBorderLight = Color(0xFFE6DDD5);
 
+  static ThemeData? _cachedLogoLight;
+  static ThemeData? _cachedLogoDark;
+  static ThemeData? _cachedCosmicLight;
+  static ThemeData? _cachedCosmicDark;
+  static ThemeData? _cachedClassicLight;
+  static ThemeData? _cachedClassicDark;
+
   /// Classic dark theme getter.
-  static ThemeData get darkTheme => _buildClassicDark();
+  static ThemeData get darkTheme => _cachedClassicDark ??= _buildClassicDark();
 
   /// Classic light theme getter.
-  static ThemeData get lightTheme => _buildClassicLight();
+  static ThemeData get lightTheme =>
+      _cachedClassicLight ??= _buildClassicLight();
 
   /// Builds a complete Material 3 [ThemeData] for [preset] and [brightness].
   ///
-  /// When [preset] is [AppThemePreset.dynamic], uses [dynamicColorScheme] if
-  /// available from the OS (Android Material You / desktop accent) and falls
-  /// back to [AppThemePreset.logo] otherwise.
+  /// Static presets are memoized across rebuilds to avoid recreating full
+  /// Material 3 [ThemeData] graphs on every Settings/MaterialApp rebuild.
   static ThemeData buildTheme({
     required AppThemePreset preset,
     required Brightness brightness,
@@ -95,12 +102,12 @@ class AppTheme {
     switch (preset) {
       case AppThemePreset.logo:
         return brightness == Brightness.dark
-            ? _buildLogoDark()
-            : _buildLogoLight();
+            ? (_cachedLogoDark ??= _buildLogoDark())
+            : (_cachedLogoLight ??= _buildLogoLight());
       case AppThemePreset.cosmic:
         return brightness == Brightness.dark
-            ? _buildCosmicDark()
-            : _buildCosmicLight();
+            ? (_cachedCosmicDark ??= _buildCosmicDark())
+            : (_cachedCosmicLight ??= _buildCosmicLight());
       case AppThemePreset.dynamic:
         if (dynamicColorScheme != null) {
           return _buildDynamicTheme(
@@ -114,31 +121,72 @@ class AppTheme {
           );
         }
         return brightness == Brightness.dark
-            ? _buildLogoDark()
-            : _buildLogoLight();
+            ? (_cachedLogoDark ??= _buildLogoDark())
+            : (_cachedLogoLight ??= _buildLogoLight());
       case AppThemePreset.classic:
         return brightness == Brightness.dark
-            ? _buildClassicDark()
-            : _buildClassicLight();
+            ? (_cachedClassicDark ??= _buildClassicDark())
+            : (_cachedClassicLight ??= _buildClassicLight());
     }
   }
 
-  /// Returns `[primary, secondary, background]` swatch colors for UI theme previews.
+  static const List<Color> _logoLightSwatches = [
+    logoViolet,
+    Color(0xFF3E68BA),
+    logoBackgroundLight,
+  ];
+  static const List<Color> _logoDarkSwatches = [
+    logoLavender,
+    Color(0xFF9ACDF0),
+    logoBackgroundDark,
+  ];
+  static const List<Color> _cosmicLightSwatches = [
+    cosmicBurntOrange,
+    Color(0xFF8F5200),
+    cosmicBackgroundLight,
+  ];
+  static const List<Color> _cosmicDarkSwatches = [
+    cosmicOrange,
+    cosmicAmber,
+    cosmicBackgroundDark,
+  ];
+
+  /// Returns `[primary, secondary, background]` swatch colors for UI theme previews
+  /// without rebuilding full [ThemeData] objects.
   static List<Color> previewSwatches(
     AppThemePreset preset,
     Brightness brightness, {
     ColorScheme? dynamicColorScheme,
   }) {
-    final theme = buildTheme(
-      preset: preset,
-      brightness: brightness,
-      dynamicColorScheme: dynamicColorScheme,
-    );
-    return [
-      theme.colorScheme.primary,
-      theme.colorScheme.secondary,
-      theme.scaffoldBackgroundColor,
-    ];
+    final isDark = brightness == Brightness.dark;
+    switch (preset) {
+      case AppThemePreset.logo:
+        return isDark ? _logoDarkSwatches : _logoLightSwatches;
+      case AppThemePreset.cosmic:
+        return isDark ? _cosmicDarkSwatches : _cosmicLightSwatches;
+      case AppThemePreset.dynamic:
+        if (dynamicColorScheme != null) {
+          final cs = dynamicColorScheme.brightness == brightness
+              ? dynamicColorScheme
+              : ColorScheme.fromSeed(
+                  seedColor: dynamicColorScheme.primary,
+                  brightness: brightness,
+                );
+          return [
+            cs.primary,
+            cs.secondary,
+            isDark ? cs.surfaceContainerLowest : cs.surfaceContainerLow,
+          ];
+        }
+        return isDark ? _logoDarkSwatches : _logoLightSwatches;
+      case AppThemePreset.classic:
+        final theme = isDark ? darkTheme : lightTheme;
+        return [
+          theme.colorScheme.primary,
+          theme.colorScheme.secondary,
+          theme.scaffoldBackgroundColor,
+        ];
+    }
   }
 
   static ThemeData _buildThemeData(_ThemePalette p) {

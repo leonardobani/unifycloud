@@ -44,6 +44,15 @@ enum NavigationPrefetchMode {
   aggressive,
 }
 
+/// Controls how regular (non-vault) cloud preview files on disk are automatically pruned.
+enum PreviewCacheEvictionMode {
+  /// Deletes cached preview files older than [AppSettings.previewCacheMaxAgeHours].
+  time,
+
+  /// Evicts oldest cached preview files (LRU) when total cache exceeds [AppSettings.previewCacheMaxSizeMb].
+  size,
+}
+
 /// Representation of user-configurable application preferences.
 class AppSettings {
   static const Set<SidebarShortcut> defaultSidebarShortcuts = {
@@ -74,7 +83,15 @@ class AppSettings {
     this.language = 'en',
     this.longPressAction = LongPressAction.select,
     this.navigationPrefetchMode = NavigationPrefetchMode.balanced,
+    this.previewCacheEvictionMode = PreviewCacheEvictionMode.size,
+    this.previewCacheMaxAgeHours = 24,
+    this.previewCacheMaxSizeMb = 250,
   });
+
+  static const int minPreviewCacheAgeHours = 1;
+  static const int maxPreviewCacheAgeHours = 720;
+  static const int minPreviewCacheSizeMb = 25;
+  static const int maxPreviewCacheSizeMb = 10240;
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
     ThemeMode mode = ThemeMode.system;
@@ -111,6 +128,23 @@ class AppSettings {
         break;
       }
     }
+
+    PreviewCacheEvictionMode previewCacheMode = PreviewCacheEvictionMode.size;
+    final previewCacheModeStr = json['preview_cache_eviction_mode'] as String?;
+    for (final candidate in PreviewCacheEvictionMode.values) {
+      if (candidate.name == previewCacheModeStr) {
+        previewCacheMode = candidate;
+        break;
+      }
+    }
+
+    final rawAgeHours = json['preview_cache_max_age_hours'] as int? ?? 24;
+    final clampedAgeHours =
+        rawAgeHours.clamp(minPreviewCacheAgeHours, maxPreviewCacheAgeHours);
+
+    final rawSizeMb = json['preview_cache_max_size_mb'] as int? ?? 250;
+    final clampedSizeMb =
+        rawSizeMb.clamp(minPreviewCacheSizeMb, maxPreviewCacheSizeMb);
 
     Set<SidebarShortcut> sidebarShortcuts = defaultSidebarShortcuts;
     final rawShortcuts = json['sidebar_shortcuts'];
@@ -157,6 +191,9 @@ class AppSettings {
       language: json['language'] as String? ?? 'en',
       longPressAction: longPressAction,
       navigationPrefetchMode: prefetchMode,
+      previewCacheEvictionMode: previewCacheMode,
+      previewCacheMaxAgeHours: clampedAgeHours,
+      previewCacheMaxSizeMb: clampedSizeMb,
     );
   }
   final ThemeMode themeMode;
@@ -179,6 +216,9 @@ class AppSettings {
   final String language; // 'en', 'it', 'fr', 'pl', 'es', 'ar', or 'system'
   final LongPressAction longPressAction;
   final NavigationPrefetchMode navigationPrefetchMode;
+  final PreviewCacheEvictionMode previewCacheEvictionMode;
+  final int previewCacheMaxAgeHours;
+  final int previewCacheMaxSizeMb;
 
   static const Set<String> supportedLanguageCodes = {
     'en',
@@ -227,6 +267,9 @@ class AppSettings {
     String? language,
     LongPressAction? longPressAction,
     NavigationPrefetchMode? navigationPrefetchMode,
+    PreviewCacheEvictionMode? previewCacheEvictionMode,
+    int? previewCacheMaxAgeHours,
+    int? previewCacheMaxSizeMb,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
@@ -259,6 +302,20 @@ class AppSettings {
       longPressAction: longPressAction ?? this.longPressAction,
       navigationPrefetchMode:
           navigationPrefetchMode ?? this.navigationPrefetchMode,
+      previewCacheEvictionMode:
+          previewCacheEvictionMode ?? this.previewCacheEvictionMode,
+      previewCacheMaxAgeHours: previewCacheMaxAgeHours != null
+          ? previewCacheMaxAgeHours.clamp(
+              minPreviewCacheAgeHours,
+              maxPreviewCacheAgeHours,
+            )
+          : this.previewCacheMaxAgeHours,
+      previewCacheMaxSizeMb: previewCacheMaxSizeMb != null
+          ? previewCacheMaxSizeMb.clamp(
+              minPreviewCacheSizeMb,
+              maxPreviewCacheSizeMb,
+            )
+          : this.previewCacheMaxSizeMb,
     );
   }
 
@@ -284,6 +341,9 @@ class AppSettings {
       'language': language,
       'long_press_action': longPressAction.name,
       'navigation_prefetch_mode': navigationPrefetchMode.name,
+      'preview_cache_eviction_mode': previewCacheEvictionMode.name,
+      'preview_cache_max_age_hours': previewCacheMaxAgeHours,
+      'preview_cache_max_size_mb': previewCacheMaxSizeMb,
     };
   }
 
@@ -310,11 +370,14 @@ class AppSettings {
         other.errorNotificationsEnabled == errorNotificationsEnabled &&
         other.language == language &&
         other.longPressAction == longPressAction &&
-        other.navigationPrefetchMode == navigationPrefetchMode;
+        other.navigationPrefetchMode == navigationPrefetchMode &&
+        other.previewCacheEvictionMode == previewCacheEvictionMode &&
+        other.previewCacheMaxAgeHours == previewCacheMaxAgeHours &&
+        other.previewCacheMaxSizeMb == previewCacheMaxSizeMb;
   }
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
         themeMode,
         themePreset,
         showHiddenFiles,
@@ -335,5 +398,8 @@ class AppSettings {
         language,
         longPressAction,
         navigationPrefetchMode,
-      );
+        previewCacheEvictionMode,
+        previewCacheMaxAgeHours,
+        previewCacheMaxSizeMb,
+      ]);
 }

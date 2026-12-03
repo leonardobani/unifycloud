@@ -265,6 +265,57 @@ void main() {
       expect(state.transfers.map((t) => t.id), equals(['job_1234_2']));
       expect(state.isPolling, isFalse);
     });
+
+    test('enforces maxConcurrentTransfers queue limit and promotes queued jobs when slots free', () async {
+      final fakeRclone = _FakeTransferRcloneService();
+      final container = ProviderContainer(
+        overrides: [
+          rcloneServiceProvider.overrideWithValue(fakeRclone),
+          settingsProvider.overrideWith(
+            () => SettingsNotifier(
+              const AppSettings(maxConcurrentTransfers: 2),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final notifier = container.read(transferProvider.notifier);
+      await notifier.startTransfer(
+        srcRemote: 'Drive',
+        srcPath: 'f1.bin',
+        dstRemote: 'Box',
+        dstPath: 'f1.bin',
+      );
+      await notifier.startTransfer(
+        srcRemote: 'Drive',
+        srcPath: 'f2.bin',
+        dstRemote: 'Box',
+        dstPath: 'f2.bin',
+      );
+      final queuedJob = await notifier.startTransfer(
+        srcRemote: 'Drive',
+        srcPath: 'f3.bin',
+        dstRemote: 'Box',
+        dstPath: 'f3.bin',
+      );
+
+      // Only 2 transfers started in Go; the 3rd stays queued in Dart
+      expect(fakeRclone.startCalls, equals(2));
+      expect(queuedJob.status, equals(TransferStatus.queued));
+      expect(container.read(transferProvider).transfers, hasLength(3));
+      expect(container.read(transferProvider).activeCount, equals(3));
+
+      // Complete first Go job -> next poll promotes f3.bin automatically
+      fakeRclone.jobs[0] = fakeRclone.jobs[0].copyWith(status: TransferStatus.completed);
+      await Future<void>.delayed(const Duration(milliseconds: 650));
+
+      expect(fakeRclone.startCalls, equals(3));
+      expect(
+        container.read(transferProvider).transfers.where((j) => j.status == TransferStatus.running),
+        hasLength(2),
+      );
+    });
   });
 
   group('FFI Transfer Engine Integration Tests', () {

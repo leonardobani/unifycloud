@@ -205,12 +205,13 @@ class FileContextMenuRegion extends ConsumerWidget {
       case 'select':
         ref.read(_provider.notifier).toggleSelection(item.path);
       case 'open_with':
-        await ref.read(fileOpenerServiceProvider).openCloudItem(
-              context: context,
-              item: item,
-              remote: ref.read(_provider).currentRemote,
-              currentPath: ref.read(_provider).currentPath,
-            );
+        await FileOpenerService.openCloudItemWithProgressDialog(
+          context: context,
+          opener: ref.read(fileOpenerServiceProvider),
+          item: item,
+          remote: ref.read(_provider).currentRemote,
+          currentPath: ref.read(_provider).currentPath,
+        );
       case 'copy_to_opposite':
         _handleDirectTransfer(context, ref, isMove: false);
       case 'move_to_opposite':
@@ -293,6 +294,7 @@ class FileContextMenuRegion extends ConsumerWidget {
           );
       await ref.read(oppositeProvider!.notifier).refresh();
     } catch (e) {
+      if (!context.mounted) return;
       messenger.showSnackBar(
         SnackBar(content: Text(l10n.errorTransferring(e.toString()))),
       );
@@ -327,12 +329,14 @@ class FileContextMenuRegion extends ConsumerWidget {
             srcRemote: currentRemote,
             srcPath: fullSrcPath,
           );
+      if (!context.mounted) return;
       messenger.showSnackBar(
         SnackBar(
           content: Text(l10n.downloadStartedSavedTo(job.dstPath)),
         ),
       );
     } catch (e) {
+      if (!context.mounted) return;
       messenger.showSnackBar(
         SnackBar(content: Text(l10n.errorStartingDownload(e.toString()))),
       );
@@ -400,35 +404,17 @@ class FileContextMenuRegion extends ConsumerWidget {
 
   void _handleRename(BuildContext context, WidgetRef ref) async {
     final l10n = context.l10n;
-    final controller = TextEditingController(text: item.name);
-    final confirmed = await showDialog<bool>(
+    final newName = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(item.isDir ? l10n.renameFolderTitle : l10n.renameFileTitle),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: InputDecoration(
-            labelText: l10n.newNameLabel,
-            border: const OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(l10n.rename),
-          ),
-        ],
+      builder: (ctx) => _RenameItemDialog(
+        title: item.isDir ? l10n.renameFolderTitle : l10n.renameFileTitle,
+        initialName: item.name,
       ),
     );
 
-    if (confirmed == true && controller.text.trim().isNotEmpty && controller.text != item.name) {
+    if (newName != null && newName.isNotEmpty && newName != item.name) {
       try {
-        await ref.read(_provider.notifier).renameItem(item, controller.text.trim());
+        await ref.read(_provider.notifier).renameItem(item, newName);
       } catch (e) {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -441,28 +427,36 @@ class FileContextMenuRegion extends ConsumerWidget {
 
   void _handleDelete(BuildContext context, WidgetRef ref) async {
     final l10n = context.l10n;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          item.isDir ? l10n.deleteSingleFolderTitle : l10n.deleteSingleFileTitle,
-        ),
-        content: Text(l10n.deleteSingleItemPrompt(item.name)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(l10n.delete),
-          ),
-        ],
-      ),
-    );
+    final confirmDelete = ref.read(settingsProvider).confirmDelete;
+    var confirmed = !confirmDelete;
 
-    if (confirmed == true) {
+    if (confirmDelete) {
+      confirmed = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: Text(
+                item.isDir
+                    ? l10n.deleteSingleFolderTitle
+                    : l10n.deleteSingleFileTitle,
+              ),
+              content: Text(l10n.deleteSingleItemPrompt(item.name)),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                  child: Text(l10n.cancel),
+                ),
+                FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: Colors.red),
+                  onPressed: () => Navigator.of(ctx).pop(true),
+                  child: Text(l10n.delete),
+                ),
+              ],
+            ),
+          ) ??
+          false;
+    }
+
+    if (confirmed) {
       try {
         await ref.read(_provider.notifier).deleteItem(item);
       } catch (e) {
@@ -552,6 +546,62 @@ class FileContextMenuRegion extends ConsumerWidget {
         _handleLongPress(context, ref, longPressAction, details.globalPosition);
       },
       child: child,
+    );
+  }
+}
+
+class _RenameItemDialog extends StatefulWidget {
+  const _RenameItemDialog({
+    required this.title,
+    required this.initialName,
+  });
+
+  final String title;
+  final String initialName;
+
+  @override
+  State<_RenameItemDialog> createState() => _RenameItemDialogState();
+}
+
+class _RenameItemDialogState extends State<_RenameItemDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialName);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        decoration: InputDecoration(
+          labelText: l10n.newNameLabel,
+          border: const OutlineInputBorder(),
+        ),
+        onSubmitted: (_) => Navigator.of(context).pop(_controller.text.trim()),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
+          child: Text(l10n.rename),
+        ),
+      ],
     );
   }
 }
