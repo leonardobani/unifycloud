@@ -684,7 +684,33 @@ void main() {
         }),
       );
 
-      await tester.tap(find.byKey(const ValueKey('settings_long_press_dropdown')));
+      // Verify prefetch and long-press dropdown labels align cleanly on their right edge
+      final prefetchDropdown =
+          find.byKey(const ValueKey('settings_navigation_prefetch_dropdown'));
+      final longPressDropdown =
+          find.byKey(const ValueKey('settings_long_press_dropdown'));
+      final prefetchLabelRight = tester
+          .getTopRight(
+            find.descendant(
+              of: prefetchDropdown,
+              matching: find.text(l10n.prefetchModeBalanced),
+            ),
+          )
+          .dx;
+      final longPressLabelRight = tester
+          .getTopRight(
+            find.descendant(
+              of: longPressDropdown,
+              matching: find.text(l10n.longPressActionSelect),
+            ),
+          )
+          .dx;
+      expect(
+        longPressLabelRight,
+        moreOrLessEquals(prefetchLabelRight, epsilon: 1.0),
+      );
+
+      await tester.tap(longPressDropdown);
       await tester.pumpAndSettle();
       await tester.tap(find.text(l10n.longPressActionCut).last);
       await tester.pumpAndSettle();

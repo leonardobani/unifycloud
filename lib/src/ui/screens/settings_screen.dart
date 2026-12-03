@@ -623,6 +623,31 @@ class SettingsScreen extends ConsumerWidget {
     );
   }
 
+  List<Widget> _buildDropdownSelectedItems(
+    List<String> labels, {
+    required bool isCompact,
+  }) {
+    final alignment = isCompact
+        ? AlignmentDirectional.centerStart
+        : AlignmentDirectional.centerEnd;
+    return labels
+        .map(
+          (label) => Align(
+            alignment: alignment,
+            child: Padding(
+              padding: isCompact
+                  ? EdgeInsets.zero
+                  : const EdgeInsetsDirectional.only(end: 4),
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+        )
+        .toList();
+  }
+
   /// Notification and bug-report alert preferences card.
   Widget _buildNotificationsCard(
     BuildContext context,
@@ -782,7 +807,16 @@ class SettingsScreen extends ConsumerWidget {
                 key: const ValueKey('settings_navigation_prefetch_dropdown'),
                 value: settings.navigationPrefetchMode,
                 isExpanded: isCompact,
+                alignment: isCompact
+                    ? AlignmentDirectional.centerStart
+                    : AlignmentDirectional.centerEnd,
                 underline: const SizedBox.shrink(),
+                selectedItemBuilder: (context) => _buildDropdownSelectedItems(
+                  NavigationPrefetchMode.values
+                      .map((mode) => _prefetchModeLabel(mode, l10n))
+                      .toList(),
+                  isCompact: isCompact,
+                ),
                 items: NavigationPrefetchMode.values.map((mode) {
                   return DropdownMenuItem<NavigationPrefetchMode>(
                     value: mode,
@@ -816,7 +850,16 @@ class SettingsScreen extends ConsumerWidget {
                 key: const ValueKey('settings_long_press_dropdown'),
                 value: settings.longPressAction,
                 isExpanded: isCompact,
+                alignment: isCompact
+                    ? AlignmentDirectional.centerStart
+                    : AlignmentDirectional.centerEnd,
                 underline: const SizedBox.shrink(),
+                selectedItemBuilder: (context) => _buildDropdownSelectedItems(
+                  LongPressAction.values
+                      .map((action) => _longPressActionLabel(action, l10n))
+                      .toList(),
+                  isCompact: isCompact,
+                ),
                 items: LongPressAction.values.map((action) {
                   return DropdownMenuItem<LongPressAction>(
                     value: action,
@@ -1304,7 +1347,20 @@ class SettingsScreen extends ConsumerWidget {
                 child: DropdownButton<int>(
                   value: settings.autoLockTimeoutMinutes,
                   isExpanded: isCompact,
+                  alignment: isCompact
+                      ? AlignmentDirectional.centerStart
+                      : AlignmentDirectional.centerEnd,
                   underline: const SizedBox.shrink(),
+                  selectedItemBuilder: (context) => _buildDropdownSelectedItems(
+                    [
+                      l10n.lockImmediately,
+                      l10n.lockAfter1Minute,
+                      l10n.lockAfter5Minutes,
+                      l10n.lockAfter15Minutes,
+                      l10n.lockAfter30Minutes,
+                    ],
+                    isCompact: isCompact,
+                  ),
                   items: [
                     DropdownMenuItem(
                       value: 0,
