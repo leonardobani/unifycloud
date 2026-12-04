@@ -60,6 +60,7 @@ class FakeRcloneService extends RcloneService {
 class _FakeTrayBackend implements TrayBackend {
   String? identifier;
   String? iconAssetPath;
+  bool? isIconTemplate;
   String? lastTooltip;
   ContextMenuTrigger? menuTrigger;
   List<TrayMenuEntry>? lastMenu;
@@ -73,6 +74,7 @@ class _FakeTrayBackend implements TrayBackend {
   Future<void> initialize({
     required String identifier,
     required String iconAssetPath,
+    required bool isIconTemplate,
     required String tooltip,
     required ContextMenuTrigger menuTrigger,
     required void Function(TrayEventKind event) onTrayEvent,
@@ -80,6 +82,7 @@ class _FakeTrayBackend implements TrayBackend {
   }) async {
     this.identifier = identifier;
     this.iconAssetPath = iconAssetPath;
+    this.isIconTemplate = isIconTemplate;
     lastTooltip = tooltip;
     this.menuTrigger = menuTrigger;
     this.onTrayEvent = onTrayEvent;
@@ -182,8 +185,8 @@ class _FakeWindowManager extends Fake implements WindowManager {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  group('Rounded Tray Icon Asset Tests', () {
-    test('assets/icons/tray_icon.png is 192x192 RGBA with transparent rounded corners', () async {
+  group('Monochrome Tray Icon Asset Tests', () {
+    test('assets/icons/tray_icon.png is 192x192 monochrome white RGBA matching Android notification icon', () async {
       final file = File('assets/icons/tray_icon.png');
       expect(file.existsSync(), isTrue);
       final codec = await instantiateImageCodec(await file.readAsBytes());
@@ -194,11 +197,17 @@ void main() {
 
       final byteData = await image.toByteData();
       expect(byteData, isNotNull);
-      // Top-left pixel (0, 0) alpha byte must be 0 (transparent rounded corner)
+      // Top-left corner (0, 0) is transparent
       expect(byteData!.getUint8(3), equals(0));
-      // Center pixel (96, 96) alpha byte must be 255 (opaque logo body)
-      const centerOffset = (96 * 192 + 96) * 4;
-      expect(byteData.getUint8(centerOffset + 3), equals(255));
+      // Folder body pixel (64, 60) is opaque pure white (#FFFFFF)
+      const bodyOffset = (60 * 192 + 64) * 4;
+      expect(byteData.getUint8(bodyOffset), equals(255));
+      expect(byteData.getUint8(bodyOffset + 1), equals(255));
+      expect(byteData.getUint8(bodyOffset + 2), equals(255));
+      expect(byteData.getUint8(bodyOffset + 3), equals(255));
+      // Cloud cutout interior pixel (128, 108) is transparent
+      const cloudCutoutOffset = (108 * 192 + 128) * 4;
+      expect(byteData.getUint8(cloudCutoutOffset + 3), equals(0));
     });
   });
 
@@ -494,6 +503,7 @@ void main() {
               windowManager: fakeWin,
               isSupportedOverride: () => true,
               isLinuxOverride: () => true,
+              desktopEnvironmentOverride: 'ubuntu:GNOME',
               exitHandler: (code) => exitCode = code,
               clock: () => now,
             );
@@ -508,6 +518,8 @@ void main() {
       expect(tray.isInitialized, isTrue);
       expect(fakeBackend.identifier, equals(TrayService.trayIdentifier));
       expect(fakeBackend.iconAssetPath, equals('assets/icons/tray_icon.png'));
+      // GNOME always-dark top panel keeps white monochrome PNG without dark-tinting
+      expect(fakeBackend.isIconTemplate, isFalse);
       // Linux uses ContextMenuTrigger.clicked (ItemIsMenu=true) so L-click opens native menu cleanly
       expect(fakeBackend.menuTrigger, equals(ContextMenuTrigger.clicked));
       // Linux show() already calls PresentWindow() -> no redundant focus() double-Present
@@ -590,6 +602,8 @@ void main() {
       final tray = container.read(trayServiceProvider);
       await tray.initialize();
       expect(fakeBackend.menuTrigger, equals(ContextMenuTrigger.rightClicked));
+      // Windows & macOS enable native template tinting for light/dark bars
+      expect(fakeBackend.isIconTemplate, isTrue);
       expect(fakeWin.showCalls, equals(1));
       expect(fakeWin.focusCalls, equals(1));
 
@@ -699,6 +713,30 @@ void main() {
       await tray.updateSyncStatus(activeSyncs: 0);
       final idleItem = fakeBackend.lastMenu!.firstWhere((i) => i.key == 'status');
       expect(idleItem.label, contains('Idle'));
+    });
+
+    test('Linux theme-adaptive panels (KDE/COSMIC) enable template tinting for monochrome tray icon', () async {
+      final fakeBackend = _FakeTrayBackend();
+      final fakeWin = _FakeWindowManager();
+      final container = ProviderContainer(
+        overrides: [
+          settingsProvider.overrideWith(() => SettingsNotifier(const AppSettings())),
+          trayServiceProvider.overrideWith(
+            (ref) => TrayService.forTesting(
+              ref,
+              trayBackend: fakeBackend,
+              windowManager: fakeWin,
+              isSupportedOverride: () => true,
+              isLinuxOverride: () => true,
+              desktopEnvironmentOverride: 'KDE',
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(trayServiceProvider).initialize();
+      expect(fakeBackend.isIconTemplate, isTrue);
     });
   });
 

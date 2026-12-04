@@ -46,6 +46,7 @@ abstract class TrayBackend {
   Future<void> initialize({
     required String identifier,
     required String iconAssetPath,
+    required bool isIconTemplate,
     required String tooltip,
     required ContextMenuTrigger menuTrigger,
     required void Function(TrayEventKind event) onTrayEvent,
@@ -101,6 +102,7 @@ class _NativeTrayBackend implements TrayBackend {
   Future<void> initialize({
     required String identifier,
     required String iconAssetPath,
+    required bool isIconTemplate,
     required String tooltip,
     required ContextMenuTrigger menuTrigger,
     required void Function(TrayEventKind event) onTrayEvent,
@@ -119,6 +121,7 @@ class _NativeTrayBackend implements TrayBackend {
     final icon =
         ImageAsset.fromAsset(iconAssetPath) ?? Image.fromFile(iconAssetPath);
     if (icon != null) {
+      trayIcon.isIconTemplate = isIconTemplate;
       trayIcon.icon = icon;
       _iconImage?.dispose();
       _iconImage = icon;
@@ -272,6 +275,7 @@ class TrayService with WindowListener {
         _customWindowManager = windowManager,
         isSupportedOverride = null,
         isLinuxOverride = null,
+        desktopEnvironmentOverride = null,
         exitHandler = null,
         clock = DateTime.now,
         throttleInterval = const Duration(milliseconds: 1500),
@@ -284,6 +288,7 @@ class TrayService with WindowListener {
     WindowManager? windowManager,
     this.isSupportedOverride,
     this.isLinuxOverride,
+    this.desktopEnvironmentOverride,
     this.exitHandler,
     DateTime Function()? clock,
     this.throttleInterval = const Duration(milliseconds: 1500),
@@ -301,6 +306,8 @@ class TrayService with WindowListener {
   final bool Function()? isSupportedOverride;
   @visibleForTesting
   final bool Function()? isLinuxOverride;
+  @visibleForTesting
+  final String? desktopEnvironmentOverride;
   @visibleForTesting
   final void Function(int code)? exitHandler;
   final DateTime Function() clock;
@@ -333,6 +340,29 @@ class TrayService with WindowListener {
   bool get _isLinux {
     if (isLinuxOverride != null) return isLinuxOverride!();
     return !kIsWeb && Platform.isLinux;
+  }
+
+  /// Whether the monochrome tray icon should use native template tinting.
+  ///
+  /// - **macOS & Windows**: always `true` (native menu bar / `SystemUsesLightTheme`
+  ///   tints the monochrome alpha mask white on dark bars and black on light bars).
+  /// - **Linux**: `false` on always-dark top panels (GNOME, Unity, Cinnamon,
+  ///   Pantheon) so Light Mode never tints the icon black on a black top bar;
+  ///   `true` on theme-adaptive panels (KDE Plasma, COSMIC, XFCE, Waybar, etc.).
+  bool get _useTemplateIcon {
+    if (!_isLinux) return true;
+    final desktop = (desktopEnvironmentOverride ??
+            Platform.environment['XDG_CURRENT_DESKTOP'] ??
+            Platform.environment['DESKTOP_SESSION'] ??
+            '')
+        .toLowerCase();
+    const alwaysDarkTopPanelDes = [
+      'gnome',
+      'unity',
+      'cinnamon',
+      'pantheon',
+    ];
+    return !alwaysDarkTopPanelDes.any(desktop.contains);
   }
 
   /// Whether desktop tray management is supported in the current runtime environment.
@@ -378,6 +408,7 @@ class TrayService with WindowListener {
       await trayBackend.initialize(
         identifier: trayIdentifier,
         iconAssetPath: trayIconAssetPath,
+        isIconTemplate: _useTemplateIcon,
         tooltip: initialTooltip,
         menuTrigger: trigger,
         onTrayEvent: handleTrayEvent,
