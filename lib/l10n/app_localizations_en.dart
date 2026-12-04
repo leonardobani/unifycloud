@@ -2742,4 +2742,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String previewCacheGbValue(String gb) {
     return '$gb GB';
   }
+
+  @override
+  String get autostartUpdateFailed =>
+      'Could not update launch-at-startup setting. Check desktop background permissions and try again.';
 }

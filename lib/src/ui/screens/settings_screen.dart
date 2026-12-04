@@ -14,6 +14,7 @@ import '../../providers/file_explorer_provider.dart';
 import '../../providers/search_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../services/app_lock_service.dart';
+import '../../services/desktop_autostart_service.dart';
 import '../../services/directory_cache_service.dart';
 import '../../services/file_opener_service.dart';
 import '../../services/notification_service.dart';
@@ -120,7 +121,7 @@ class SettingsScreen extends ConsumerWidget {
 
           // Section 3: Desktop & Sistema (Avvio automatico & System Tray)
           if (!kIsWeb && (Platform.isLinux || Platform.isWindows || Platform.isMacOS)) ...[
-            _buildDesktopCard(context, settings, settingsNotifier, l10n),
+            _buildDesktopCard(context, ref, settings, settingsNotifier, l10n),
             const SizedBox(height: 16),
           ],
 
@@ -1729,10 +1730,13 @@ class SettingsScreen extends ConsumerWidget {
   /// Desktop system integration, autostart, and system tray card.
   Widget _buildDesktopCard(
     BuildContext context,
+    WidgetRef ref,
     AppSettings settings,
     SettingsNotifier notifier,
     AppLocalizations l10n,
   ) {
+    final autostartService = ref.watch(desktopAutostartServiceProvider);
+
     return Card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1759,9 +1763,10 @@ class SettingsScreen extends ConsumerWidget {
           ),
           const Divider(height: 16),
 
-          // Autostart on Boot (Linux XDG autostart)
-          if (Platform.isLinux) ...[
+          // Autostart on Login (Linux XDG/Flatpak Portal, Windows Registry, macOS LaunchAgents)
+          if (autostartService.isSupported) ...[
             SwitchListTile(
+              key: const ValueKey('settings_autostart_switch'),
               secondary: const Icon(Icons.power_settings_new_rounded),
               title: Text(
                 l10n.autostartOnBoot,
@@ -1769,8 +1774,13 @@ class SettingsScreen extends ConsumerWidget {
               ),
               subtitle: Text(l10n.autostartOnBootSubtitle),
               value: settings.autostartOnBoot,
-              onChanged: (val) {
-                notifier.setAutostartOnBoot(val);
+              onChanged: (val) async {
+                final ok = await notifier.setAutostartOnBoot(val);
+                if (!ok && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(l10n.autostartUpdateFailed)),
+                  );
+                }
               },
             ),
             const Divider(height: 1),

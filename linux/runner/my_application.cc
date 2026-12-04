@@ -1,29 +1,359 @@
 #include "my_application.h"
 
 #include <flutter_linux/flutter_linux.h>
+#include <gio/gio.h>
+#include <unistd.h>
 #ifdef GDK_WINDOWING_X11
 #include <gdk/gdkx.h>
 #endif
 
+#include <atomic>
+#include <cstring>
+#include <string>
+
 #include "flutter/generated_plugin_registrant.h"
+
+namespace {
+
+constexpr char kAutostartChannelName[] =
+    "dev.leonardobani.unifycloud/desktop_autostart";
+constexpr char kPortalBusName[] = "org.freedesktop.portal.Desktop";
+constexpr char kPortalObjectPath[] = "/org/freedesktop/portal/desktop";
+constexpr char kBackgroundPortalInterface[] =
+    "org.freedesktop.portal.Background";
+constexpr char kPortalRequestInterface[] = "org.freedesktop.portal.Request";
+
+std::atomic<uint64_t> g_portal_token_counter{1};
+
+bool HasStartHiddenFlag(char* const* args) {
+  if (!args) return false;
+  for (int i = 0; args[i] != nullptr; ++i) {
+    if (g_strcmp0(args[i], "--background") == 0 ||
+        g_strcmp0(args[i], "--minimized") == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+std::string SanitizeDbusUniqueName(const char* unique_name) {
+  if (!unique_name) return "";
+  std::string out(unique_name);
+  if (!out.empty() && out[0] == ':') {
+    out.erase(0, 1);
+  }
+  for (char& ch : out) {
+    if (ch == '.') ch = '_';
+  }
+  return out;
+}
+
+struct PortalRequestState {
+  GDBusConnection* conn = nullptr;
+  FlMethodCall* method_call = nullptr;
+  std::string request_path;
+  guint signal_sub_id = 0;
+  guint timeout_id = 0;
+  bool completed = false;
+};
+
+void FinishPortalRequest(PortalRequestState* state,
+                         bool supported,
+                         bool ok,
+                         bool autostart,
+                         bool background,
+                         const char* error_message) {
+  if (!state || state->completed) return;
+  state->completed = true;
+
+  if (state->timeout_id != 0) {
+    g_source_remove(state->timeout_id);
+    state->timeout_id = 0;
+  }
+  if (state->conn != nullptr && state->signal_sub_id != 0) {
+    g_dbus_connection_signal_unsubscribe(state->conn, state->signal_sub_id);
+    state->signal_sub_id = 0;
+  }
+
+  g_autoptr(FlValue) payload = fl_value_new_map();
+  fl_value_set_string_take(payload, "supported", fl_value_new_bool(supported));
+  fl_value_set_string_take(payload, "ok", fl_value_new_bool(ok));
+  fl_value_set_string_take(payload, "autostart", fl_value_new_bool(autostart));
+  fl_value_set_string_take(payload, "background",
+                           fl_value_new_bool(background));
+  if (error_message != nullptr && error_message[0] != '\0') {
+    fl_value_set_string_take(payload, "error",
+                             fl_value_new_string(error_message));
+  }
+
+  g_autoptr(GError) respond_error = nullptr;
+  if (!fl_method_call_respond_success(state->method_call, payload,
+                                      &respond_error)) {
+    g_warning("Failed to respond to autostart portal call: %s",
+              respond_error ? respond_error->message : "unknown");
+  }
+
+  g_clear_object(&state->method_call);
+  g_clear_object(&state->conn);
+  delete state;
+}
+
+void OnPortalResponseSignal(GDBusConnection*,
+                            const gchar*,
+                            const gchar*,
+                            const gchar*,
+                            const gchar*,
+                            GVariant* parameters,
+                            gpointer user_data) {
+  auto* state = static_cast<PortalRequestState*>(user_data);
+  if (!state || state->completed) return;
+
+  guint32 response_code = 2;
+  g_autoptr(GVariant) results = nullptr;
+  g_variant_get(parameters, "(u@a{sv})", &response_code, &results);
+
+  gboolean autostart = FALSE;
+  gboolean background = FALSE;
+  if (results != nullptr) {
+    g_variant_lookup(results, "autostart", "b", &autostart);
+    g_variant_lookup(results, "background", "b", &background);
+  }
+
+  const bool ok = (response_code == 0);
+  const char* err = nullptr;
+  if (response_code == 1) {
+    err = "cancelled";
+  } else if (response_code != 0) {
+    err = "denied";
+  }
+  FinishPortalRequest(state, true, ok, autostart == TRUE, background == TRUE,
+                      err);
+}
+
+gboolean OnPortalRequestTimeout(gpointer user_data) {
+  auto* state = static_cast<PortalRequestState*>(user_data);
+  if (!state || state->completed) return G_SOURCE_REMOVE;
+  state->timeout_id = 0;
+  FinishPortalRequest(state, true, false, false, false, "timeout");
+  return G_SOURCE_REMOVE;
+}
+
+void OnRequestBackgroundCallFinished(GObject* source_object,
+                                     GAsyncResult* res,
+                                     gpointer user_data) {
+  auto* state = static_cast<PortalRequestState*>(user_data);
+  g_autoptr(GError) error = nullptr;
+  g_autoptr(GVariant) reply = g_dbus_connection_call_finish(
+      G_DBUS_CONNECTION(source_object), res, &error);
+
+  if (state->completed) return;
+
+  if (error != nullptr) {
+    const bool unsupported =
+        g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_SERVICE_UNKNOWN) ||
+        g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_METHOD) ||
+        g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_INTERFACE);
+    FinishPortalRequest(state, !unsupported, false, false, false,
+                        error->message);
+    return;
+  }
+  // If an older portal returned a different request path than predicted, re-subscribe.
+  if (reply != nullptr) {
+    const gchar* returned_path = nullptr;
+    g_variant_get(reply, "(&o)", &returned_path);
+    if (returned_path != nullptr && returned_path[0] != '\0' &&
+        state->request_path != returned_path) {
+      if (state->signal_sub_id != 0) {
+        g_dbus_connection_signal_unsubscribe(state->conn, state->signal_sub_id);
+      }
+      state->request_path = returned_path;
+      state->signal_sub_id = g_dbus_connection_signal_subscribe(
+          state->conn, kPortalBusName, kPortalRequestInterface, "Response",
+          state->request_path.c_str(), nullptr, G_DBUS_SIGNAL_FLAGS_NONE,
+          OnPortalResponseSignal, state, nullptr);
+    }
+  }
+}
+
+}  // namespace
 
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
+  GtkWindow* window;
+  FlMethodChannel* autostart_channel;
+  gboolean start_hidden;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
 
+static std::string GetParentWindowHandle(MyApplication* self) {
+#ifdef GDK_WINDOWING_X11
+  if (self != nullptr && self->window != nullptr &&
+      gtk_widget_get_realized(GTK_WIDGET(self->window))) {
+    GdkWindow* gdk_window = gtk_widget_get_window(GTK_WIDGET(self->window));
+    if (gdk_window != nullptr && GDK_IS_X11_WINDOW(gdk_window)) {
+      unsigned long xid =
+          static_cast<unsigned long>(GDK_WINDOW_XID(gdk_window));
+      if (xid != 0) {
+        g_autofree gchar* handle = g_strdup_printf("x11:%lx", xid);
+        return std::string(handle);
+      }
+    }
+  }
+#else
+  (void)self;
+#endif
+  return "";
+}
+
+static void HandleAutostartMethodCall(FlMethodChannel*,
+                                      FlMethodCall* method_call,
+                                      gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  const gchar* method = fl_method_call_get_name(method_call);
+
+  if (g_strcmp0(method, "requestBackground") != 0) {
+    g_autoptr(GError) error = nullptr;
+    fl_method_call_respond_not_implemented(method_call, &error);
+    return;
+  }
+
+  FlValue* args = fl_method_call_get_args(method_call);
+  gboolean autostart = FALSE;
+  gboolean background = FALSE;
+  const char* reason = "Start UnifyCloud in the background at login";
+  FlValue* commandline_val = nullptr;
+
+  if (args != nullptr && fl_value_get_type(args) == FL_VALUE_TYPE_MAP) {
+    FlValue* v_auto = fl_value_lookup_string(args, "autostart");
+    if (v_auto != nullptr && fl_value_get_type(v_auto) == FL_VALUE_TYPE_BOOL) {
+      autostart = fl_value_get_bool(v_auto);
+    }
+    FlValue* v_bg = fl_value_lookup_string(args, "background");
+    if (v_bg != nullptr && fl_value_get_type(v_bg) == FL_VALUE_TYPE_BOOL) {
+      background = fl_value_get_bool(v_bg);
+    } else {
+      background = autostart;
+    }
+    FlValue* v_reason = fl_value_lookup_string(args, "reason");
+    if (v_reason != nullptr &&
+        fl_value_get_type(v_reason) == FL_VALUE_TYPE_STRING) {
+      const char* s = fl_value_get_string(v_reason);
+      if (s != nullptr && s[0] != '\0') reason = s;
+    }
+    FlValue* v_cmd = fl_value_lookup_string(args, "commandline");
+    if (v_cmd != nullptr && fl_value_get_type(v_cmd) == FL_VALUE_TYPE_LIST) {
+      commandline_val = v_cmd;
+    }
+  }
+
+  g_autoptr(GError) bus_error = nullptr;
+  GDBusConnection* conn =
+      g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, &bus_error);
+  if (conn == nullptr) {
+    auto* state = new PortalRequestState();
+    state->method_call = FL_METHOD_CALL(g_object_ref(method_call));
+    FinishPortalRequest(state, false, false, false, false,
+                        bus_error ? bus_error->message : "no session bus");
+    return;
+  }
+
+  const std::string sender_segment =
+      SanitizeDbusUniqueName(g_dbus_connection_get_unique_name(conn));
+  const uint64_t seq = g_portal_token_counter.fetch_add(1);
+  g_autofree gchar* token =
+      g_strdup_printf("unifycloud_bg_%ld_%lu", static_cast<long>(getpid()),
+                      static_cast<unsigned long>(seq));
+  const std::string request_path = "/org/freedesktop/portal/desktop/request/" +
+                                   sender_segment + "/" + token;
+
+  auto* state = new PortalRequestState();
+  state->conn = conn;  // adopts ownership from g_bus_get_sync
+  state->method_call = FL_METHOD_CALL(g_object_ref(method_call));
+  state->request_path = request_path;
+  state->signal_sub_id = g_dbus_connection_signal_subscribe(
+      conn, kPortalBusName, kPortalRequestInterface, "Response",
+      state->request_path.c_str(), nullptr, G_DBUS_SIGNAL_FLAGS_NONE,
+      OnPortalResponseSignal, state, nullptr);
+  state->timeout_id =
+      g_timeout_add_seconds(30, OnPortalRequestTimeout, state);
+
+  GVariantBuilder options;
+  g_variant_builder_init(&options, G_VARIANT_TYPE("a{sv}"));
+  g_variant_builder_add(&options, "{sv}", "handle_token",
+                        g_variant_new_string(token));
+  g_variant_builder_add(&options, "{sv}", "reason",
+                        g_variant_new_string(reason));
+  g_variant_builder_add(&options, "{sv}", "autostart",
+                        g_variant_new_boolean(autostart));
+  g_variant_builder_add(&options, "{sv}", "background",
+                        g_variant_new_boolean(background));
+  g_variant_builder_add(&options, "{sv}", "dbus-activatable",
+                        g_variant_new_boolean(FALSE));
+
+  if (autostart && commandline_val != nullptr &&
+      fl_value_get_length(commandline_val) > 0) {
+    GVariantBuilder cmd_builder;
+    g_variant_builder_init(&cmd_builder, G_VARIANT_TYPE("as"));
+    const size_t len = fl_value_get_length(commandline_val);
+    bool added_any = false;
+    for (size_t i = 0; i < len; ++i) {
+      FlValue* item = fl_value_get_list_value(commandline_val, i);
+      if (item != nullptr && fl_value_get_type(item) == FL_VALUE_TYPE_STRING) {
+        g_variant_builder_add(&cmd_builder, "s", fl_value_get_string(item));
+        added_any = true;
+      }
+    }
+    if (added_any) {
+      g_variant_builder_add(&options, "{sv}", "commandline",
+                            g_variant_builder_end(&cmd_builder));
+    } else {
+      g_variant_builder_clear(&cmd_builder);
+    }
+  }
+
+  const std::string parent_window = GetParentWindowHandle(self);
+  g_dbus_connection_call(
+      conn, kPortalBusName, kPortalObjectPath, kBackgroundPortalInterface,
+      "RequestBackground",
+      g_variant_new("(sa{sv})", parent_window.c_str(), &options),
+      G_VARIANT_TYPE("(o)"), G_DBUS_CALL_FLAGS_NONE, 10000, nullptr,
+      OnRequestBackgroundCallFinished, state);
+}
+
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
+  // Respect --background / --minimized so login autostart stays hidden in tray.
+  if (self->start_hidden) {
+    return;
+  }
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
+}
+
+static void on_window_destroyed(GtkWidget*, gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  self->window = nullptr;
 }
 
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
+
+  // Single-instance activation: if our primary window already exists (for
+  // example running hidden in the system tray after login autostart), raise it
+  // instead of creating a duplicate window.
+  if (self->window != nullptr) {
+    gtk_widget_show(GTK_WIDGET(self->window));
+    gtk_window_deiconify(self->window);
+    gtk_window_present(self->window);
+    return;
+  }
+
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
+  self->window = window;
+  g_signal_connect(window, "destroy", G_CALLBACK(on_window_destroyed), self);
 
   // Use a header bar when running in GNOME as this is the common style used
   // by applications and is the setup most users will be using (e.g. Ubuntu
@@ -45,11 +375,11 @@ static void my_application_activate(GApplication* application) {
   if (use_header_bar) {
     GtkHeaderBar* header_bar = GTK_HEADER_BAR(gtk_header_bar_new());
     gtk_widget_show(GTK_WIDGET(header_bar));
-    gtk_header_bar_set_title(header_bar, "unifycloud");
+    gtk_header_bar_set_title(header_bar, "UnifyCloud");
     gtk_header_bar_set_show_close_button(header_bar, TRUE);
     gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
   } else {
-    gtk_window_set_title(window, "unifycloud");
+    gtk_window_set_title(window, "UnifyCloud");
   }
 
   gtk_window_set_default_size(window, 1280, 720);
@@ -67,7 +397,7 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_show(GTK_WIDGET(view));
   gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
 
-  // Show the window when Flutter renders.
+  // Show the window when Flutter renders (unless started with --background).
   // Requires the view to be realized so we can start rendering.
   g_signal_connect_swapped(view, "first-frame", G_CALLBACK(first_frame_cb),
                            self);
@@ -75,7 +405,19 @@ static void my_application_activate(GApplication* application) {
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
 
-  gtk_widget_grab_focus(GTK_WIDGET(view));
+  // Register native XDG Background Portal channel for Flatpak/Linux autostart.
+  FlEngine* engine = fl_view_get_engine(view);
+  FlBinaryMessenger* messenger = fl_engine_get_binary_messenger(engine);
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  g_clear_object(&self->autostart_channel);
+  self->autostart_channel = fl_method_channel_new(
+      messenger, kAutostartChannelName, FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(
+      self->autostart_channel, HandleAutostartMethodCall, self, nullptr);
+
+  if (!self->start_hidden) {
+    gtk_widget_grab_focus(GTK_WIDGET(view));
+  }
 }
 
 // Implements GApplication::local_command_line.
@@ -84,12 +426,21 @@ static gboolean my_application_local_command_line(GApplication* application,
                                                   int* exit_status) {
   MyApplication* self = MY_APPLICATION(application);
   // Strip out the first argument as it is the binary name.
+  g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
   self->dart_entrypoint_arguments = g_strdupv(*arguments + 1);
+  self->start_hidden = HasStartHiddenFlag(self->dart_entrypoint_arguments);
 
   g_autoptr(GError) error = nullptr;
   if (!g_application_register(application, nullptr, &error)) {
     g_warning("Failed to register: %s", error->message);
     *exit_status = 1;
+    return TRUE;
+  }
+
+  // If another Release primary instance is already running and this invocation
+  // is a redundant --background launch, exit quietly without popping the UI.
+  if (g_application_get_is_remote(application) && self->start_hidden) {
+    *exit_status = 0;
     return TRUE;
   }
 
@@ -101,26 +452,20 @@ static gboolean my_application_local_command_line(GApplication* application,
 
 // Implements GApplication::startup.
 static void my_application_startup(GApplication* application) {
-  // MyApplication* self = MY_APPLICATION(object);
-
-  // Perform any actions required at application startup.
-
   G_APPLICATION_CLASS(my_application_parent_class)->startup(application);
 }
 
 // Implements GApplication::shutdown.
 static void my_application_shutdown(GApplication* application) {
-  // MyApplication* self = MY_APPLICATION(object);
-
-  // Perform any actions required at application shutdown.
-
   G_APPLICATION_CLASS(my_application_parent_class)->shutdown(application);
 }
 
 // Implements GObject::dispose.
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
+  g_clear_object(&self->autostart_channel);
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
+  self->window = nullptr;
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
 }
 
@@ -133,7 +478,12 @@ static void my_application_class_init(MyApplicationClass* klass) {
   G_OBJECT_CLASS(klass)->dispose = my_application_dispose;
 }
 
-static void my_application_init(MyApplication* self) {}
+static void my_application_init(MyApplication* self) {
+  self->dart_entrypoint_arguments = nullptr;
+  self->window = nullptr;
+  self->autostart_channel = nullptr;
+  self->start_hidden = FALSE;
+}
 
 MyApplication* my_application_new() {
   // Set the program name to the application ID, which helps various systems
@@ -142,7 +492,17 @@ MyApplication* my_application_new() {
   // the application to be recognized beyond its binary name.
   g_set_prgname(APPLICATION_ID);
 
+#ifdef NDEBUG
+  // Release builds run as a single instance so relaunching UnifyCloud raises
+  // an already-running tray instance instead of spawning a duplicate process.
+  const GApplicationFlags app_flags = G_APPLICATION_DEFAULT_FLAGS;
+#else
+  // Keep debug builds non-unique so `flutter run -d linux` works smoothly even
+  // while a Flatpak release instance is already running in the tray.
+  const GApplicationFlags app_flags = G_APPLICATION_NON_UNIQUE;
+#endif
+
   return MY_APPLICATION(g_object_new(my_application_get_type(),
                                      "application-id", APPLICATION_ID, "flags",
-                                     G_APPLICATION_NON_UNIQUE, nullptr));
+                                     app_flags, nullptr));
 }

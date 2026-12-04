@@ -768,5 +768,6 @@
   "previewCacheHoursValue": "{hours, plural, =1{1 hora} other{{hours} horas}}",
   "previewCacheDaysValue": "{days, plural, =1{1 día} other{{days} días}}",
   "previewCacheMbValue": "{mb} MB",
-  "previewCacheGbValue": "{gb} GB"
+  "previewCacheGbValue": "{gb} GB",
+  "autostartUpdateFailed": "No se pudo actualizar el inicio automático. Comprueba los permisos en segundo plano e inténtalo de nuevo."
 }

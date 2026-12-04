@@ -768,5 +768,6 @@
   "previewCacheHoursValue": "{hours, plural, =1{ساعة واحدة} =2{ساعتان} few{{hours} ساعات} many{{hours} ساعة} other{{hours} ساعة}}",
   "previewCacheDaysValue": "{days, plural, =1{يوم واحد} =2{يومان} few{{days} أيام} many{{days} يوماً} other{{days} يوم}}",
   "previewCacheMbValue": "{mb} ميغابايت",
-  "previewCacheGbValue": "{gb} غيغابايت"
+  "previewCacheGbValue": "{gb} غيغابايت",
+  "autostartUpdateFailed": "تعذّر تحديث إعداد التشغيل عند بدء النظام. تحقق من أذونات العمل في الخلفية وحاول مرة أخرى."
 }

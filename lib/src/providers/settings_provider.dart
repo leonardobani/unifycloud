@@ -50,7 +50,9 @@ class SettingsNotifier extends Notifier<AppSettings> {
       // Fallback to default state on parse error
     }
 
-    if (autostartService != null && autostartService.isSupported) {
+    if (autostartService != null &&
+        autostartService.isSupported &&
+        autostartService.canVerifyAutostartStatus) {
       try {
         final isActuallyEnabled = await autostartService.isAutostartEnabled();
         if (loaded.autostartOnBoot != isActuallyEnabled) {
@@ -93,7 +95,9 @@ class SettingsNotifier extends Notifier<AppSettings> {
     try {
       if (!ref.mounted) return;
       final autostartService = ref.read(desktopAutostartServiceProvider);
-      if (!_hasLocalChanges && autostartService.isSupported) {
+      if (!_hasLocalChanges &&
+          autostartService.isSupported &&
+          autostartService.canVerifyAutostartStatus) {
         final isActuallyEnabled = await autostartService.isAutostartEnabled();
         if (!ref.mounted) return;
         if (!_hasLocalChanges && state.autostartOnBoot != isActuallyEnabled) {
@@ -194,12 +198,24 @@ class SettingsNotifier extends Notifier<AppSettings> {
     await _persist(state.copyWith(autoLockTimeoutMinutes: minutes));
   }
 
-  /// Enables or disables automatic startup on system boot (Linux XDG autostart).
-  Future<void> setAutostartOnBoot(bool enabled) async {
-    await _persist(state.copyWith(autostartOnBoot: enabled));
+  /// Enables or disables automatic startup on system login (Linux XDG/Flatpak
+  /// Background Portal, Windows Registry, macOS LaunchAgents).
+  ///
+  /// Returns `true` only when the OS/portal confirmed the change succeeded.
+  Future<bool> setAutostartOnBoot(bool enabled) async {
+    final autostartService = ref.read(desktopAutostartServiceProvider);
+    if (!autostartService.isSupported) return false;
+    var ok = false;
     try {
-      await ref.read(desktopAutostartServiceProvider).setAutostartEnabled(enabled);
-    } catch (_) {}
+      ok = await autostartService.setAutostartEnabled(enabled);
+    } catch (_) {
+      ok = false;
+    }
+    if (!ok) {
+      return false;
+    }
+    await _persist(state.copyWith(autostartOnBoot: enabled));
+    return true;
   }
 
   /// Enables or disables running in the background / minimizing to tray.
@@ -280,6 +296,15 @@ class SettingsNotifier extends Notifier<AppSettings> {
 
   /// Resets all settings to their default values.
   Future<void> resetToDefaults() async {
+    final wasAutostart = state.autostartOnBoot;
     await _persist(const AppSettings());
+    if (wasAutostart) {
+      try {
+        final autostartService = ref.read(desktopAutostartServiceProvider);
+        if (autostartService.isSupported) {
+          await autostartService.setAutostartEnabled(false);
+        }
+      } catch (_) {}
+    }
   }
 }

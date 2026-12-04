@@ -3801,5 +3801,9 @@
         "type": "String"
       }
     }
+  },
+  "autostartUpdateFailed": "Could not update launch-at-startup setting. Check desktop background permissions and try again.",
+  "@autostartUpdateFailed": {
+    "description": "Snackbar error shown when enabling or disabling desktop autostart fails or is denied by the OS portal."
   }
 }

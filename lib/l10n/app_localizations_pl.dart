@@ -2757,4 +2757,8 @@ class AppLocalizationsPl extends AppLocalizations {
   String previewCacheGbValue(String gb) {
     return '$gb GB';
   }
+
+  @override
+  String get autostartUpdateFailed =>
+      'Nie udało się zmienić uruchamiania przy starcie. Sprawdź uprawnienia działania w tle i spróbuj ponownie.';
 }

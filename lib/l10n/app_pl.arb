@@ -768,5 +768,6 @@
   "previewCacheHoursValue": "{hours, plural, =1{1 godzina} few{{hours} godziny} many{{hours} godzin} other{{hours} godzin}}",
   "previewCacheDaysValue": "{days, plural, =1{1 dzień} other{{days} dni}}",
   "previewCacheMbValue": "{mb} MB",
-  "previewCacheGbValue": "{gb} GB"
+  "previewCacheGbValue": "{gb} GB",
+  "autostartUpdateFailed": "Nie udało się zmienić uruchamiania przy starcie. Sprawdź uprawnienia działania w tle i spróbuj ponownie."
 }

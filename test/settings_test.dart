@@ -97,10 +97,14 @@ class _FakeDesktopAutostartService extends DesktopAutostartService {
   final bool supported;
   bool enabled;
   final bool throwOnCheck;
+  bool allowSet = true;
   final List<bool> setCalls = [];
 
   @override
   bool get isSupported => supported;
+
+  @override
+  bool get canVerifyAutostartStatus => supported;
 
   @override
   Future<bool> isAutostartEnabled() async {
@@ -111,6 +115,7 @@ class _FakeDesktopAutostartService extends DesktopAutostartService {
   @override
   Future<bool> setAutostartEnabled(bool enabled) async {
     setCalls.add(enabled);
+    if (!allowSet) return false;
     this.enabled = enabled;
     return true;
   }
@@ -805,6 +810,13 @@ void main() {
       await tester.tap(trayFinder);
       await tester.pumpAndSettle();
       expect(container.read(settingsProvider).minimizeToTray, isFalse);
+
+      // When OS/portal rejects autostart change, toggle stays at previous value & shows SnackBar
+      autostart.allowSet = false;
+      await tester.tap(autostartFinder);
+      await tester.pumpAndSettle();
+      expect(container.read(settingsProvider).autostartOnBoot, isTrue);
+      expect(find.text(l10n.autostartUpdateFailed), findsOneWidget);
     });
 
     testWidgets('Custom download path dialog saves trimmed value and restores default',

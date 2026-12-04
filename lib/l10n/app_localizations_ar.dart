@@ -2745,4 +2745,8 @@ class AppLocalizationsAr extends AppLocalizations {
   String previewCacheGbValue(String gb) {
     return '$gb غيغابايت';
   }
+
+  @override
+  String get autostartUpdateFailed =>
+      'تعذّر تحديث إعداد التشغيل عند بدء النظام. تحقق من أذونات العمل في الخلفية وحاول مرة أخرى.';
 }

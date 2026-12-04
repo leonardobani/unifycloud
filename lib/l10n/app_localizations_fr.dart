@@ -2789,4 +2789,8 @@ class AppLocalizationsFr extends AppLocalizations {
   String previewCacheGbValue(String gb) {
     return '$gb Go';
   }
+
+  @override
+  String get autostartUpdateFailed =>
+      'Impossible de modifier le démarrage automatique. Vérifiez les autorisations d\'arrière-plan et réessayez.';
 }

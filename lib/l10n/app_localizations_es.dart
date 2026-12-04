@@ -2775,4 +2775,8 @@ class AppLocalizationsEs extends AppLocalizations {
   String previewCacheGbValue(String gb) {
     return '$gb GB';
   }
+
+  @override
+  String get autostartUpdateFailed =>
+      'No se pudo actualizar el inicio automático. Comprueba los permisos en segundo plano e inténtalo de nuevo.';
 }

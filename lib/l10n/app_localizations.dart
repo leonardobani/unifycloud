@@ -4719,6 +4719,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{gb} GB'**
   String previewCacheGbValue(String gb);
+
+  /// Snackbar error shown when enabling or disabling desktop autostart fails or is denied by the OS portal.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not update launch-at-startup setting. Check desktop background permissions and try again.'**
+  String get autostartUpdateFailed;
 }
 
 class _AppLocalizationsDelegate

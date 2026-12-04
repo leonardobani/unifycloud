@@ -768,5 +768,6 @@
   "previewCacheHoursValue": "{hours, plural, =1{1 heure} other{{hours} heures}}",
   "previewCacheDaysValue": "{days, plural, =1{1 jour} other{{days} jours}}",
   "previewCacheMbValue": "{mb} Mo",
-  "previewCacheGbValue": "{gb} Go"
+  "previewCacheGbValue": "{gb} Go",
+  "autostartUpdateFailed": "Impossible de modifier le démarrage automatique. Vérifiez les autorisations d'arrière-plan et réessayez."
 }

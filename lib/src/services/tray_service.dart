@@ -5,11 +5,249 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tray_manager/legacy.dart';
+import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/legacy.dart';
 
 import '../../l10n/l10n_extension.dart';
 import '../providers/settings_provider.dart';
+
+/// Descriptor for a single entry in the desktop system tray menu.
+class TrayMenuEntry {
+  const TrayMenuEntry({
+    required this.key,
+    required this.label,
+    this.disabled = false,
+  }) : isSeparator = false;
+
+  const TrayMenuEntry.separator()
+      : key = '',
+        label = '',
+        disabled = true,
+        isSeparator = true;
+
+  final String key;
+  final String label;
+  final bool disabled;
+  final bool isSeparator;
+}
+
+/// High-level tray interaction events emitted by [TrayBackend].
+enum TrayEventKind {
+  clicked,
+  rightClicked,
+  doubleClicked,
+  menuOpened,
+  menuClosed,
+}
+
+/// Thin abstraction over `tray_manager`'s native API so [TrayService] can be
+/// unit-tested cleanly without an active desktop session or D-Bus watcher.
+abstract class TrayBackend {
+  Future<void> initialize({
+    required String identifier,
+    required String iconAssetPath,
+    required String tooltip,
+    required ContextMenuTrigger menuTrigger,
+    required void Function(TrayEventKind event) onTrayEvent,
+    required void Function(String menuItemKey) onMenuItemClick,
+  });
+
+  Future<void> setTooltip(String tooltip);
+  Future<void> setMenu(List<TrayMenuEntry> entries);
+  Future<void> openContextMenu();
+  Future<void> dispose();
+}
+
+class _MenuResources {
+  _MenuResources({
+    required this.menu,
+    required this.menuListenerId,
+    required this.items,
+  });
+
+  final Menu menu;
+  final ListenerId menuListenerId;
+  final List<({MenuItem item, ListenerId? listenerId})> items;
+
+  void dispose() {
+    try {
+      menu.removeListener(menuListenerId);
+    } catch (_) {}
+    for (final entry in items) {
+      if (entry.listenerId != null) {
+        try {
+          entry.item.removeListener(entry.listenerId!);
+        } catch (_) {}
+      }
+      try {
+        entry.item.dispose();
+      } catch (_) {}
+    }
+    try {
+      menu.dispose();
+    } catch (_) {}
+  }
+}
+
+class _NativeTrayBackend implements TrayBackend {
+  TrayIcon? _trayIcon;
+  Image? _iconImage;
+  ListenerId? _trayListenerId;
+  _MenuResources? _menuResources;
+  void Function(TrayEventKind event)? _onTrayEvent;
+  void Function(String menuItemKey)? _onMenuItemClick;
+
+  @override
+  Future<void> initialize({
+    required String identifier,
+    required String iconAssetPath,
+    required String tooltip,
+    required ContextMenuTrigger menuTrigger,
+    required void Function(TrayEventKind event) onTrayEvent,
+    required void Function(String menuItemKey) onMenuItemClick,
+  }) async {
+    _onTrayEvent = onTrayEvent;
+    _onMenuItemClick = onMenuItemClick;
+
+    final trayIcon =
+        TrayIcon.createWithIdentifier(identifier) ?? TrayIcon.create();
+    if (trayIcon == null) {
+      throw StateError('Unable to create native TrayIcon');
+    }
+    _trayIcon = trayIcon;
+
+    final icon =
+        ImageAsset.fromAsset(iconAssetPath) ?? Image.fromFile(iconAssetPath);
+    if (icon != null) {
+      trayIcon.icon = icon;
+      _iconImage?.dispose();
+      _iconImage = icon;
+    } else {
+      debugPrint('[TrayService] Unable to load tray icon asset: $iconAssetPath');
+    }
+
+    trayIcon.setTooltip(tooltip);
+    trayIcon.setContextMenuTrigger(menuTrigger);
+    trayIcon.setVisible(true);
+
+    _trayListenerId = trayIcon.addListener((event) {
+      switch (event) {
+        case TrayIconClickedEvent():
+          _onTrayEvent?.call(TrayEventKind.clicked);
+        case TrayIconRightClickedEvent():
+          _onTrayEvent?.call(TrayEventKind.rightClicked);
+        case TrayIconDoubleClickedEvent():
+          _onTrayEvent?.call(TrayEventKind.doubleClicked);
+      }
+    });
+  }
+
+  @override
+  Future<void> setTooltip(String tooltip) async {
+    _trayIcon?.setTooltip(tooltip);
+  }
+
+  @override
+  Future<void> setMenu(List<TrayMenuEntry> entries) async {
+    final trayIcon = _trayIcon;
+    if (trayIcon == null) return;
+
+    final menu = Menu.create();
+    if (menu == null) return;
+
+    final createdItems = <({MenuItem item, ListenerId? listenerId})>[];
+    for (final entry in entries) {
+      if (entry.isSeparator) {
+        menu.addSeparator();
+        continue;
+      }
+      final nativeItem =
+          MenuItem.createWithLabelAndType(entry.label, MenuItemType.normal);
+      if (nativeItem == null) continue;
+      nativeItem.isEnabled = !entry.disabled;
+      ListenerId? itemListenerId;
+      if (!entry.disabled && entry.key.isNotEmpty) {
+        final key = entry.key;
+        itemListenerId = nativeItem.addListener((event) {
+          if (event is MenuItemClickedEvent) {
+            _onMenuItemClick?.call(key);
+          }
+        });
+      }
+      menu.addItem(nativeItem);
+      createdItems.add((item: nativeItem, listenerId: itemListenerId));
+    }
+
+    final menuListenerId = menu.addListener((event) {
+      switch (event) {
+        case MenuOpenedEvent():
+          _onTrayEvent?.call(TrayEventKind.menuOpened);
+        case MenuClosedEvent():
+          _onTrayEvent?.call(TrayEventKind.menuClosed);
+        case MenuItemClickedEvent():
+        case MenuItemSubmenuOpenedEvent():
+        case MenuItemSubmenuClosedEvent():
+          break;
+      }
+    });
+
+    trayIcon.setContextMenu(menu);
+
+    // Defer disposal of the previous menu until after the current event turn
+    // so replacing the menu from inside a click callback never frees an active item.
+    final previous = _menuResources;
+    _menuResources = _MenuResources(
+      menu: menu,
+      menuListenerId: menuListenerId,
+      items: createdItems,
+    );
+    if (previous != null) {
+      Timer.run(previous.dispose);
+    }
+  }
+
+  @override
+  Future<void> openContextMenu() async {
+    _trayIcon?.openContextMenu();
+  }
+
+  @override
+  Future<void> dispose() async {
+    final trayIcon = _trayIcon;
+    final listenerId = _trayListenerId;
+    _trayListenerId = null;
+    if (trayIcon != null && listenerId != null) {
+      try {
+        trayIcon.removeListener(listenerId);
+      } catch (_) {}
+    }
+
+    final previousMenu = _menuResources;
+    _menuResources = null;
+    if (trayIcon != null) {
+      try {
+        trayIcon.setContextMenu(null);
+      } catch (_) {}
+      try {
+        trayIcon.setVisible(false);
+      } catch (_) {}
+      try {
+        trayIcon.dispose();
+      } catch (_) {}
+    }
+    _trayIcon = null;
+
+    if (previousMenu != null) {
+      Timer.run(previousMenu.dispose);
+    }
+    try {
+      _iconImage?.dispose();
+    } catch (_) {}
+    _iconImage = null;
+    _onTrayEvent = null;
+    _onMenuItemClick = null;
+  }
+}
 
 /// Riverpod provider for [TrayService].
 final trayServiceProvider = Provider<TrayService>((ref) {
@@ -25,42 +263,59 @@ final trayServiceProvider = Provider<TrayService>((ref) {
 });
 
 /// Service managing system tray panel indicator and window behavior on desktop platforms.
-class TrayService with TrayListener, WindowListener {
-
+class TrayService with WindowListener {
   TrayService(
-    this._ref, [
-    TrayManager? trayManager,
+    this._ref, {
+    TrayBackend? trayBackend,
     WindowManager? windowManager,
-  ])  : _customTrayManager = trayManager,
+  })  : trayBackend = trayBackend ?? _NativeTrayBackend(),
         _customWindowManager = windowManager,
         isSupportedOverride = null,
+        isLinuxOverride = null,
         exitHandler = null,
-        throttleInterval = const Duration(milliseconds: 1500);
+        clock = DateTime.now,
+        throttleInterval = const Duration(milliseconds: 1500),
+        clickDebounceInterval = const Duration(milliseconds: 250);
 
   @visibleForTesting
   TrayService.forTesting(
     this._ref, {
-    TrayManager? trayManager,
+    required this.trayBackend,
     WindowManager? windowManager,
     this.isSupportedOverride,
+    this.isLinuxOverride,
     this.exitHandler,
+    DateTime Function()? clock,
     this.throttleInterval = const Duration(milliseconds: 1500),
-  })  : _customTrayManager = trayManager,
-        _customWindowManager = windowManager;
+    this.clickDebounceInterval = const Duration(milliseconds: 250),
+  })  : _customWindowManager = windowManager,
+        clock = clock ?? DateTime.now;
+
+  static const String trayIdentifier = 'dev.leonardobani.unifycloud';
+  static const String trayIconAssetPath = 'assets/icons/tray_icon.png';
 
   final Ref _ref;
-  final TrayManager? _customTrayManager;
+  final TrayBackend trayBackend;
   final WindowManager? _customWindowManager;
   @visibleForTesting
   final bool Function()? isSupportedOverride;
   @visibleForTesting
+  final bool Function()? isLinuxOverride;
+  @visibleForTesting
   final void Function(int code)? exitHandler;
+  final DateTime Function() clock;
   final Duration throttleInterval;
+  final Duration clickDebounceInterval;
 
   /// Optional cleanup hook invoked before `exit(0)` (e.g. wipe vault previews & dispose container).
   Future<void> Function()? onBeforeQuit;
 
   bool _isInitialized = false;
+  bool _isTogglingWindow = false;
+  bool _isMenuOpen = false;
+  bool _pendingMenuRefresh = false;
+  DateTime? _lastToggleAt;
+  Timer? _menuOpenResetTimer;
   int _activeTransfers = 0;
   String _formattedSpeed = '';
   int _activeSyncs = 0;
@@ -72,9 +327,13 @@ class TrayService with TrayListener, WindowListener {
   DateTime? _lastStatusFlushAt;
   Timer? _throttleTimer;
 
-  TrayManager get _trayManager => _customTrayManager ?? trayManager;
   WindowManager get _windowManager =>
       _customWindowManager ?? WindowManager.instance;
+
+  bool get _isLinux {
+    if (isLinuxOverride != null) return isLinuxOverride!();
+    return !kIsWeb && Platform.isLinux;
+  }
 
   /// Whether desktop tray management is supported in the current runtime environment.
   bool get isSupported {
@@ -102,15 +361,28 @@ class TrayService with TrayListener, WindowListener {
     try {
       await _windowManager.ensureInitialized();
       _windowManager.addListener(this);
-      _trayManager.addListener(this);
 
-      // Prevent default closing when minimize-to-tray is preferred
+      // Prevent default closing when minimize-to-tray is preferred.
       await _windowManager.setPreventClose(true);
 
-      // Setup Tray Icon & Tooltip
-      const iconPath = 'assets/icons/tray_icon.png';
-      await _trayManager.setIcon(iconPath);
-      await _trayManager.setToolTip(_l10n.trayTooltip);
+      // On Linux (GNOME, KDE, COSMIC, Waybar), advertise ItemIsMenu=true via
+      // ContextMenuTrigger.clicked so both L-click and R-click cleanly open
+      // the native panel menu without Wayland focus/activation glitches.
+      // Windows & macOS keep right-click menu + left-click window toggle.
+      final trigger = _isLinux
+          ? ContextMenuTrigger.clicked
+          : ContextMenuTrigger.rightClicked;
+
+      final initialTooltip = _l10n.trayTooltip;
+      _lastSentTooltip = initialTooltip;
+      await trayBackend.initialize(
+        identifier: trayIdentifier,
+        iconAssetPath: trayIconAssetPath,
+        tooltip: initialTooltip,
+        menuTrigger: trigger,
+        onTrayEvent: handleTrayEvent,
+        onMenuItemClick: handleMenuItemClick,
+      );
 
       _isInitialized = true;
       await updateTrayMenu();
@@ -118,8 +390,7 @@ class TrayService with TrayListener, WindowListener {
       if (startHidden) {
         await _windowManager.hide();
       } else {
-        await _windowManager.show();
-        await _windowManager.focus();
+        await _showAndPresentWindow();
       }
     } catch (e) {
       debugPrint('[TrayService] Initialization error: $e');
@@ -191,7 +462,7 @@ class TrayService with TrayListener, WindowListener {
   Future<void> refreshStatus({bool forceImmediate = true}) async {
     if (!_isInitialized || !isSupported) return;
 
-    final now = DateTime.now();
+    final now = clock();
     final isBusy = _activeTransfers > 0 || _activeSyncs > 0;
     if (!forceImmediate &&
         isBusy &&
@@ -216,7 +487,7 @@ class TrayService with TrayListener, WindowListener {
           : l10n.trayTooltip;
       if (tooltip != _lastSentTooltip) {
         _lastSentTooltip = tooltip;
-        await _trayManager.setToolTip(tooltip);
+        await trayBackend.setTooltip(tooltip);
       }
       await updateTrayMenu();
     } catch (e) {
@@ -225,8 +496,16 @@ class TrayService with TrayListener, WindowListener {
   }
 
   /// Refreshes the tray context menu actions.
+  ///
+  /// Defers menu replacement while the native menu is open so live sync/transfer
+  /// progress ticks never close or glitch an actively hovered tray menu.
   Future<void> updateTrayMenu() async {
     if (!_isInitialized || !isSupported) return;
+
+    if (_isMenuOpen) {
+      _pendingMenuRefresh = true;
+      return;
+    }
 
     try {
       final l10n = _l10n;
@@ -237,67 +516,125 @@ class TrayService with TrayListener, WindowListener {
         return;
       }
       _lastSentMenuSignature = menuSignature;
+      _pendingMenuRefresh = false;
 
-      final menu = Menu(
-        items: [
-          MenuItem(
-            key: 'show_window',
-            label: l10n.trayShowWindow,
-          ),
-          MenuItem(
-            key: 'hide_window',
-            label: l10n.trayHideWindow,
-          ),
-          MenuItem.separator(),
-          MenuItem(
-            key: 'status',
-            label: l10n.trayStatusLine(statusLabel),
-            disabled: true,
-          ),
-          MenuItem.separator(),
-          MenuItem(
-            key: 'exit_app',
-            label: l10n.trayQuit,
-          ),
-        ],
-      );
+      final entries = <TrayMenuEntry>[
+        TrayMenuEntry(
+          key: 'show_window',
+          label: l10n.trayShowWindow,
+        ),
+        TrayMenuEntry(
+          key: 'hide_window',
+          label: l10n.trayHideWindow,
+        ),
+        const TrayMenuEntry.separator(),
+        TrayMenuEntry(
+          key: 'status',
+          label: l10n.trayStatusLine(statusLabel),
+          disabled: true,
+        ),
+        const TrayMenuEntry.separator(),
+        TrayMenuEntry(
+          key: 'exit_app',
+          label: l10n.trayQuit,
+        ),
+      ];
 
-      await _trayManager.setContextMenu(menu);
+      await trayBackend.setMenu(entries);
     } catch (e) {
       debugPrint('[TrayService] Error updating context menu: $e');
     }
   }
 
-  @override
-  void onTrayIconMouseDown() async {
+  /// Dispatches native tray icon and menu lifecycle events.
+  @visibleForTesting
+  void handleTrayEvent(TrayEventKind event) {
     if (!isSupported) return;
-    try {
-      final isVisible = await _windowManager.isVisible();
-      if (isVisible) {
+
+    switch (event) {
+      case TrayEventKind.menuOpened:
+        _isMenuOpen = true;
+        _menuOpenResetTimer?.cancel();
+        // Safety fallback in case a Linux SNI panel emits opened without closed.
+        _menuOpenResetTimer = Timer(const Duration(seconds: 15), () {
+          _isMenuOpen = false;
+          if (_pendingMenuRefresh) {
+            unawaited(updateTrayMenu());
+          }
+        });
+      case TrayEventKind.menuClosed:
+        _menuOpenResetTimer?.cancel();
+        _menuOpenResetTimer = null;
+        _isMenuOpen = false;
+        if (_pendingMenuRefresh) {
+          unawaited(updateTrayMenu());
+        }
+      case TrayEventKind.clicked:
+        // On Linux with ItemIsMenu=true, panels open the exported menu directly
+        // on L-click. If a panel ignores ItemIsMenu and sends Activate instead,
+        // or on Windows/macOS, toggle/raise the window cleanly.
+        unawaited(_toggleWindowVisibility());
+      case TrayEventKind.doubleClicked:
+        // GNOME AppIndicator sends Activate on double-click -> always raise window.
+        unawaited(_showAndPresentWindow());
+      case TrayEventKind.rightClicked:
+        // On Linux, the SNI panel host displays the exported dbusmenu itself;
+        // calling openContextMenu() fails with a GTK warning on Wayland.
+        if (!_isLinux) {
+          unawaited(trayBackend.openContextMenu());
+        }
+    }
+  }
+
+  /// Handles activation of an item in the tray context menu.
+  @visibleForTesting
+  Future<void> handleMenuItemClick(String key) async {
+    switch (key) {
+      case 'show_window':
+        await _showAndPresentWindow();
+      case 'hide_window':
         await _windowManager.hide();
-      } else {
-        await _windowManager.show();
+      case 'exit_app':
+        await quitApp();
+    }
+  }
+
+  Future<void> _showAndPresentWindow() async {
+    try {
+      if (await _windowManager.isMinimized()) {
+        await _windowManager.restore();
+      }
+      await _windowManager.show();
+      if (!_isLinux) {
+        // On Linux GTK3/cnativeapi, Window::Show() already calls PresentWindow().
+        // Calling focus() immediately afterwards triggers a second PresentWindow().
         await _windowManager.focus();
       }
     } catch (_) {}
   }
 
-  @override
-  void onTrayIconRightMouseDown() {
-    if (!isSupported) return;
-    _trayManager.popUpContextMenu();
-  }
+  Future<void> _toggleWindowVisibility() async {
+    if (_isTogglingWindow) return;
+    final now = clock();
+    if (_lastToggleAt != null &&
+        now.difference(_lastToggleAt!) < clickDebounceInterval) {
+      return;
+    }
 
-  @override
-  void onTrayMenuItemClick(MenuItem menuItem) async {
-    switch (menuItem.key) {
-      case 'show_window':
-        await _windowManager.show();
-        await _windowManager.focus();
-      case 'hide_window':
+    _isTogglingWindow = true;
+    _lastToggleAt = now;
+    try {
+      final isVisible = await _windowManager.isVisible();
+      final isMinimized = await _windowManager.isMinimized();
+      final isFocused = await _windowManager.isFocused();
+      if (isVisible && !isMinimized && isFocused) {
         await _windowManager.hide();
-      case 'exit_app':
-        await quitApp();
+      } else {
+        await _showAndPresentWindow();
+      }
+    } catch (_) {
+    } finally {
+      _isTogglingWindow = false;
     }
   }
 
@@ -315,11 +652,18 @@ class TrayService with TrayListener, WindowListener {
   Future<void> quitApp() async {
     _throttleTimer?.cancel();
     _throttleTimer = null;
+    _menuOpenResetTimer?.cancel();
+    _menuOpenResetTimer = null;
     if (onBeforeQuit != null) {
       try {
         await onBeforeQuit!();
       } catch (_) {}
     }
+    try {
+      if (isSupported) {
+        await trayBackend.dispose();
+      }
+    } catch (_) {}
     try {
       if (isSupported) {
         await _windowManager.destroy();
@@ -332,12 +676,14 @@ class TrayService with TrayListener, WindowListener {
     exit(0);
   }
 
-  /// Cleans up listeners when service is disposed.
+  /// Cleans up listeners and native tray icon when service is disposed.
   void dispose() {
     _throttleTimer?.cancel();
     _throttleTimer = null;
+    _menuOpenResetTimer?.cancel();
+    _menuOpenResetTimer = null;
     if (!isSupported) return;
-    _trayManager.removeListener(this);
     _windowManager.removeListener(this);
+    unawaited(trayBackend.dispose());
   }
 }

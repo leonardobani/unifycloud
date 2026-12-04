@@ -5,7 +5,7 @@ import 'dart:ui';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:tray_manager/legacy.dart';
+import 'package:tray_manager/tray_manager.dart';
 import 'package:unifycloud/src/models/settings_models.dart';
 import 'package:unifycloud/src/models/transfer_models.dart';
 import 'package:unifycloud/src/providers/settings_provider.dart';
@@ -57,42 +57,54 @@ class FakeRcloneService extends RcloneService {
   Future<List<TransferJob>> getAllTransfers() async => mockTransfers;
 }
 
-class _FakeTrayManager extends Fake implements TrayManager {
-  final List<TrayListener> listeners = [];
-  String? lastIcon;
-  String? lastToolTip;
-  Menu? lastMenu;
-  int popUpCalls = 0;
+class _FakeTrayBackend implements TrayBackend {
+  String? identifier;
+  String? iconAssetPath;
+  String? lastTooltip;
+  ContextMenuTrigger? menuTrigger;
+  List<TrayMenuEntry>? lastMenu;
+  int setMenuCalls = 0;
+  int openContextMenuCalls = 0;
+  int disposeCalls = 0;
+  void Function(TrayEventKind event)? onTrayEvent;
+  void Function(String menuItemKey)? onMenuItemClick;
 
   @override
-  void addListener(TrayListener listener) => listeners.add(listener);
-
-  @override
-  void removeListener(TrayListener listener) => listeners.remove(listener);
-
-  @override
-  Future<void> setIcon(
-    String iconPath, {
-    bool isTemplate = false,
-    TrayIconPosition iconPosition = TrayIconPosition.left,
-    int iconSize = 18,
+  Future<void> initialize({
+    required String identifier,
+    required String iconAssetPath,
+    required String tooltip,
+    required ContextMenuTrigger menuTrigger,
+    required void Function(TrayEventKind event) onTrayEvent,
+    required void Function(String menuItemKey) onMenuItemClick,
   }) async {
-    lastIcon = iconPath;
+    this.identifier = identifier;
+    this.iconAssetPath = iconAssetPath;
+    lastTooltip = tooltip;
+    this.menuTrigger = menuTrigger;
+    this.onTrayEvent = onTrayEvent;
+    this.onMenuItemClick = onMenuItemClick;
   }
 
   @override
-  Future<void> setToolTip(String toolTip) async {
-    lastToolTip = toolTip;
+  Future<void> setTooltip(String tooltip) async {
+    lastTooltip = tooltip;
   }
 
   @override
-  Future<void> setContextMenu(Menu menu) async {
-    lastMenu = menu;
+  Future<void> setMenu(List<TrayMenuEntry> entries) async {
+    setMenuCalls++;
+    lastMenu = List<TrayMenuEntry>.unmodifiable(entries);
   }
 
   @override
-  Future<void> popUpContextMenu({bool bringAppToFront = false}) async {
-    popUpCalls++;
+  Future<void> openContextMenu() async {
+    openContextMenuCalls++;
+  }
+
+  @override
+  Future<void> dispose() async {
+    disposeCalls++;
   }
 }
 
@@ -101,9 +113,12 @@ class _FakeWindowManager extends Fake implements WindowManager {
   bool initialized = false;
   bool preventClose = false;
   bool visible = false;
+  bool minimized = false;
+  bool focused = false;
   int showCalls = 0;
   int focusCalls = 0;
   int hideCalls = 0;
+  int restoreCalls = 0;
   int destroyCalls = 0;
 
   @override
@@ -126,19 +141,35 @@ class _FakeWindowManager extends Fake implements WindowManager {
   Future<bool> isVisible() async => visible;
 
   @override
+  Future<bool> isMinimized() async => minimized;
+
+  @override
+  Future<bool> isFocused() async => focused;
+
+  @override
+  Future<void> restore() async {
+    minimized = false;
+    restoreCalls++;
+  }
+
+  @override
   Future<void> show({bool inactive = false}) async {
     visible = true;
+    minimized = false;
+    focused = !inactive;
     showCalls++;
   }
 
   @override
   Future<void> focus() async {
+    focused = true;
     focusCalls++;
   }
 
   @override
   Future<void> hide() async {
     visible = false;
+    focused = false;
     hideCalls++;
   }
 
@@ -151,6 +182,26 @@ class _FakeWindowManager extends Fake implements WindowManager {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  group('Rounded Tray Icon Asset Tests', () {
+    test('assets/icons/tray_icon.png is 192x192 RGBA with transparent rounded corners', () async {
+      final file = File('assets/icons/tray_icon.png');
+      expect(file.existsSync(), isTrue);
+      final codec = await instantiateImageCodec(await file.readAsBytes());
+      final frame = await codec.getNextFrame();
+      final image = frame.image;
+      expect(image.width, equals(192));
+      expect(image.height, equals(192));
+
+      final byteData = await image.toByteData();
+      expect(byteData, isNotNull);
+      // Top-left pixel (0, 0) alpha byte must be 0 (transparent rounded corner)
+      expect(byteData!.getUint8(3), equals(0));
+      // Center pixel (96, 96) alpha byte must be 255 (opaque logo body)
+      const centerOffset = (96 * 192 + 96) * 4;
+      expect(byteData.getUint8(centerOffset + 3), equals(255));
+    });
+  });
+
   group('DesktopAutostartService Tests', () {
     late Directory tempDir;
     late DesktopAutostartService autostartService;
@@ -160,6 +211,8 @@ void main() {
       autostartService = DesktopAutostartService(
         customAutostartDirPath: '${tempDir.path}/nested/autostart',
         customExecutablePath: '/usr/bin/unifycloud',
+        platformOverride: DesktopAutostartPlatform.linux,
+        flatpakOverride: false,
       );
     });
 
@@ -169,17 +222,29 @@ void main() {
       }
     });
 
+    test('default instance disables itself under FLUTTER_TEST so tests never touch user autostart', () {
+      final guarded = DesktopAutostartService(
+        environmentOverride: const {'FLUTTER_TEST': 'true', 'HOME': '/tmp'},
+      );
+      expect(guarded.isSupported, isFalse);
+    });
+
     test('isAutostartEnabled returns false initially when desktop file does not exist', () async {
       expect(await autostartService.isAutostartEnabled(), isFalse);
-      // Disabling when absent still succeeds cleanly
       expect(await autostartService.setAutostartEnabled(false), isTrue);
     });
 
-    test('setAutostartEnabled(true) creates parent dirs and .desktop file, then (false) deletes it', () async {
+    test('setAutostartEnabled(true) creates .desktop file, removes legacy file, and (false) deletes it', () async {
+      final legacyFile = File(
+        '${tempDir.path}/nested/autostart/${DesktopAutostartService.legacyDesktopFileName}',
+      )..createSync(recursive: true)
+        ..writeAsStringSync('[Desktop Entry]\nExec=/old/unifycloud\n');
+
       expect(await autostartService.setAutostartEnabled(true), isTrue);
 
       final file = autostartService.desktopEntryFile;
       expect(file.existsSync(), isTrue);
+      expect(legacyFile.existsSync(), isFalse);
 
       final content = file.readAsStringSync();
       expect(content, contains('[Desktop Entry]'));
@@ -194,11 +259,209 @@ void main() {
       expect(await autostartService.isAutostartEnabled(), isFalse);
     });
 
+    test('AppImage resolves APPIMAGE env path instead of ephemeral mount path', () async {
+      final appImageService = DesktopAutostartService(
+        customAutostartDirPath: '${tempDir.path}/appimage/autostart',
+        platformOverride: DesktopAutostartPlatform.linux,
+        flatpakOverride: false,
+        environmentOverride: const {
+          'APPIMAGE': '/home/user/Applications/UnifyCloud.AppImage',
+        },
+      );
+      expect(
+        appImageService.executablePath,
+        equals('/home/user/Applications/UnifyCloud.AppImage'),
+      );
+      expect(await appImageService.setAutostartEnabled(true), isTrue);
+      expect(
+        appImageService.desktopEntryFile.readAsStringSync(),
+        contains('Exec="/home/user/Applications/UnifyCloud.AppImage" --background'),
+      );
+    });
+
+    test('parseDesktopEntryEnabled rejects Hidden=true, disabled GNOME flag, flutter_tester, and /app paths', () {
+      expect(
+        DesktopAutostartService.parseDesktopEntryEnabled(
+          '[Desktop Entry]\nExec="/usr/bin/unifycloud" --background\nHidden=true\n',
+        ),
+        isFalse,
+      );
+      expect(
+        DesktopAutostartService.parseDesktopEntryEnabled(
+          '[Desktop Entry]\nExec="/usr/bin/unifycloud" --background\nX-GNOME-Autostart-enabled=false\n',
+        ),
+        isFalse,
+      );
+      expect(
+        DesktopAutostartService.parseDesktopEntryEnabled(
+          '[Desktop Entry]\nExec="/home/user/flutter/bin/flutter_tester" --background\n',
+        ),
+        isFalse,
+      );
+      expect(
+        DesktopAutostartService.parseDesktopEntryEnabled(
+          '[Desktop Entry]\nExec="/app/dev.leonardobani.unifycloud/unifycloud" --background\n',
+        ),
+        isFalse,
+      );
+      expect(
+        DesktopAutostartService.parseDesktopEntryEnabled(
+          '[Desktop Entry]\nExec=flatpak run --command=unifycloud dev.leonardobani.unifycloud --background\n',
+          isFlatpakEntry: true,
+        ),
+        isTrue,
+      );
+    });
+
+    test('Flatpak uses Background Portal, cleans up stale sandbox desktop entry, and checks host HOME', () async {
+      final fakeHome = Directory('${tempDir.path}/fake_home')..createSync();
+      final hostAutostart = Directory('${fakeHome.path}/.config/autostart')
+        ..createSync(recursive: true);
+      final sandboxXdg = Directory('${fakeHome.path}/.var/app/dev.leonardobani.unifycloud/config/autostart')
+        ..createSync(recursive: true);
+      final staleSandboxFile = File('${sandboxXdg.path}/dev.leonardobani.unifycloud.desktop')
+        ..writeAsStringSync('[Desktop Entry]\nExec="/app/dev.leonardobani.unifycloud/unifycloud"\n');
+
+      final portalCalls = <({bool autostart, List<String> commandline})>[];
+      var portalAllows = true;
+
+      final flatpakService = DesktopAutostartService(
+        platformOverride: DesktopAutostartPlatform.linux,
+        flatpakOverride: true,
+        environmentOverride: {
+          'HOME': fakeHome.path,
+          'XDG_CONFIG_HOME': '${fakeHome.path}/.var/app/dev.leonardobani.unifycloud/config',
+          'FLATPAK_ID': 'dev.leonardobani.unifycloud',
+        },
+        portalRequestHandler: ({
+          required bool autostart,
+          required List<String> commandline,
+          required String reason,
+        }) async {
+          portalCalls.add((autostart: autostart, commandline: commandline));
+          if (!portalAllows) {
+            return const PortalAutostartResult(
+              supported: true,
+              ok: false,
+              autostart: false,
+              error: 'denied',
+            );
+          }
+          final hostFile = File('${hostAutostart.path}/dev.leonardobani.unifycloud.desktop');
+          if (autostart) {
+            hostFile.writeAsStringSync(
+              '[Desktop Entry]\nType=Application\nExec=flatpak run --command=unifycloud dev.leonardobani.unifycloud --background\n',
+            );
+          } else if (hostFile.existsSync()) {
+            hostFile.deleteSync();
+          }
+          return PortalAutostartResult(
+            supported: true,
+            ok: true,
+            autostart: autostart,
+            background: autostart,
+          );
+        },
+      );
+
+      expect(flatpakService.isFlatpak, isTrue);
+      expect(flatpakService.canVerifyAutostartStatus, isTrue);
+      expect(await flatpakService.isAutostartEnabled(), isFalse);
+
+      // Enable via portal -> writes host desktop file & removes stale sandbox file
+      expect(await flatpakService.setAutostartEnabled(true), isTrue);
+      expect(portalCalls.single.autostart, isTrue);
+      expect(portalCalls.single.commandline, equals(['unifycloud', '--background']));
+      expect(staleSandboxFile.existsSync(), isFalse);
+      expect(await flatpakService.isAutostartEnabled(), isTrue);
+
+      // Portal denial returns false cleanly
+      portalAllows = false;
+      expect(await flatpakService.setAutostartEnabled(false), isFalse);
+
+      // Portal allow disables cleanly
+      portalAllows = true;
+      expect(await flatpakService.setAutostartEnabled(false), isTrue);
+      expect(await flatpakService.isAutostartEnabled(), isFalse);
+    });
+
+    test('Windows autostart queries, adds, and deletes HKCU Run registry entry', () async {
+      final commands = <List<String>>[];
+      var regPresent = false;
+
+      final winService = DesktopAutostartService(
+        platformOverride: DesktopAutostartPlatform.windows,
+        customExecutablePath: r'C:\Program Files\UnifyCloud\unifycloud.exe',
+        processRunner: (exe, args) async {
+          commands.add([exe, ...args]);
+          if (args.first == 'query') {
+            return ProcessResult(
+              0,
+              regPresent ? 0 : 1,
+              regPresent
+                  ? r'    UnifyCloud    REG_SZ    "C:\Program Files\UnifyCloud\unifycloud.exe" --background'
+                  : '',
+              '',
+            );
+          }
+          if (args.first == 'add') {
+            regPresent = true;
+            return ProcessResult(0, 0, '', '');
+          }
+          if (args.first == 'delete') {
+            regPresent = false;
+            return ProcessResult(0, 0, '', '');
+          }
+          return ProcessResult(0, 1, '', '');
+        },
+      );
+
+      expect(winService.isSupported, isTrue);
+      expect(await winService.isAutostartEnabled(), isFalse);
+      expect(await winService.setAutostartEnabled(true), isTrue);
+      expect(await winService.isAutostartEnabled(), isTrue);
+      expect(
+        commands.any(
+          (c) =>
+              c.contains('add') &&
+              c.contains(DesktopAutostartService.windowsRunRegistryKey) &&
+              c.contains(r'"C:\Program Files\UnifyCloud\unifycloud.exe" --background'),
+        ),
+        isTrue,
+      );
+      expect(await winService.setAutostartEnabled(false), isTrue);
+      expect(await winService.isAutostartEnabled(), isFalse);
+    });
+
+    test('macOS autostart creates and removes LaunchAgent plist with XML escaping', () async {
+      final macService = DesktopAutostartService(
+        platformOverride: DesktopAutostartPlatform.macos,
+        customAutostartDirPath: '${tempDir.path}/LaunchAgents',
+        customExecutablePath: '/Applications/Unify & Cloud.app/Contents/MacOS/unifycloud',
+      );
+
+      expect(macService.isSupported, isTrue);
+      expect(await macService.isAutostartEnabled(), isFalse);
+      expect(await macService.setAutostartEnabled(true), isTrue);
+      expect(await macService.isAutostartEnabled(), isTrue);
+
+      final plist = macService.macOsLaunchAgentFile.readAsStringSync();
+      expect(plist, contains('<string>dev.leonardobani.unifycloud</string>'));
+      expect(plist, contains('Unify &amp; Cloud.app'));
+      expect(plist, contains('<string>--background</string>'));
+      expect(plist, contains('<key>RunAtLoad</key>'));
+
+      expect(await macService.setAutostartEnabled(false), isTrue);
+      expect(macService.macOsLaunchAgentFile.existsSync(), isFalse);
+    });
+
     test('setAutostartEnabled returns false cleanly if parent path is blocked by a file', () async {
       final blockingFile = File('${tempDir.path}/not_a_dir')..writeAsStringSync('x');
       final badService = DesktopAutostartService(
         customAutostartDirPath: '${blockingFile.path}/autostart',
         customExecutablePath: '/usr/bin/unifycloud',
+        platformOverride: DesktopAutostartPlatform.linux,
+        flatpakOverride: false,
       );
       expect(await badService.setAutostartEnabled(true), isFalse);
     });
@@ -214,26 +477,25 @@ void main() {
     });
   });
 
-  group('TrayService Lifecycle & Interaction Tests', () {
-    test('initializes tray, updates tooltip/menu, toggles visibility, handles close/quit, and disposes', () async {
-      final fakeTray = _FakeTrayManager();
+  group('TrayService Lifecycle & Linux Glitch Protection Tests', () {
+    test('Linux tray advertises ContextMenuTrigger.clicked, skips openContextMenu/double focus, handles doubleClicked, and defers menu updates while open', () async {
+      final fakeBackend = _FakeTrayBackend();
       final fakeWin = _FakeWindowManager();
+      final now = DateTime.utc(2026, 12, 4, 14);
       int? exitCode;
 
       final container = ProviderContainer(
         overrides: [
-          settingsProvider.overrideWith(
-            () => SettingsNotifier(
-              const AppSettings(),
-            ),
-          ),
+          settingsProvider.overrideWith(() => SettingsNotifier(const AppSettings())),
           trayServiceProvider.overrideWith((ref) {
             return TrayService.forTesting(
               ref,
-              trayManager: fakeTray,
+              trayBackend: fakeBackend,
               windowManager: fakeWin,
               isSupportedOverride: () => true,
+              isLinuxOverride: () => true,
               exitHandler: (code) => exitCode = code,
+              clock: () => now,
             );
           }),
         ],
@@ -241,78 +503,136 @@ void main() {
       addTearDown(container.dispose);
 
       final tray = container.read(trayServiceProvider);
-      expect(tray.isInitialized, isFalse);
-
       await tray.initialize();
+
       expect(tray.isInitialized, isTrue);
-      expect(fakeWin.initialized, isTrue);
-      expect(fakeWin.preventClose, isTrue);
+      expect(fakeBackend.identifier, equals(TrayService.trayIdentifier));
+      expect(fakeBackend.iconAssetPath, equals('assets/icons/tray_icon.png'));
+      // Linux uses ContextMenuTrigger.clicked (ItemIsMenu=true) so L-click opens native menu cleanly
+      expect(fakeBackend.menuTrigger, equals(ContextMenuTrigger.clicked));
+      // Linux show() already calls PresentWindow() -> no redundant focus() double-Present
       expect(fakeWin.showCalls, equals(1));
-      expect(fakeWin.focusCalls, equals(1));
-      expect(fakeTray.lastIcon, equals('assets/icons/tray_icon.png'));
-      expect(fakeTray.lastMenu?.items?.map((i) => i.key), containsAll(['show_window', 'hide_window', 'status', 'exit_app']));
-
-      // Active transfer updates tooltip and status menu item
-      await tray.updateTransferStatus(
-        activeTransfers: 2,
-        formattedSpeed: '12.5 MB/s',
+      expect(fakeWin.focusCalls, equals(0));
+      expect(
+        fakeBackend.lastMenu?.map((e) => e.key),
+        containsAll(['show_window', 'hide_window', 'status', 'exit_app']),
       );
-      expect(tray.activeTransfers, equals(2));
-      expect(tray.formattedSpeed, equals('12.5 MB/s'));
-      expect(fakeTray.lastToolTip, contains('2'));
-      expect(fakeTray.lastToolTip, contains('12.5 MB/s'));
 
-      // Mouse down toggles visible -> hide, then hidden -> show+focus
-      expect(fakeWin.visible, isTrue);
-      tray.onTrayIconMouseDown();
+      // Right-click on Linux MUST NOT call openContextMenu() (causes Wayland GTK warning)
+      tray.handleTrayEvent(TrayEventKind.rightClicked);
       await Future<void>.delayed(Duration.zero);
-      expect(fakeWin.visible, isFalse);
-      expect(fakeWin.hideCalls, equals(1));
+      expect(fakeBackend.openContextMenuCalls, equals(0));
 
-      tray.onTrayIconMouseDown();
+      // Double-click (GNOME AppIndicator Activate) raises window when hidden
+      await fakeWin.hide();
+      tray.handleTrayEvent(TrayEventKind.doubleClicked);
       await Future<void>.delayed(Duration.zero);
       expect(fakeWin.visible, isTrue);
       expect(fakeWin.showCalls, equals(2));
-      expect(fakeWin.focusCalls, equals(2));
 
-      // Right mouse down opens context menu
-      tray.onTrayIconRightMouseDown();
-      expect(fakeTray.popUpCalls, equals(1));
+      // While menu is open, status updates MUST defer setMenu() so open menu never glitches/closes
+      final menuCallsBeforeOpen = fakeBackend.setMenuCalls;
+      tray.handleTrayEvent(TrayEventKind.menuOpened);
+      await tray.updateTransferStatus(activeTransfers: 2, formattedSpeed: '9.4 MB/s');
+      expect(fakeBackend.setMenuCalls, equals(menuCallsBeforeOpen));
 
-      // Menu item clicks
-      tray.onTrayMenuItemClick(MenuItem(key: 'hide_window'));
+      // Closing the menu immediately flushes the pending menu update
+      tray.handleTrayEvent(TrayEventKind.menuClosed);
       await Future<void>.delayed(Duration.zero);
+      expect(fakeBackend.setMenuCalls, equals(menuCallsBeforeOpen + 1));
+      expect(
+        fakeBackend.lastMenu!.firstWhere((e) => e.key == 'status').label,
+        contains('9.4 MB/s'),
+      );
+
+      // Menu item clicks work cleanly
+      await tray.handleMenuItemClick('hide_window');
       expect(fakeWin.visible, isFalse);
-
-      tray.onTrayMenuItemClick(MenuItem(key: 'show_window'));
-      await Future<void>.delayed(Duration.zero);
+      await tray.handleMenuItemClick('show_window');
       expect(fakeWin.visible, isTrue);
 
-      // onWindowClose hides when minimizeToTray == true
+      // onWindowClose hides when minimizeToTray == true, quits when false
       tray.onWindowClose();
       await Future<void>.delayed(Duration.zero);
       expect(fakeWin.visible, isFalse);
       expect(exitCode, isNull);
 
-      // onWindowClose destroys & exits when minimizeToTray == false
       await container.read(settingsProvider.notifier).setMinimizeToTray(false);
       tray.onWindowClose();
       await Future<void>.delayed(Duration.zero);
+      expect(fakeBackend.disposeCalls, greaterThanOrEqualTo(1));
       expect(fakeWin.destroyCalls, equals(1));
       expect(exitCode, equals(0));
+    });
 
-      // exit_app menu item also quits
-      tray.onTrayMenuItemClick(MenuItem(key: 'exit_app'));
+    test('non-Linux tray toggles visibility smartly (restores minimized/unfocused, debounces rapid clicks, opens menu on right click)', () async {
+      final fakeBackend = _FakeTrayBackend();
+      final fakeWin = _FakeWindowManager();
+      var now = DateTime.utc(2026, 12, 4, 15);
+
+      final container = ProviderContainer(
+        overrides: [
+          settingsProvider.overrideWith(() => SettingsNotifier(const AppSettings())),
+          trayServiceProvider.overrideWith((ref) {
+            return TrayService.forTesting(
+              ref,
+              trayBackend: fakeBackend,
+              windowManager: fakeWin,
+              isSupportedOverride: () => true,
+              isLinuxOverride: () => false,
+              clock: () => now,
+            );
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final tray = container.read(trayServiceProvider);
+      await tray.initialize();
+      expect(fakeBackend.menuTrigger, equals(ContextMenuTrigger.rightClicked));
+      expect(fakeWin.showCalls, equals(1));
+      expect(fakeWin.focusCalls, equals(1));
+
+      // Visible + unfocused -> L-click raises & focuses instead of hiding!
+      fakeWin.focused = false;
+      tray.handleTrayEvent(TrayEventKind.clicked);
       await Future<void>.delayed(Duration.zero);
-      expect(fakeWin.destroyCalls, equals(2));
+      expect(fakeWin.visible, isTrue);
+      expect(fakeWin.focused, isTrue);
+      expect(fakeWin.hideCalls, equals(0));
 
-      tray.dispose();
-      expect(fakeTray.listeners, isEmpty);
-      expect(fakeWin._listeners, isEmpty);
+      // Rapid click within 250ms debounce is ignored
+      now = now.add(const Duration(milliseconds: 100));
+      tray.handleTrayEvent(TrayEventKind.clicked);
+      await Future<void>.delayed(Duration.zero);
+      expect(fakeWin.hideCalls, equals(0));
+
+      // Click after debounce when visible & focused -> hides
+      now = now.add(const Duration(milliseconds: 300));
+      tray.handleTrayEvent(TrayEventKind.clicked);
+      await Future<void>.delayed(Duration.zero);
+      expect(fakeWin.visible, isFalse);
+      expect(fakeWin.hideCalls, equals(1));
+
+      // Minimized window -> restores & shows instead of hiding
+      fakeWin.visible = true;
+      fakeWin.minimized = true;
+      fakeWin.focused = false;
+      now = now.add(const Duration(milliseconds: 300));
+      tray.handleTrayEvent(TrayEventKind.clicked);
+      await Future<void>.delayed(Duration.zero);
+      expect(fakeWin.restoreCalls, equals(1));
+      expect(fakeWin.minimized, isFalse);
+      expect(fakeWin.visible, isTrue);
+
+      // Right-click opens context menu on non-Linux
+      tray.handleTrayEvent(TrayEventKind.rightClicked);
+      await Future<void>.delayed(Duration.zero);
+      expect(fakeBackend.openContextMenuCalls, equals(1));
     });
 
     test('initialize(startHidden: true) hides window on startup', () async {
-      final fakeTray = _FakeTrayManager();
+      final fakeBackend = _FakeTrayBackend();
       final fakeWin = _FakeWindowManager()..visible = true;
 
       final container = ProviderContainer(
@@ -320,9 +640,10 @@ void main() {
           trayServiceProvider.overrideWith((ref) {
             return TrayService.forTesting(
               ref,
-              trayManager: fakeTray,
+              trayBackend: fakeBackend,
               windowManager: fakeWin,
               isSupportedOverride: () => true,
+              isLinuxOverride: () => true,
             );
           }),
         ],
@@ -335,7 +656,7 @@ void main() {
     });
 
     test('TrayService shows active sync status in tooltip and menu and coordinates with transfers', () async {
-      final fakeTray = _FakeTrayManager();
+      final fakeBackend = _FakeTrayBackend();
       final fakeWin = _FakeWindowManager();
       final container = ProviderContainer(
         overrides: [
@@ -343,9 +664,10 @@ void main() {
           trayServiceProvider.overrideWith(
             (ref) => TrayService.forTesting(
               ref,
-              trayManager: fakeTray,
+              trayBackend: fakeBackend,
               windowManager: fakeWin,
               isSupportedOverride: () => true,
+              isLinuxOverride: () => true,
             ),
           ),
         ],
@@ -355,7 +677,6 @@ void main() {
       final tray = container.read(trayServiceProvider);
       await tray.initialize();
 
-      // Active sync shows rule name, percentage, and speed in tooltip and menu
       await tray.updateSyncStatus(
         activeSyncs: 1,
         ruleName: 'Photos Backup',
@@ -363,22 +684,20 @@ void main() {
         formattedSpeed: '3.5 MB/s',
       );
       expect(tray.activeSyncs, equals(1));
-      expect(fakeTray.lastToolTip, contains('Syncing (Photos Backup • 42% • 3.5 MB/s)'));
-      final syncStatusItem = fakeTray.lastMenu!.items!.firstWhere((i) => i.key == 'status');
+      expect(fakeBackend.lastTooltip, contains('Syncing (Photos Backup • 42% • 3.5 MB/s)'));
+      final syncStatusItem = fakeBackend.lastMenu!.firstWhere((i) => i.key == 'status');
       expect(syncStatusItem.label, contains('Photos Backup'));
       expect(syncStatusItem.label, contains('42%'));
 
-      // Active transfer + active sync shows both; clearing transfers keeps sync visible
       await tray.updateTransferStatus(activeTransfers: 2, formattedSpeed: '1.2 MB/s');
-      expect(fakeTray.lastToolTip, contains('2 active transfers'));
-      expect(fakeTray.lastToolTip, contains('Photos Backup'));
+      expect(fakeBackend.lastTooltip, contains('2 active transfers'));
+      expect(fakeBackend.lastTooltip, contains('Photos Backup'));
 
       await tray.updateTransferStatus(activeTransfers: 0);
-      expect(fakeTray.lastToolTip, contains('Photos Backup'));
+      expect(fakeBackend.lastTooltip, contains('Photos Backup'));
 
-      // Clearing sync returns tray to Idle
       await tray.updateSyncStatus(activeSyncs: 0);
-      final idleItem = fakeTray.lastMenu!.items!.firstWhere((i) => i.key == 'status');
+      final idleItem = fakeBackend.lastMenu!.firstWhere((i) => i.key == 'status');
       expect(idleItem.label, contains('Idle'));
     });
   });
