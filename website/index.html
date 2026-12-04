@@ -38,12 +38,8 @@
 
         <ul id="site-menu" class="site-menu" popover="auto">
           <li><a href="index.html" aria-current="page">Home</a></li>
-          <li><a href="#why-unifycloud">Why UnifyCloud</a></li>
-          <li><a href="#features">Features</a></li>
           <li><a href="#download">Download</a></li>
           <li><a href="https://gitlab.com/leonardobani/unifycloud/-/wikis/home">Wiki</a></li>
-          <li><a href="privacy.html">Privacy Policy</a></li>
-          <li><a href="terms.html">Terms &amp; Support</a></li>
           <li><a href="https://gitlab.com/leonardobani/unifycloud">GitLab</a></li>
         </ul>
       </nav>
@@ -92,58 +88,347 @@
     <section id="why-unifycloud" class="section" aria-labelledby="compare-heading">
       <div class="container">
         <h2 id="compare-heading">Why UnifyCloud? What Stock Cloud Apps Don't Offer</h2>
-        <p class="muted">
-          Standard Google Drive, Microsoft OneDrive, and Dropbox apps lock you inside a single provider silo, force local-disk round-trips just to move files between accounts, scan your unencrypted data, and restrict backup workflows. UnifyCloud brings capabilities rarely found together in any single desktop or mobile app:
+        <p class="muted compare-intro">
+          Official single-provider apps lock your files inside silos. Here is how UnifyCloud compares at a glance:
         </p>
 
-        <div tabindex="0" role="region" aria-labelledby="compare-caption" class="comparison-wrapper">
-          <table class="comparison-table">
-            <caption id="compare-caption">Feature comparison between stock single-provider cloud apps (such as Google Drive or OneDrive) and UnifyCloud v2.0.</caption>
+        <div class="comparison-shell">
+          <div tabindex="0" role="region" aria-labelledby="compare-caption" class="comparison-wrapper">
+            <table class="comparison-table">
+            <caption id="compare-caption" class="visually-hidden">Feature comparison between stock single-provider cloud apps (such as Google Drive or OneDrive) and UnifyCloud v2.0.</caption>
+            <colgroup>
+              <col class="col-width-cap">
+              <col class="col-width-stock">
+              <col class="col-width-unify">
+            </colgroup>
             <thead>
               <tr>
-                <th scope="col">Capability</th>
-                <th scope="col">Standard Google Drive / OneDrive Apps</th>
-                <th scope="col" class="col-unify">UnifyCloud</th>
+                <th scope="col" class="col-cap-head">Capability</th>
+                <th scope="col" class="col-stock-head">
+                  <span class="th-title">Stock Cloud Apps</span>
+                  <span class="th-sub">Google Drive, OneDrive, Dropbox</span>
+                </th>
+                <th scope="col" class="col-unify">
+                  <span class="th-brand">
+                    <img src="assets/unifycloud-logo.png" alt="" width="20" height="20">
+                    <span class="th-title">UnifyCloud</span>
+                    <span class="feature-tag">v2.0</span>
+                  </span>
+                </th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <th scope="row">Global Search Across Every Cloud &amp; Physical Disk</th>
-                <td class="col-stock">Only searches one provider account at a time—you must open separate tabs or apps.</td>
-                <td class="col-unify">Searches <strong>all clouds, encrypted Crypt vaults, and mounted USB / SD / SSD disks simultaneously</strong> with glob wildcards and type/size/depth filters.</td>
+                <th scope="row">
+                  <div class="cmp-cap">
+                    <span class="cmp-cap-icon" aria-hidden="true">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="11" cy="11" r="8"/>
+                        <path d="m21 21-4.3-4.3"/>
+                      </svg>
+                    </span>
+                    <span class="cmp-cap-text">Global Search</span>
+                  </div>
+                </th>
+                <td class="col-stock">
+                  <div class="cmp-cell">
+                    <span class="cmp-status cmp-status--no" aria-hidden="true">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+                        <path d="M18 6 6 18M6 6l12 12"/>
+                      </svg>
+                    </span>
+                    <div class="cmp-copy">
+                      <span class="cmp-main">Single account only</span>
+                      <span class="cmp-sub">Requires separate tabs &amp; apps per provider</span>
+                    </div>
+                  </div>
+                </td>
+                <td class="col-unify">
+                  <div class="cmp-cell">
+                    <span class="cmp-status cmp-status--yes" aria-hidden="true">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M20 6 9 17l-5-5"/>
+                      </svg>
+                    </span>
+                    <div class="cmp-copy">
+                      <span class="cmp-main">Search every drive at once</span>
+                      <span class="cmp-sub">All clouds, Crypt vaults &amp; USB/SD/SSD disks</span>
+                      <div class="cmp-chips">
+                        <span><code>*.glob</code> wildcards</span>
+                        <span>Type &amp; size filters</span>
+                      </div>
+                    </div>
+                  </div>
+                </td>
               </tr>
+
               <tr>
-                <th scope="row">Direct Cloud-to-Cloud &amp; Drive-to-Drive Transfers</th>
-                <td class="col-stock">Must download files to local storage first, then manually re-upload to another provider.</td>
-                <td class="col-unify"><strong>Streams directly in memory chunks</strong> between any two clouds or physical disks with zero local temp-disk bottleneck and native server-side moves.</td>
+                <th scope="row">
+                  <div class="cmp-cap">
+                    <span class="cmp-cap-icon" aria-hidden="true">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M8 7h12m0 0-4-4m4 4-4 4M16 17H4m0 0 4 4m-4-4 4-4"/>
+                      </svg>
+                    </span>
+                    <span class="cmp-cap-text">Cloud-to-Cloud Transfers</span>
+                  </div>
+                </th>
+                <td class="col-stock">
+                  <div class="cmp-cell">
+                    <span class="cmp-status cmp-status--no" aria-hidden="true">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+                        <path d="M18 6 6 18M6 6l12 12"/>
+                      </svg>
+                    </span>
+                    <div class="cmp-copy">
+                      <span class="cmp-main">Download &amp; re-upload</span>
+                      <span class="cmp-sub">Fills local storage with temporary copies</span>
+                    </div>
+                  </div>
+                </td>
+                <td class="col-unify">
+                  <div class="cmp-cell">
+                    <span class="cmp-status cmp-status--yes" aria-hidden="true">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M20 6 9 17l-5-5"/>
+                      </svg>
+                    </span>
+                    <div class="cmp-copy">
+                      <span class="cmp-main">Direct in-RAM streaming</span>
+                      <span class="cmp-sub">Zero local temp-disk bottleneck</span>
+                      <div class="cmp-chips">
+                        <span>Cloud &harr; Cloud</span>
+                        <span>Server-side moves</span>
+                      </div>
+                    </div>
+                  </div>
+                </td>
               </tr>
+
               <tr>
-                <th scope="row">Every Backup &amp; Sync Strategy</th>
-                <td class="col-stock">Rigid single-style sync; no reverse pull from read-only media, no external-disk rules, no daily clock schedule.</td>
-                <td class="col-unify"><strong>Incremental Backup (<code>copy</code>)</strong>, <strong>1:1 Mirror (<code>sync</code>)</strong>, <strong>Reverse Pull (<code>Remote &rarr; Local</code>)</strong>, and true <strong>Two-Way Mirror (<code>bisync</code>)</strong> with <strong>Daily Set-Time</strong> schedules.</td>
+                <th scope="row">
+                  <div class="cmp-cap">
+                    <span class="cmp-cap-icon" aria-hidden="true">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8m0-5v5h5m-5 4a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16m0 5v-5h-5"/>
+                      </svg>
+                    </span>
+                    <span class="cmp-cap-text">Backup &amp; Sync</span>
+                  </div>
+                </th>
+                <td class="col-stock">
+                  <div class="cmp-cell">
+                    <span class="cmp-status cmp-status--partial" aria-hidden="true">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+                        <path d="M5 12h14"/>
+                      </svg>
+                    </span>
+                    <div class="cmp-copy">
+                      <span class="cmp-main">Basic rigid sync</span>
+                      <span class="cmp-sub">No reverse pull, external disks, or clock rules</span>
+                    </div>
+                  </div>
+                </td>
+                <td class="col-unify">
+                  <div class="cmp-cell">
+                    <span class="cmp-status cmp-status--yes" aria-hidden="true">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M20 6 9 17l-5-5"/>
+                      </svg>
+                    </span>
+                    <div class="cmp-copy">
+                      <span class="cmp-main">Every strategy + schedules</span>
+                      <span class="cmp-sub">Daily set-time clock picker &amp; read-only pull</span>
+                      <div class="cmp-chips">
+                        <span><code>copy</code> Backup</span>
+                        <span><code>sync</code> Mirror</span>
+                        <span><code>bisync</code> Two-Way</span>
+                      </div>
+                    </div>
+                  </div>
+                </td>
               </tr>
+
               <tr>
-                <th scope="row">Zero-Knowledge Client-Side Encryption</th>
-                <td class="col-stock">The cloud provider holds the encryption keys and can scan, index, or restrict your files.</td>
-                <td class="col-unify">Wrap any cloud or USB folder in a portable <strong>AES-256-CTR + Poly1305 Crypt Vault</strong> (encrypts contents, filenames &amp; folders) with isolated ephemeral previews.</td>
+                <th scope="row">
+                  <div class="cmp-cap">
+                    <span class="cmp-cap-icon" aria-hidden="true">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect width="18" height="11" x="3" y="11" rx="2" ry="2"/>
+                        <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                      </svg>
+                    </span>
+                    <span class="cmp-cap-text">Client-Side Encryption</span>
+                  </div>
+                </th>
+                <td class="col-stock">
+                  <div class="cmp-cell">
+                    <span class="cmp-status cmp-status--no" aria-hidden="true">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+                        <path d="M18 6 6 18M6 6l12 12"/>
+                      </svg>
+                    </span>
+                    <div class="cmp-copy">
+                      <span class="cmp-main">Provider holds the keys</span>
+                      <span class="cmp-sub">Files can be scanned, indexed, or restricted</span>
+                    </div>
+                  </div>
+                </td>
+                <td class="col-unify">
+                  <div class="cmp-cell">
+                    <span class="cmp-status cmp-status--yes" aria-hidden="true">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M20 6 9 17l-5-5"/>
+                      </svg>
+                    </span>
+                    <div class="cmp-copy">
+                      <span class="cmp-main">Zero-knowledge Crypt Vaults</span>
+                      <span class="cmp-sub">Encrypts contents, filenames &amp; folders locally</span>
+                      <div class="cmp-chips">
+                        <span><code>AES-256-CTR</code></span>
+                        <span><code>Poly1305</code></span>
+                        <span>Auto-wiped previews</span>
+                      </div>
+                    </div>
+                  </div>
+                </td>
               </tr>
+
               <tr>
-                <th scope="row">Dual-Pane File Commander</th>
-                <td class="col-stock">Single-pane web or mobile list view with tedious copy/paste workflows.</td>
-                <td class="col-unify"><strong>Side-by-side Dual-Pane Commander Mode</strong> with cross-pane drag-and-drop and <strong>F5&ndash;F8</strong> keyboard actions.</td>
+                <th scope="row">
+                  <div class="cmp-cap">
+                    <span class="cmp-cap-icon" aria-hidden="true">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <rect width="18" height="18" x="3" y="3" rx="2"/>
+                        <path d="M12 3v18"/>
+                      </svg>
+                    </span>
+                    <span class="cmp-cap-text">File Commander</span>
+                  </div>
+                </th>
+                <td class="col-stock">
+                  <div class="cmp-cell">
+                    <span class="cmp-status cmp-status--partial" aria-hidden="true">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+                        <path d="M5 12h14"/>
+                      </svg>
+                    </span>
+                    <div class="cmp-copy">
+                      <span class="cmp-main">Single-pane list view</span>
+                      <span class="cmp-sub">Tedious manual copy/paste workflows</span>
+                    </div>
+                  </div>
+                </td>
+                <td class="col-unify">
+                  <div class="cmp-cell">
+                    <span class="cmp-status cmp-status--yes" aria-hidden="true">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M20 6 9 17l-5-5"/>
+                      </svg>
+                    </span>
+                    <div class="cmp-copy">
+                      <span class="cmp-main">Dual-Pane Commander</span>
+                      <span class="cmp-sub">Browse two clouds or drives side by side</span>
+                      <div class="cmp-chips">
+                        <span>Drag &amp; drop</span>
+                        <span><code>F5&ndash;F8</code> batch actions</span>
+                      </div>
+                    </div>
+                  </div>
+                </td>
               </tr>
+
               <tr>
-                <th scope="row">Unified Clouds + Physical Device Disks</th>
-                <td class="col-stock">Cloud-only silo disconnected from removable drives and self-hosted storage.</td>
-                <td class="col-unify">Combines <strong>8 cloud/storage backends + auto-discovered USB sticks, SD cards, SSDs &amp; HDDs</strong> in one unified workspace.</td>
+                <th scope="row">
+                  <div class="cmp-cap">
+                    <span class="cmp-cap-icon" aria-hidden="true">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="22" x2="2" y1="12" y2="12"/>
+                        <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>
+                        <line x1="6" x2="6.01" y1="16" y2="16"/>
+                        <line x1="10" x2="10.01" y1="16" y2="16"/>
+                      </svg>
+                    </span>
+                    <span class="cmp-cap-text">Unified Storage</span>
+                  </div>
+                </th>
+                <td class="col-stock">
+                  <div class="cmp-cell">
+                    <span class="cmp-status cmp-status--no" aria-hidden="true">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+                        <path d="M18 6 6 18M6 6l12 12"/>
+                      </svg>
+                    </span>
+                    <div class="cmp-copy">
+                      <span class="cmp-main">Cloud-only vendor silo</span>
+                      <span class="cmp-sub">No removable disks or self-hosted servers</span>
+                    </div>
+                  </div>
+                </td>
+                <td class="col-unify">
+                  <div class="cmp-cell">
+                    <span class="cmp-status cmp-status--yes" aria-hidden="true">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M20 6 9 17l-5-5"/>
+                      </svg>
+                    </span>
+                    <div class="cmp-copy">
+                      <span class="cmp-main">8 clouds + physical disks</span>
+                      <span class="cmp-sub">Auto-discovered USB, SD, SSD &amp; HDD drives</span>
+                      <div class="cmp-chips">
+                        <span>S3 &middot; SFTP &middot; WebDAV</span>
+                        <span>Drive &middot; OneDrive &middot; Dropbox</span>
+                      </div>
+                    </div>
+                  </div>
+                </td>
               </tr>
+
               <tr>
-                <th scope="row">Privacy, Browsing Speed &amp; Ownership</th>
-                <td class="col-stock">Proprietary binaries, telemetry-enabled, and frequent slow network round-trips.</td>
-                <td class="col-unify"><strong>100% FOSS (GPL-3.0)</strong>, <strong>zero telemetry</strong>, <strong>zero plaintext config on disk</strong> (OS Keystore &rarr; Go RAM only), plus warm Go engine cache &amp; speculative prefetching.</td>
+                <th scope="row">
+                  <div class="cmp-cap">
+                    <span class="cmp-cap-icon" aria-hidden="true">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/>
+                      </svg>
+                    </span>
+                    <span class="cmp-cap-text">Privacy &amp; Speed</span>
+                  </div>
+                </th>
+                <td class="col-stock">
+                  <div class="cmp-cell">
+                    <span class="cmp-status cmp-status--no" aria-hidden="true">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+                        <path d="M18 6 6 18M6 6l12 12"/>
+                      </svg>
+                    </span>
+                    <div class="cmp-copy">
+                      <span class="cmp-main">Proprietary with telemetry</span>
+                      <span class="cmp-sub">Closed binaries &amp; slow network round-trips</span>
+                    </div>
+                  </div>
+                </td>
+                <td class="col-unify">
+                  <div class="cmp-cell">
+                    <span class="cmp-status cmp-status--yes" aria-hidden="true">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M20 6 9 17l-5-5"/>
+                      </svg>
+                    </span>
+                    <div class="cmp-copy">
+                      <span class="cmp-main">100% FOSS &middot; Zero telemetry</span>
+                      <span class="cmp-sub">OS Keystore &rarr; RAM only &middot; Warm prefetch cache</span>
+                      <div class="cmp-chips">
+                        <span><code>GPL-3.0</code></span>
+                        <span>Zero plaintext on disk</span>
+                      </div>
+                    </div>
+                  </div>
+                </td>
               </tr>
             </tbody>
           </table>
+          </div>
         </div>
       </div>
     </section>
