@@ -38,7 +38,7 @@ abstract class NotificationBackend {
 
 class _FlutterLocalNotificationBackend implements NotificationBackend {
   static const String androidSmallIcon = '@drawable/ic_stat_unifycloud';
-  static const String androidLargeIcon = '@mipmap/ic_launcher';
+  static const String androidLargeIcon = '@drawable/ic_notif_unifycloud_large';
   static const Color androidAccentColor = Color(0xFF00A8C6);
 
   final FlutterLocalNotificationsPlugin _plugin =
