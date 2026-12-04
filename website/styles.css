@@ -796,25 +796,70 @@
   /* Download Section */
   .download-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
-    gap: 1rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+    gap: 1.25rem;
     margin-block-start: 1.5rem;
+    align-items: start;
   }
 
   .download-card {
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
+    gap: 0.85rem;
   }
 
-  .download-card--featured {
-    grid-column: 1 / -1;
+  .download-card--showcase {
     border-color: var(--color-brand);
     background-image: linear-gradient(
-      135deg,
+      155deg,
       var(--color-brand-tint) 0%,
-      var(--color-surface) 42%
+      var(--color-surface) 38%
     );
+  }
+
+  .choice-box {
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    padding: 0.9rem 1rem;
+  }
+
+  .choice-box h4 {
+    margin-block: 0 0.6rem;
+    font-size: 0.95rem;
+    color: var(--color-text);
+  }
+
+  .choice-list {
+    margin: 0;
+    display: grid;
+    gap: 0.6rem;
+    font-size: 0.9rem;
+  }
+
+  .choice-list div {
+    padding-block-end: 0.6rem;
+    border-block-end: 1px solid var(--color-border);
+  }
+
+  .choice-list div:last-child {
+    padding-block-end: 0;
+    border-block-end: 0;
+  }
+
+  .choice-list dt {
+    font-weight: 700;
+    color: var(--color-text);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    margin-block-end: 0.2rem;
+  }
+
+  .choice-list dd {
+    margin: 0;
+    color: var(--color-text-muted);
   }
 
   .download-card-head {
@@ -933,6 +978,10 @@
   .disclosure-body ol:last-child,
   .disclosure-body pre:last-child {
     margin-block-end: 0;
+  }
+
+  .disclosure-body pre + p {
+    margin-block-start: 0.75rem;
   }
 
   .disclosure-body ol {
@@ -1101,7 +1150,7 @@
 
 @media (forced-colors: active) {
   .hero,
-  .download-card--featured {
+  .download-card--showcase {
     background-image: none;
   }
 
