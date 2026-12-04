@@ -550,6 +550,214 @@
     flex: none;
   }
 
+  .card-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-block-end: 0.55rem;
+  }
+
+  .card-header .card-title {
+    margin-block-end: 0;
+  }
+
+  .feature-tag {
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--color-badge-text);
+    background-color: var(--color-badge-bg);
+    border: 1px solid var(--color-badge-border);
+    border-radius: 999px;
+    padding-block: 0.15rem;
+    padding-inline: 0.55rem;
+  }
+
+  .feature-list {
+    margin: 0.75rem 0 0;
+    padding-inline-start: 1.15rem;
+    font-size: 0.92rem;
+    color: var(--color-text-muted);
+  }
+
+  .feature-list li + li {
+    margin-block-start: 0.35rem;
+  }
+
+  .feature-list strong {
+    color: var(--color-text);
+  }
+
+  /* Responsive Comparison Table (Why UnifyCloud vs Stock Cloud Apps) */
+  .comparison-wrapper {
+    container-type: inline-size;
+    overflow: auto;
+    max-inline-size: 100%;
+    margin-block-start: 1.5rem;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background-color: var(--color-surface);
+  }
+
+  .comparison-table {
+    inline-size: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    text-align: start;
+    font-size: 0.94rem;
+    --label-2: "Standard Google Drive / OneDrive Apps";
+    --label-3: "UnifyCloud";
+  }
+
+  .comparison-table caption {
+    text-align: start;
+    padding-block: 0.85rem;
+    padding-inline: 1rem;
+    font-size: 0.9rem;
+    color: var(--color-text-muted);
+    background-color: var(--color-surface-alt);
+    border-block-end: 1px solid var(--color-border);
+  }
+
+  .comparison-table thead {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+  }
+
+  .comparison-table thead th {
+    padding-block: 0.85rem;
+    padding-inline: 1rem;
+    background-color: var(--color-surface-alt);
+    color: var(--color-text);
+    font-weight: 700;
+    border-block-end: 2px solid var(--color-border);
+  }
+
+  .comparison-table thead th.col-unify {
+    background-color: var(--color-brand-tint);
+    color: var(--color-brand);
+    border-block-end-color: var(--color-brand);
+  }
+
+  .comparison-table tbody th,
+  .comparison-table tbody td {
+    padding-block: 0.9rem;
+    padding-inline: 1rem;
+    vertical-align: top;
+    border-block-end: 1px solid var(--color-border);
+  }
+
+  .comparison-table tbody th {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 1;
+    background-color: var(--color-surface);
+    color: var(--color-text);
+    font-weight: 700;
+    min-inline-size: 13rem;
+  }
+
+  .comparison-table tbody td.col-stock {
+    color: var(--color-text-muted);
+  }
+
+  .comparison-table tbody td.col-unify {
+    background-color: var(--color-brand-tint);
+    color: var(--color-text);
+    border-inline-start: 2px solid var(--color-brand);
+  }
+
+  .comparison-table tbody tr:last-child th,
+  .comparison-table tbody tr:last-child td {
+    border-block-end: 0;
+  }
+
+  @container (width < 42rem) {
+    .comparison-wrapper {
+      border: 0;
+      background-color: transparent;
+      overflow: visible;
+    }
+
+    .comparison-table,
+    .comparison-table thead,
+    .comparison-table tbody,
+    .comparison-table tr,
+    .comparison-table th,
+    .comparison-table td {
+      display: block;
+    }
+
+    .comparison-table caption {
+      display: block;
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-sm);
+      margin-block-end: 0.85rem;
+    }
+
+    .comparison-table thead {
+      display: none;
+    }
+
+    .comparison-table tbody tr {
+      margin-block-end: 1rem;
+      background-color: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+    }
+
+    .comparison-table tbody tr:last-child {
+      margin-block-end: 0;
+    }
+
+    .comparison-table tbody th {
+      position: static;
+      min-inline-size: 0;
+      background-color: var(--color-surface-alt);
+      border-block-end: 1px solid var(--color-border);
+    }
+
+    .comparison-table tbody td {
+      border-block-end: 1px solid var(--color-border);
+    }
+
+    .comparison-table tbody td.col-unify {
+      border-inline-start: 0;
+      border-block-start: 2px solid var(--color-brand);
+      border-block-end: 0;
+    }
+
+    .comparison-table tbody td:nth-child(2)::before {
+      content: var(--label-2);
+      display: block;
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--color-text-muted);
+      margin-block-end: 0.25rem;
+    }
+
+    .comparison-table tbody td:nth-child(3)::before {
+      content: var(--label-3);
+      display: block;
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--color-brand);
+      margin-block-end: 0.25rem;
+    }
+  }
+
+  .sub-heading {
+    margin-block-start: 1.5rem;
+  }
+
   .pill-list {
     display: flex;
     flex-wrap: wrap;
@@ -895,6 +1103,10 @@
   .hero,
   .download-card--featured {
     background-image: none;
+  }
+
+  .comparison-table tbody td.col-unify {
+    border-inline-start: 2px solid Highlight;
   }
 
   .site-menu a[aria-current="page"] {

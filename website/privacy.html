@@ -38,6 +38,8 @@
 
         <ul id="site-menu" class="site-menu" popover="auto">
           <li><a href="index.html">Home</a></li>
+          <li><a href="index.html#why-unifycloud">Why UnifyCloud</a></li>
+          <li><a href="index.html#features">Features</a></li>
           <li><a href="index.html#download">Download</a></li>
           <li><a href="https://gitlab.com/leonardobani/unifycloud/-/wikis/home">Wiki</a></li>
           <li><a href="privacy.html" aria-current="page">Privacy Policy</a></li>
@@ -52,7 +54,7 @@
     <div class="container prose">
       <div class="prose-header">
         <h1 id="main-content" tabindex="-1">Privacy Policy</h1>
-        <p class="meta-note">Effective date: November 29, 2026 &middot; Application: UnifyCloud (<code>dev.leonardobani.unifycloud</code>)</p>
+        <p class="meta-note">Effective date: December 4, 2026 &middot; Application: UnifyCloud (<code>dev.leonardobani.unifycloud</code>)</p>
       </div>
 
       <div class="callout">
@@ -83,7 +85,7 @@
       <section aria-labelledby="pp-oauth">
         <h2 id="pp-oauth">3. OAuth 2.0 Authentication &amp; Google API Limited Use</h2>
         <p>
-          For OAuth-based providers (Google Drive, Microsoft OneDrive, and Dropbox), UnifyCloud launches your device's web browser so you authenticate directly with the provider. During sign-in, UnifyCloud temporarily listens on a local loopback address (<code>http://127.0.0.1:53682/</code> or <code>http://localhost:53682/</code>) solely to receive the OAuth authorization code and exchange it for access and refresh tokens directly with the provider's token endpoint.
+          For OAuth-based providers (Google Drive, Microsoft OneDrive, and Dropbox), UnifyCloud launches your device's web browser so you authenticate directly with the provider using <strong>PKCE S256</strong> and cryptographically random <code>state</code> validation. During sign-in, UnifyCloud temporarily listens on a local loopback address (<code>http://127.0.0.1:53682/</code> or <code>http://localhost:53682/</code>) solely to receive the OAuth authorization code and exchange it for access and refresh tokens directly with the provider's token endpoint.
         </p>
         <p>
           Users may choose between UnifyCloud's built-in OAuth client credentials, Rclone's built-in fallback credentials, or their own personal Client ID and Client Secret (see the <a href="https://gitlab.com/leonardobani/unifycloud/-/wikis/OAuth-Setup-Guide">OAuth 2.0 Setup Guide</a>).
@@ -97,10 +99,12 @@
         <h2 id="pp-storage">4. Local Storage, In-RAM Security &amp; Encryption</h2>
         <p>All persistent application state stays strictly on your device:</p>
         <ul>
-          <li><strong>OS Secure Storage:</strong> Cloud credentials, OAuth refresh tokens, S3 keys, sync rules, pinned favorites, preferences, and your salted <code>PBKDF2-HMAC-SHA256</code> App Lock PIN hash are encrypted locally using your operating system's secure storage (Android Keystore, Apple Keychain, Linux Secret Service / <code>libsecret</code>, or Windows DPAPI).</li>
-          <li><strong>Zero-Plaintext In-RAM Execution:</strong> Credentials are decrypted into volatile Go memory (<code>MemoryStorage</code>) only while the app is running. UnifyCloud does not write plaintext <code>rclone.conf</code> files to disk.</li>
-          <li><strong>Client-Side Crypt Vaults:</strong> When you create or connect an encrypted Crypt vault, files and filenames are encrypted locally on your device (AES-256-CTR + Poly1305) before leaving your device.</li>
-          <li><strong>Temporary Preview Cache:</strong> When you open a remote file with an external viewer on your device, a temporary copy is downloaded to your OS cache/temporary directory so the chosen app can open it.</li>
+          <li><strong>OS Secure Storage:</strong> Cloud credentials, OAuth refresh tokens, S3 keys, sync rules, pinned favorites, preferences, and your salted <code>PBKDF2-HMAC-SHA256</code> App Lock PIN hash (plus brute-force lockout counters) are encrypted locally using your operating system's secure storage (Android Keystore, Apple Keychain, Linux Secret Service / <code>libsecret</code>, or Windows DPAPI).</li>
+          <li><strong>Zero-Plaintext In-RAM Execution:</strong> Credentials are decrypted into volatile Go memory (<code>MemoryStorage</code>) only while the app is running, alongside a RAM-only LRU directory cache (up to 250 folders). UnifyCloud does not write plaintext <code>rclone.conf</code> files to disk.</li>
+          <li><strong>Client-Side Crypt Vaults &amp; Isolated Previews:</strong> When you create or connect an encrypted Crypt vault, files and filenames are encrypted locally on your device (<code>AES-256-CTR + Poly1305</code>) before leaving your device. Decrypted vault previews are isolated in a private <code>0700</code> ephemeral temp directory and <strong>automatically wiped on App Lock, startup, and exit</strong>.</li>
+          <li><strong>Managed Preview Cache &amp; Sync Metadata:</strong> Regular remote file previews are cached locally in your OS temp/cache folder and automatically pruned by your chosen <strong>Cache size</strong> (LRU, 25&ndash;10240 MB) or <strong>Time period</strong> (TTL, 1&ndash;720 hours) policy. Two-Way Mirror (<code>bisync</code>) listings are stored locally in a private <code>0700</code> work directory.</li>
+          <li><strong>Hardened App Lock:</strong> While locked on Android, UnifyCloud enables <code>FLAG_SECURE</code> to block screenshots and Recents previews, and gates notification taps until unlocked.</li>
+          <li><strong>Optional Redacted Bug Reports:</strong> If you explicitly use <strong>Report Issue</strong> in Settings, UnifyCloud previews the report first and automatically strips tokens, passwords, salts, auth headers, URL credentials, and local OS usernames before opening GitLab in your browser.</li>
         </ul>
       </section>
 
@@ -120,12 +124,12 @@
                 <td>Connect directly to the cloud storage providers and remote servers you configure.</td>
               </tr>
               <tr>
-                <td><strong>Local Storage / All Files Access</strong> (Android <code>MANAGE_EXTERNAL_STORAGE</code>, Desktop filesystem)</td>
-                <td>Browse local directories, upload/download files, and run scheduled local-to-cloud folder synchronization.</td>
+                <td><strong>Local Storage &amp; Device Disks</strong> (Android <code>MANAGE_EXTERNAL_STORAGE</code>, Desktop filesystem &amp; removable media)</td>
+                <td>Browse local folders and auto-discovered USB/SD/SSD/HDD drives, run Global Search, upload/download files, and execute scheduled sync rules.</td>
               </tr>
               <tr>
                 <td><strong>Foreground Service &amp; Notifications</strong> (Android / Desktop)</td>
-                <td>Keep active transfers and scheduled syncs running reliably in the background and display live progress notifications.</td>
+                <td>Keep active transfers and scheduled syncs running reliably in the background and show granular notifications (Transfers, Sync &amp; Backup, Auth-Expired, Errors).</td>
               </tr>
               <tr>
                 <td><strong>Biometric Authentication</strong> (Fingerprint / Face ID)</td>
@@ -141,7 +145,7 @@
         <p>Because UnifyCloud stores no data on developer servers, you have full control over local data deletion at any time:</p>
         <ul>
           <li>Disconnect individual cloud accounts inside the app to remove their credentials.</li>
-          <li>Use <strong>Clear All Credentials</strong> in <strong>Settings &rarr; Security</strong> to wipe stored configuration and tokens from OS secure storage.</li>
+          <li>Use <strong>Clear All Credentials</strong> in <strong>Settings &rarr; Security &amp; Encryption</strong> to wipe encrypted OS storage, Go's in-RAM config, the RAM directory cache, pinned favorites, active search results, Explorer panes, and all regular and Crypt vault preview caches from disk.</li>
           <li>Uninstall UnifyCloud to remove local application data.</li>
           <li>Revoke UnifyCloud's OAuth access anytime from your Google Account, Microsoft Account, or Dropbox connected-apps settings.</li>
         </ul>
