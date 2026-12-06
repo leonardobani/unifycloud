@@ -1,0 +1,109 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../../../../l10n/app_localizations.dart';
+import '../../../widgets/unify_cloud_logo.dart';
+import '../settings_shared_widgets.dart';
+
+/// App, technology information, project links, and minimalistic Liberapay support view.
+class AboutSettingsSection extends StatelessWidget {
+  const AboutSettingsSection({super.key});
+
+  Widget _buildAboutLinkButton({
+    required BuildContext context,
+    required AppLocalizations l10n,
+    required IconData icon,
+    required String label,
+    required String url,
+    bool tonal = false,
+  }) {
+    final style = OutlinedButton.styleFrom(
+      visualDensity: VisualDensity.compact,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    );
+    if (tonal) {
+      return FilledButton.tonalIcon(
+        style: FilledButton.styleFrom(
+          visualDensity: VisualDensity.compact,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        ),
+        icon: Icon(icon, size: 18),
+        label: Text(label),
+        onPressed: () => openExternalUrl(context, l10n, url),
+      );
+    }
+    return OutlinedButton.icon(
+      style: style,
+      icon: Icon(icon, size: 18),
+      label: Text(label),
+      onPressed: () => openExternalUrl(context, l10n, url),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SettingsSectionHeader(
+              icon: UnifyCloudLogo(size: 32),
+              title: 'UnifyCloud',
+            ),
+            const SizedBox(height: 12),
+            Text(l10n.appVersion),
+            const SizedBox(height: 4),
+            Text(l10n.developerInfo),
+            const SizedBox(height: 4),
+            Text(l10n.engineInfo),
+            const SizedBox(height: 4),
+            Text(l10n.frameworkInfo),
+            const SizedBox(height: 4),
+            Text(l10n.licenseInfo),
+            const SizedBox(height: 4),
+            Text(l10n.copyrightInfo),
+            const Divider(height: 24),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _buildAboutLinkButton(
+                  context: context,
+                  l10n: l10n,
+                  icon: Icons.language_rounded,
+                  label: l10n.websiteLink,
+                  url: settingsWebsiteUrl,
+                ),
+                _buildAboutLinkButton(
+                  context: context,
+                  l10n: l10n,
+                  icon: Icons.menu_book_rounded,
+                  label: l10n.wikiLink,
+                  url: settingsWikiUrl,
+                ),
+                _buildAboutLinkButton(
+                  context: context,
+                  l10n: l10n,
+                  icon: Icons.code_rounded,
+                  label: l10n.viewSourceOnGitLab,
+                  url: settingsGitlabRepoUrl,
+                ),
+                _buildAboutLinkButton(
+                  context: context,
+                  l10n: l10n,
+                  icon: Icons.volunteer_activism_outlined,
+                  label: l10n.supportLiberapayTitle,
+                  url: settingsLiberapayUrl,
+                  tonal: true,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

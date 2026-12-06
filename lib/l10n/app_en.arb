@@ -3805,5 +3805,49 @@
   "autostartUpdateFailed": "Could not update launch-at-startup setting. Check desktop background permissions and try again.",
   "@autostartUpdateFailed": {
     "description": "Snackbar error shown when enabling or disabling desktop autostart fails or is denied by the OS portal."
+  },
+  "settingsStorageAndCache": "Storage, Downloads & Cache",
+  "@settingsStorageAndCache": {
+    "description": "Category title for storage, download folder, prefetch, and preview cache settings."
+  },
+  "settingsStorageAndCacheSubtitle": "Download folder, subfolder preloading, and preview cache",
+  "@settingsStorageAndCacheSubtitle": {
+    "description": "Category subtitle for Storage, Downloads & Cache settings."
+  },
+  "settingsFilesCategorySubtitle": "Hidden files, mounts, dual-pane, shortcuts, and gestures",
+  "@settingsFilesCategorySubtitle": {
+    "description": "Category subtitle for Files & Exploration settings."
+  },
+  "settingsNotificationsCategorySubtitle": "Transfer, sync, and error alert preferences",
+  "@settingsNotificationsCategorySubtitle": {
+    "description": "Category subtitle for Notifications settings."
+  },
+  "settingsSecurityCategorySubtitle": "App Lock, PIN, biometrics, and cloud credentials",
+  "@settingsSecurityCategorySubtitle": {
+    "description": "Category subtitle for Security & Encryption settings."
+  },
+  "settingsAboutCategorySubtitle": "Version, license, wiki, website, and support",
+  "@settingsAboutCategorySubtitle": {
+    "description": "Category subtitle for About UnifyCloud settings."
+  },
+  "settingsSearchHint": "Search settings...",
+  "@settingsSearchHint": {
+    "description": "Placeholder hint text in the Settings search bar."
+  },
+  "settingsSearchEmpty": "No settings match your search",
+  "@settingsSearchEmpty": {
+    "description": "Empty state label when a Settings search query yields no matches."
+  },
+  "settingsThemeCardTitle": "Theme",
+  "@settingsThemeCardTitle": {
+    "description": "Sub-card header for Theme mode and color preset inside the Appearance settings section."
+  },
+  "settingsStorageDownloadsCardTitle": "Downloads & Performance",
+  "@settingsStorageDownloadsCardTitle": {
+    "description": "Sub-card header for download path and subfolder preloading inside the Storage settings section."
+  },
+  "settingsSecurityAccountsCardTitle": "Cloud Accounts & Credentials",
+  "@settingsSecurityAccountsCardTitle": {
+    "description": "Sub-card header for cloud account sync and credential wipe actions inside the Security settings section."
   }
 }

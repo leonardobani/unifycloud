@@ -2761,4 +2761,43 @@ class AppLocalizationsPl extends AppLocalizations {
   @override
   String get autostartUpdateFailed =>
       'Nie udało się zmienić uruchamiania przy starcie. Sprawdź uprawnienia działania w tle i spróbuj ponownie.';
+
+  @override
+  String get settingsStorageAndCache => 'Pamięć, Pobieranie i Pamięć podręczna';
+
+  @override
+  String get settingsStorageAndCacheSubtitle =>
+      'Folder pobierania, wstępne ładowanie podfolderów i pamięć podglądów';
+
+  @override
+  String get settingsFilesCategorySubtitle =>
+      'Ukryte pliki, dyski, dwa panele, skróty i gesty';
+
+  @override
+  String get settingsNotificationsCategorySubtitle =>
+      'Powiadomienia o transferach, synchronizacji i błędach';
+
+  @override
+  String get settingsSecurityCategorySubtitle =>
+      'Blokada aplikacji, PIN, biometria i dane logowania';
+
+  @override
+  String get settingsAboutCategorySubtitle =>
+      'Wersja, licencja, wiki, strona WWW i wsparcie';
+
+  @override
+  String get settingsSearchHint => 'Szukaj ustawień...';
+
+  @override
+  String get settingsSearchEmpty => 'Brak ustawień pasujących do wyszukiwania';
+
+  @override
+  String get settingsThemeCardTitle => 'Motyw';
+
+  @override
+  String get settingsStorageDownloadsCardTitle => 'Pobieranie i Wydajność';
+
+  @override
+  String get settingsSecurityAccountsCardTitle =>
+      'Konta w Chmurze i Dane logowania';
 }

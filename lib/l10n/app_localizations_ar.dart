@@ -2749,4 +2749,43 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get autostartUpdateFailed =>
       'تعذّر تحديث إعداد التشغيل عند بدء النظام. تحقق من أذونات العمل في الخلفية وحاول مرة أخرى.';
+
+  @override
+  String get settingsStorageAndCache => 'التخزين والتنزيلات والذاكرة المؤقتة';
+
+  @override
+  String get settingsStorageAndCacheSubtitle =>
+      'مجلد التنزيلات، التحميل المسبق للمجلدات، وذاكرة المعاينة';
+
+  @override
+  String get settingsFilesCategorySubtitle =>
+      'الملفات المخفية، الأقراص، اللوحان، الاختصارات والإيماءات';
+
+  @override
+  String get settingsNotificationsCategorySubtitle =>
+      'تنبيهات النقل والمزامنة والأخطاء';
+
+  @override
+  String get settingsSecurityCategorySubtitle =>
+      'قفل التطبيق، رمز PIN، البصمة وبيانات الحسابات السحابية';
+
+  @override
+  String get settingsAboutCategorySubtitle =>
+      'الإصدار، الترخيص، الويكي، الموقع الإلكتروني والدعم';
+
+  @override
+  String get settingsSearchHint => 'ابحث في الإعدادات...';
+
+  @override
+  String get settingsSearchEmpty => 'لا توجد إعدادات تطابق بحثك';
+
+  @override
+  String get settingsThemeCardTitle => 'المظهر';
+
+  @override
+  String get settingsStorageDownloadsCardTitle => 'التنزيلات والأداء';
+
+  @override
+  String get settingsSecurityAccountsCardTitle =>
+      'الحسابات السحابية وبيانات الاعتماد';
 }

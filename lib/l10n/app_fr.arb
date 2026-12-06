@@ -769,5 +769,16 @@
   "previewCacheDaysValue": "{days, plural, =1{1 jour} other{{days} jours}}",
   "previewCacheMbValue": "{mb} Mo",
   "previewCacheGbValue": "{gb} Go",
-  "autostartUpdateFailed": "Impossible de modifier le démarrage automatique. Vérifiez les autorisations d'arrière-plan et réessayez."
+  "autostartUpdateFailed": "Impossible de modifier le démarrage automatique. Vérifiez les autorisations d'arrière-plan et réessayez.",
+  "settingsStorageAndCache": "Stockage, Téléchargements et Cache",
+  "settingsStorageAndCacheSubtitle": "Dossier de téléchargement, préchargement et cache d'aperçus",
+  "settingsFilesCategorySubtitle": "Fichiers cachés, lecteurs, double volet, raccourcis et gestes",
+  "settingsNotificationsCategorySubtitle": "Alertes de transferts, synchronisation et erreurs",
+  "settingsSecurityCategorySubtitle": "Verrouillage, PIN, biométrie et identifiants cloud",
+  "settingsAboutCategorySubtitle": "Version, licence, wiki, site web et soutien",
+  "settingsSearchHint": "Rechercher un paramètre...",
+  "settingsSearchEmpty": "Aucun paramètre ne correspond à votre recherche",
+  "settingsThemeCardTitle": "Thème",
+  "settingsStorageDownloadsCardTitle": "Téléchargements et Performances",
+  "settingsSecurityAccountsCardTitle": "Comptes Cloud et Identifiants"
 }

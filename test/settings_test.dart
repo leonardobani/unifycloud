@@ -12,6 +12,8 @@ import 'package:unifycloud/src/services/app_lock_service.dart';
 import 'package:unifycloud/src/services/desktop_autostart_service.dart';
 import 'package:unifycloud/src/services/rclone_service.dart';
 import 'package:unifycloud/src/services/secure_config_service.dart';
+import 'package:unifycloud/src/ui/screens/settings/settings_section.dart';
+import 'package:unifycloud/src/ui/screens/settings/settings_sub_screen.dart';
 import 'package:unifycloud/src/ui/screens/settings_screen.dart';
 import 'package:unifycloud/src/utils/url_utils.dart';
 
@@ -624,9 +626,9 @@ void main() {
       expect(find.text('Paramètres'), findsOneWidget);
     });
 
-    testWidgets('Files switches and LongPressAction dropdown update settingsProvider',
+    testWidgets('Files, Storage, and Notifications sub-screens update settingsProvider',
         (tester) async {
-      await tester.binding.setSurfaceSize(const Size(800, 1600));
+      await tester.binding.setSurfaceSize(const Size(1080, 1000));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
       final storage = _InMemorySecureStorage();
@@ -650,6 +652,10 @@ void main() {
       await tester.pumpAndSettle();
 
       final l10n = AppLocalizations.of(tester.element(find.byType(SettingsScreen)))!;
+
+      // Switch to Files & Exploration section
+      await tester.tap(find.byKey(const ValueKey('settings_category_files')));
+      await tester.pumpAndSettle();
 
       await tester.tap(find.text(l10n.showHiddenFiles));
       await tester.pumpAndSettle();
@@ -689,19 +695,9 @@ void main() {
         }),
       );
 
-      // Verify prefetch and long-press dropdown labels align cleanly on their right edge
-      final prefetchDropdown =
-          find.byKey(const ValueKey('settings_navigation_prefetch_dropdown'));
+      // Verify long-press dropdown label right-aligns cleanly on wide rows
       final longPressDropdown =
           find.byKey(const ValueKey('settings_long_press_dropdown'));
-      final prefetchLabelRight = tester
-          .getTopRight(
-            find.descendant(
-              of: prefetchDropdown,
-              matching: find.text(l10n.prefetchModeBalanced),
-            ),
-          )
-          .dx;
       final longPressLabelRight = tester
           .getTopRight(
             find.descendant(
@@ -710,10 +706,8 @@ void main() {
             ),
           )
           .dx;
-      expect(
-        longPressLabelRight,
-        moreOrLessEquals(prefetchLabelRight, epsilon: 1.0),
-      );
+      final longPressDropdownRight = tester.getTopRight(longPressDropdown).dx;
+      expect(longPressDropdownRight - longPressLabelRight, lessThan(36.0));
 
       await tester.tap(longPressDropdown);
       await tester.pumpAndSettle();
@@ -724,38 +718,26 @@ void main() {
         LongPressAction.cut,
       );
 
-      final transferNotifFinder =
-          find.byKey(const ValueKey('settings_transfer_notifications_switch'));
-      await tester.scrollUntilVisible(
-        transferNotifFinder,
-        300,
-        scrollable: find.byType(Scrollable).first,
+      // Switch to Notifications section
+      await tester.tap(
+        find.byKey(const ValueKey('settings_category_notifications')),
       );
       await tester.pumpAndSettle();
+
+      final transferNotifFinder =
+          find.byKey(const ValueKey('settings_transfer_notifications_switch'));
       await tester.tap(transferNotifFinder);
       await tester.pumpAndSettle();
       expect(container.read(settingsProvider).transferNotificationsEnabled, isFalse);
 
       final syncNotifFinder =
           find.byKey(const ValueKey('settings_sync_notifications_switch'));
-      await tester.scrollUntilVisible(
-        syncNotifFinder,
-        300,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pumpAndSettle();
       await tester.tap(syncNotifFinder);
       await tester.pumpAndSettle();
       expect(container.read(settingsProvider).syncNotificationsEnabled, isFalse);
 
       final errorNotifFinder =
           find.byKey(const ValueKey('settings_error_notifications_switch'));
-      await tester.scrollUntilVisible(
-        errorNotifFinder,
-        300,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pumpAndSettle();
       await tester.tap(errorNotifFinder);
       await tester.pumpAndSettle();
       expect(container.read(settingsProvider).errorNotificationsEnabled, isFalse);
@@ -763,7 +745,7 @@ void main() {
 
     testWidgets('Desktop switches update autostart service and minimizeToTray',
         (tester) async {
-      await tester.binding.setSurfaceSize(const Size(800, 1800));
+      await tester.binding.setSurfaceSize(const Size(1000, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
       final storage = _InMemorySecureStorage();
@@ -788,25 +770,16 @@ void main() {
 
       final l10n = AppLocalizations.of(tester.element(find.byType(SettingsScreen)))!;
 
-      final autostartFinder = find.text(l10n.autostartOnBoot);
-      await tester.scrollUntilVisible(
-        autostartFinder,
-        300,
-        scrollable: find.byType(Scrollable).first,
-      );
+      await tester.tap(find.byKey(const ValueKey('settings_category_desktop')));
       await tester.pumpAndSettle();
+
+      final autostartFinder = find.text(l10n.autostartOnBoot);
       await tester.tap(autostartFinder);
       await tester.pumpAndSettle();
       expect(container.read(settingsProvider).autostartOnBoot, isTrue);
       expect(autostart.setCalls, [true]);
 
       final trayFinder = find.text(l10n.minimizeToTray);
-      await tester.scrollUntilVisible(
-        trayFinder,
-        300,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pumpAndSettle();
       await tester.tap(trayFinder);
       await tester.pumpAndSettle();
       expect(container.read(settingsProvider).minimizeToTray, isFalse);
@@ -821,7 +794,7 @@ void main() {
 
     testWidgets('Custom download path dialog saves trimmed value and restores default',
         (tester) async {
-      await tester.binding.setSurfaceSize(const Size(800, 1200));
+      await tester.binding.setSurfaceSize(const Size(1000, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
       final storage = _InMemorySecureStorage();
@@ -844,11 +817,12 @@ void main() {
       await tester.pumpWidget(createSettingsApp(externalContainer: container));
       await tester.pumpAndSettle();
 
-      await tester.ensureVisible(find.text('Change'));
+      await tester.tap(find.byKey(const ValueKey('settings_category_storage')));
       await tester.pumpAndSettle();
+
       await tester.tap(find.text('Change'));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), '  /home/user/Dl  ');
+      await tester.enterText(find.byType(TextField).last, '  /home/user/Dl  ');
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
       expect(
@@ -857,8 +831,6 @@ void main() {
       );
 
       // Open again and click Restore default
-      await tester.ensureVisible(find.text('Change'));
-      await tester.pumpAndSettle();
       await tester.tap(find.text('Change'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Restore default'));
@@ -920,24 +892,19 @@ void main() {
     });
 
     testWidgets(
-        'About card includes minimalistic Liberapay support, GitLab, Wiki, and Website links',
+        'About sub-screen includes minimalistic Liberapay support, GitLab, Wiki, and Website links',
         (tester) async {
-      await tester.binding.setSurfaceSize(const Size(800, 2400));
+      await tester.binding.setSurfaceSize(const Size(1000, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
       await tester.pumpWidget(createSettingsApp());
       await tester.pumpAndSettle();
 
       final l10n = AppLocalizations.of(tester.element(find.byType(SettingsScreen)))!;
-      final aboutHeader = find.text(l10n.aboutUnifyCloud);
-      await tester.scrollUntilVisible(
-        aboutHeader,
-        400,
-        scrollable: find.byType(Scrollable).first,
-      );
+      await tester.tap(find.byKey(const ValueKey('settings_category_about')));
       await tester.pumpAndSettle();
 
-      expect(aboutHeader, findsOneWidget);
+      expect(find.text(l10n.appVersion), findsOneWidget);
       expect(find.text(l10n.websiteLink), findsOneWidget);
       expect(find.text(l10n.wikiLink), findsOneWidget);
       expect(find.text(l10n.viewSourceOnGitLab), findsOneWidget);
@@ -951,7 +918,7 @@ void main() {
 
     testWidgets('Sync Cloud Accounts and Clear All Credentials execute backend & config actions',
         (tester) async {
-      await tester.binding.setSurfaceSize(const Size(800, 2500));
+      await tester.binding.setSurfaceSize(const Size(1000, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
       final storage = _InMemorySecureStorage();
@@ -968,13 +935,10 @@ void main() {
       await tester.pumpAndSettle();
 
       final l10n = AppLocalizations.of(tester.element(find.byType(SettingsScreen)))!;
-      final syncTile = find.text(l10n.syncCloudAccounts);
-      await tester.scrollUntilVisible(
-        syncTile,
-        400,
-        scrollable: find.byType(Scrollable).first,
-      );
+      await tester.tap(find.byKey(const ValueKey('settings_category_security')));
       await tester.pumpAndSettle();
+
+      final syncTile = find.text(l10n.syncCloudAccounts);
       await tester.tap(syncTile);
       await tester.pumpAndSettle();
       // First tap initializes cloudAccountsProvider (microtask loadRemotes) + manual loadRemotes
@@ -988,12 +952,6 @@ void main() {
       expect(rclone.listRemotesCalls, callsAfterFirstSync + 1);
 
       final clearTile = find.text(l10n.clearAllCredentials);
-      await tester.scrollUntilVisible(
-        clearTile,
-        400,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pumpAndSettle();
       await tester.tap(clearTile);
       await tester.pumpAndSettle();
       expect(find.text(l10n.clearCredentialsDialogTitle), findsOneWidget);
@@ -1006,9 +964,9 @@ void main() {
     });
 
     testWidgets(
-        'Narrow viewport stacks download folder button and long-press dropdown below text cleanly',
+        'Narrow viewport opens pushed sub-screens and stacks controls cleanly below text',
         (tester) async {
-      await tester.binding.setSurfaceSize(const Size(360, 1800));
+      await tester.binding.setSurfaceSize(const Size(360, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
       await tester.pumpWidget(
@@ -1024,6 +982,15 @@ void main() {
 
       final l10n = AppLocalizations.of(tester.element(find.byType(SettingsScreen)))!;
 
+      // Hub shows categories (not inline settings controls)
+      expect(find.byKey(const ValueKey('settings_category_files')), findsOneWidget);
+      expect(find.byKey(const ValueKey('settings_long_press_dropdown')), findsNothing);
+
+      // Open Files sub-screen -> stacked long-press dropdown
+      await tester.tap(find.byKey(const ValueKey('settings_category_files')));
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsSubScreen), findsOneWidget);
+
       final longPressTitle = find.text(l10n.longPressActionTitle);
       final longPressDropdown =
           find.byKey(const ValueKey('settings_long_press_dropdown'));
@@ -1034,11 +1001,18 @@ void main() {
         greaterThan(tester.getBottomLeft(longPressTitle).dy),
       );
 
+      // Back to Settings hub
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsSubScreen), findsNothing);
+
+      // Open Storage sub-screen -> stacked download button and prefetch dropdown
+      await tester.tap(find.byKey(const ValueKey('settings_category_storage')));
+      await tester.pumpAndSettle();
+
       final downloadTitle = find.text(l10n.defaultDownloadFolder);
       final downloadPath = find.text('/storage/emulated/0/Download/Unifycloud_Download');
       final changeBtn = find.text(l10n.change);
-      await tester.ensureVisible(changeBtn);
-      await tester.pumpAndSettle();
       expect(downloadTitle, findsOneWidget);
       expect(downloadPath, findsOneWidget);
       expect(
@@ -1046,37 +1020,41 @@ void main() {
         greaterThan(tester.getBottomLeft(downloadPath).dy),
       );
 
-      final autoLockDropdown = find.text(l10n.lockImmediately);
-      await tester.scrollUntilVisible(
-        autoLockDropdown,
-        300,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pumpAndSettle();
-      final autoLockTitle = find.text(l10n.autoLock);
-      expect(
-        tester.getTopLeft(autoLockDropdown).dy,
-        greaterThan(tester.getBottomLeft(autoLockTitle).dy),
-      );
-
       final prefetchDropdown =
           find.byKey(const ValueKey('settings_navigation_prefetch_dropdown'));
-      await tester.scrollUntilVisible(
-        prefetchDropdown,
-        -300,
-        scrollable: find.byType(Scrollable).first,
-      );
+      await tester.ensureVisible(prefetchDropdown);
       await tester.pumpAndSettle();
       final prefetchTitle = find.text(l10n.navigationPrefetchTitle);
       expect(
         tester.getTopLeft(prefetchDropdown).dy,
         greaterThan(tester.getBottomLeft(prefetchTitle).dy),
       );
+
+      // Back to hub -> open Security sub-screen -> stacked auto-lock dropdown
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      final securityCat = find.byKey(const ValueKey('settings_category_security'));
+      await tester.ensureVisible(securityCat);
+      await tester.pumpAndSettle();
+      await tester.tap(securityCat);
+      await tester.pumpAndSettle();
+
+      final autoLockDropdown = find.text(l10n.lockImmediately);
+      await tester.ensureVisible(autoLockDropdown);
+      await tester.pumpAndSettle();
+      final autoLockTitle = find.text(l10n.autoLock);
+      expect(
+        tester.getTopLeft(autoLockDropdown).dy,
+        greaterThan(tester.getBottomLeft(autoLockTitle).dy),
+      );
     });
 
     testWidgets(
         'Preload subfolders dropdown persists Off / Balanced / Aggressive mode',
         (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1000, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
       final storage = _InMemorySecureStorage();
       await tester.pumpWidget(
         createSettingsApp(storage: storage),
@@ -1094,14 +1072,11 @@ void main() {
         NavigationPrefetchMode.balanced,
       );
 
+      await tester.tap(find.byKey(const ValueKey('settings_category_storage')));
+      await tester.pumpAndSettle();
+
       final dropdown =
           find.byKey(const ValueKey('settings_navigation_prefetch_dropdown'));
-      await tester.scrollUntilVisible(
-        dropdown,
-        300,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pumpAndSettle();
       await tester.tap(dropdown);
       await tester.pumpAndSettle();
 
@@ -1145,6 +1120,9 @@ void main() {
     testWidgets(
         'Preview Cache Policy lets user toggle Time vs Size trigger, set custom quantity, and clear cache',
         (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1000, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
       final storage = _InMemorySecureStorage();
       await tester.pumpWidget(createSettingsApp(storage: storage));
       await tester.pumpAndSettle();
@@ -1155,14 +1133,11 @@ void main() {
       final l10n =
           AppLocalizations.of(tester.element(find.byType(SettingsScreen)))!;
 
+      await tester.tap(find.byKey(const ValueKey('settings_category_storage')));
+      await tester.pumpAndSettle();
+
       final modeSegmented =
           find.byKey(const ValueKey('settings_preview_cache_mode_segmented'));
-      await tester.scrollUntilVisible(
-        modeSegmented,
-        300,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pumpAndSettle();
 
       // Default mode is Size (250 MB)
       expect(
@@ -1177,12 +1152,6 @@ void main() {
       // Select Custom... size -> invalid value shows error, valid value persists
       final sizeDropdown =
           find.byKey(const ValueKey('settings_preview_cache_size_dropdown'));
-      await tester.scrollUntilVisible(
-        sizeDropdown,
-        300,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pumpAndSettle();
       await tester.tap(sizeDropdown);
       await tester.pumpAndSettle();
       await tester.tap(find.text(l10n.previewCacheCustomOption).last);
@@ -1219,12 +1188,6 @@ void main() {
       );
       final ageDropdown =
           find.byKey(const ValueKey('settings_preview_cache_age_dropdown'));
-      await tester.scrollUntilVisible(
-        ageDropdown,
-        300,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pumpAndSettle();
       await tester.tap(ageDropdown);
       await tester.pumpAndSettle();
       await tester.tap(find.text(l10n.previewCacheDaysValue(3)).last);
@@ -1234,15 +1197,85 @@ void main() {
       // Tap Clear cache button -> shows confirmation SnackBar
       final clearBtn =
           find.byKey(const ValueKey('settings_clear_preview_cache_button'));
-      await tester.scrollUntilVisible(
-        clearBtn,
-        -200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pumpAndSettle();
       await tester.tap(clearBtn);
       await tester.pumpAndSettle();
       expect(find.text(l10n.previewCacheClearedFeedback), findsOneWidget);
+    });
+
+    test('filterSettingsSearchEntries matches multi-token queries across locales and respects platform', () {
+      final en = resolveAppLocalizations(const Locale('en'));
+      final it = resolveAppLocalizations(const Locale('it'));
+
+      final desktopEntries = buildSettingsSearchEntries(en, isDesktopOverride: true);
+      final mobileEntries = buildSettingsSearchEntries(en, isDesktopOverride: false);
+
+      expect(desktopEntries.any((e) => e.section == SettingsSection.desktop), isTrue);
+      expect(mobileEntries.any((e) => e.section == SettingsSection.desktop), isFalse);
+
+      final liberapayMatches = filterSettingsSearchEntries(desktopEntries, 'liberapay');
+      expect(liberapayMatches.map((e) => e.section), contains(SettingsSection.about));
+
+      final cacheMatches = filterSettingsSearchEntries(desktopEntries, 'preview cache');
+      expect(cacheMatches.map((e) => e.section), contains(SettingsSection.storage));
+
+      final italianEntries = buildSettingsSearchEntries(it, isDesktopOverride: true);
+      final pinMatches = filterSettingsSearchEntries(italianEntries, 'biometria');
+      expect(pinMatches.map((e) => e.section), contains(SettingsSection.security));
+
+      expect(filterSettingsSearchEntries(desktopEntries, '   '), isEmpty);
+      expect(filterSettingsSearchEntries(desktopEntries, 'zzzz_no_match'), isEmpty);
+    });
+
+    testWidgets(
+        'Settings live search filters results and jumps to matching sub-screen on both narrow and wide viewports',
+        (tester) async {
+      // Narrow viewport: search jumps into pushed SettingsSubScreen
+      await tester.binding.setSurfaceSize(const Size(420, 820));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(createSettingsApp());
+      await tester.pumpAndSettle();
+
+      final l10n = AppLocalizations.of(tester.element(find.byType(SettingsScreen)))!;
+      final searchField = find.byKey(const ValueKey('settings_search_field'));
+
+      await tester.enterText(searchField, 'zzznomatch');
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.settingsSearchEmpty), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('settings_search_clear_button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('settings_category_appearance')), findsOneWidget);
+
+      await tester.enterText(searchField, 'liberapay');
+      await tester.pumpAndSettle();
+      final aboutResult = find.byKey(const ValueKey('settings_search_result_about'));
+      expect(aboutResult, findsOneWidget);
+
+      await tester.tap(aboutResult);
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsSubScreen), findsOneWidget);
+      expect(find.text(l10n.supportLiberapayTitle), findsOneWidget);
+
+      // Wide viewport: search jumps directly in the right detail pane
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.binding.setSurfaceSize(const Size(1080, 820));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(searchField, 'preview cache');
+      await tester.pumpAndSettle();
+      final cacheResult =
+          find.byKey(const ValueKey('settings_search_result_preview_cache'));
+      expect(cacheResult, findsOneWidget);
+
+      await tester.tap(cacheResult);
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsSubScreen), findsNothing);
+      expect(
+        find.byKey(const ValueKey('settings_clear_preview_cache_button')),
+        findsOneWidget,
+      );
     });
   });
 }

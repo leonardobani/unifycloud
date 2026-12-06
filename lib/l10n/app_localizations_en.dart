@@ -2746,4 +2746,43 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get autostartUpdateFailed =>
       'Could not update launch-at-startup setting. Check desktop background permissions and try again.';
+
+  @override
+  String get settingsStorageAndCache => 'Storage, Downloads & Cache';
+
+  @override
+  String get settingsStorageAndCacheSubtitle =>
+      'Download folder, subfolder preloading, and preview cache';
+
+  @override
+  String get settingsFilesCategorySubtitle =>
+      'Hidden files, mounts, dual-pane, shortcuts, and gestures';
+
+  @override
+  String get settingsNotificationsCategorySubtitle =>
+      'Transfer, sync, and error alert preferences';
+
+  @override
+  String get settingsSecurityCategorySubtitle =>
+      'App Lock, PIN, biometrics, and cloud credentials';
+
+  @override
+  String get settingsAboutCategorySubtitle =>
+      'Version, license, wiki, website, and support';
+
+  @override
+  String get settingsSearchHint => 'Search settings...';
+
+  @override
+  String get settingsSearchEmpty => 'No settings match your search';
+
+  @override
+  String get settingsThemeCardTitle => 'Theme';
+
+  @override
+  String get settingsStorageDownloadsCardTitle => 'Downloads & Performance';
+
+  @override
+  String get settingsSecurityAccountsCardTitle =>
+      'Cloud Accounts & Credentials';
 }

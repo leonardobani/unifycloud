@@ -769,5 +769,16 @@
   "previewCacheDaysValue": "{days, plural, =1{يوم واحد} =2{يومان} few{{days} أيام} many{{days} يوماً} other{{days} يوم}}",
   "previewCacheMbValue": "{mb} ميغابايت",
   "previewCacheGbValue": "{gb} غيغابايت",
-  "autostartUpdateFailed": "تعذّر تحديث إعداد التشغيل عند بدء النظام. تحقق من أذونات العمل في الخلفية وحاول مرة أخرى."
+  "autostartUpdateFailed": "تعذّر تحديث إعداد التشغيل عند بدء النظام. تحقق من أذونات العمل في الخلفية وحاول مرة أخرى.",
+  "settingsStorageAndCache": "التخزين والتنزيلات والذاكرة المؤقتة",
+  "settingsStorageAndCacheSubtitle": "مجلد التنزيلات، التحميل المسبق للمجلدات، وذاكرة المعاينة",
+  "settingsFilesCategorySubtitle": "الملفات المخفية، الأقراص، اللوحان، الاختصارات والإيماءات",
+  "settingsNotificationsCategorySubtitle": "تنبيهات النقل والمزامنة والأخطاء",
+  "settingsSecurityCategorySubtitle": "قفل التطبيق، رمز PIN، البصمة وبيانات الحسابات السحابية",
+  "settingsAboutCategorySubtitle": "الإصدار، الترخيص، الويكي، الموقع الإلكتروني والدعم",
+  "settingsSearchHint": "ابحث في الإعدادات...",
+  "settingsSearchEmpty": "لا توجد إعدادات تطابق بحثك",
+  "settingsThemeCardTitle": "المظهر",
+  "settingsStorageDownloadsCardTitle": "التنزيلات والأداء",
+  "settingsSecurityAccountsCardTitle": "الحسابات السحابية وبيانات الاعتماد"
 }

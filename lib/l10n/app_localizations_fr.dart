@@ -2793,4 +2793,45 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get autostartUpdateFailed =>
       'Impossible de modifier le démarrage automatique. Vérifiez les autorisations d\'arrière-plan et réessayez.';
+
+  @override
+  String get settingsStorageAndCache => 'Stockage, Téléchargements et Cache';
+
+  @override
+  String get settingsStorageAndCacheSubtitle =>
+      'Dossier de téléchargement, préchargement et cache d\'aperçus';
+
+  @override
+  String get settingsFilesCategorySubtitle =>
+      'Fichiers cachés, lecteurs, double volet, raccourcis et gestes';
+
+  @override
+  String get settingsNotificationsCategorySubtitle =>
+      'Alertes de transferts, synchronisation et erreurs';
+
+  @override
+  String get settingsSecurityCategorySubtitle =>
+      'Verrouillage, PIN, biométrie et identifiants cloud';
+
+  @override
+  String get settingsAboutCategorySubtitle =>
+      'Version, licence, wiki, site web et soutien';
+
+  @override
+  String get settingsSearchHint => 'Rechercher un paramètre...';
+
+  @override
+  String get settingsSearchEmpty =>
+      'Aucun paramètre ne correspond à votre recherche';
+
+  @override
+  String get settingsThemeCardTitle => 'Thème';
+
+  @override
+  String get settingsStorageDownloadsCardTitle =>
+      'Téléchargements et Performances';
+
+  @override
+  String get settingsSecurityAccountsCardTitle =>
+      'Comptes Cloud et Identifiants';
 }

@@ -769,5 +769,16 @@
   "previewCacheDaysValue": "{days, plural, =1{1 giorno} other{{days} giorni}}",
   "previewCacheMbValue": "{mb} MB",
   "previewCacheGbValue": "{gb} GB",
-  "autostartUpdateFailed": "Impossibile aggiornare l'avvio automatico. Controlla i permessi di esecuzione in background e riprova."
+  "autostartUpdateFailed": "Impossibile aggiornare l'avvio automatico. Controlla i permessi di esecuzione in background e riprova.",
+  "settingsStorageAndCache": "Archiviazione, Download e Cache",
+  "settingsStorageAndCacheSubtitle": "Cartella download, precaricamento sottocartelle e cache anteprime",
+  "settingsFilesCategorySubtitle": "File nascosti, unità, doppio pannello, scorciatoie e gesti",
+  "settingsNotificationsCategorySubtitle": "Avvisi su trasferimenti, sincronizzazioni ed errori",
+  "settingsSecurityCategorySubtitle": "Blocco app, PIN, biometria e credenziali cloud",
+  "settingsAboutCategorySubtitle": "Versione, licenza, wiki, sito web e supporto",
+  "settingsSearchHint": "Cerca impostazioni...",
+  "settingsSearchEmpty": "Nessuna impostazione corrisponde alla ricerca",
+  "settingsThemeCardTitle": "Tema",
+  "settingsStorageDownloadsCardTitle": "Download e Prestazioni",
+  "settingsSecurityAccountsCardTitle": "Account Cloud e Credenziali"
 }

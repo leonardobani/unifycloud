@@ -769,5 +769,16 @@
   "previewCacheDaysValue": "{days, plural, =1{1 dzień} other{{days} dni}}",
   "previewCacheMbValue": "{mb} MB",
   "previewCacheGbValue": "{gb} GB",
-  "autostartUpdateFailed": "Nie udało się zmienić uruchamiania przy starcie. Sprawdź uprawnienia działania w tle i spróbuj ponownie."
+  "autostartUpdateFailed": "Nie udało się zmienić uruchamiania przy starcie. Sprawdź uprawnienia działania w tle i spróbuj ponownie.",
+  "settingsStorageAndCache": "Pamięć, Pobieranie i Pamięć podręczna",
+  "settingsStorageAndCacheSubtitle": "Folder pobierania, wstępne ładowanie podfolderów i pamięć podglądów",
+  "settingsFilesCategorySubtitle": "Ukryte pliki, dyski, dwa panele, skróty i gesty",
+  "settingsNotificationsCategorySubtitle": "Powiadomienia o transferach, synchronizacji i błędach",
+  "settingsSecurityCategorySubtitle": "Blokada aplikacji, PIN, biometria i dane logowania",
+  "settingsAboutCategorySubtitle": "Wersja, licencja, wiki, strona WWW i wsparcie",
+  "settingsSearchHint": "Szukaj ustawień...",
+  "settingsSearchEmpty": "Brak ustawień pasujących do wyszukiwania",
+  "settingsThemeCardTitle": "Motyw",
+  "settingsStorageDownloadsCardTitle": "Pobieranie i Wydajność",
+  "settingsSecurityAccountsCardTitle": "Konta w Chmurze i Dane logowania"
 }

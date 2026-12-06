@@ -866,6 +866,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      // Open Security category in Settings
+      await tester.tap(
+        find.byKey(const ValueKey('settings_category_security')),
+      );
+      await tester.pumpAndSettle();
+
       // Enable App Lock -> opens setup dialog
       final appLockTile = find.text('App Lock (PIN / Biometrics)');
       await tester.ensureVisible(appLockTile);

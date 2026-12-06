@@ -2774,4 +2774,43 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get autostartUpdateFailed =>
       'Impossibile aggiornare l\'avvio automatico. Controlla i permessi di esecuzione in background e riprova.';
+
+  @override
+  String get settingsStorageAndCache => 'Archiviazione, Download e Cache';
+
+  @override
+  String get settingsStorageAndCacheSubtitle =>
+      'Cartella download, precaricamento sottocartelle e cache anteprime';
+
+  @override
+  String get settingsFilesCategorySubtitle =>
+      'File nascosti, unità, doppio pannello, scorciatoie e gesti';
+
+  @override
+  String get settingsNotificationsCategorySubtitle =>
+      'Avvisi su trasferimenti, sincronizzazioni ed errori';
+
+  @override
+  String get settingsSecurityCategorySubtitle =>
+      'Blocco app, PIN, biometria e credenziali cloud';
+
+  @override
+  String get settingsAboutCategorySubtitle =>
+      'Versione, licenza, wiki, sito web e supporto';
+
+  @override
+  String get settingsSearchHint => 'Cerca impostazioni...';
+
+  @override
+  String get settingsSearchEmpty =>
+      'Nessuna impostazione corrisponde alla ricerca';
+
+  @override
+  String get settingsThemeCardTitle => 'Tema';
+
+  @override
+  String get settingsStorageDownloadsCardTitle => 'Download e Prestazioni';
+
+  @override
+  String get settingsSecurityAccountsCardTitle => 'Account Cloud e Credenziali';
 }

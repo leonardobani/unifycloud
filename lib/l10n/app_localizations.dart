@@ -4725,6 +4725,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not update launch-at-startup setting. Check desktop background permissions and try again.'**
   String get autostartUpdateFailed;
+
+  /// Category title for storage, download folder, prefetch, and preview cache settings.
+  ///
+  /// In en, this message translates to:
+  /// **'Storage, Downloads & Cache'**
+  String get settingsStorageAndCache;
+
+  /// Category subtitle for Storage, Downloads & Cache settings.
+  ///
+  /// In en, this message translates to:
+  /// **'Download folder, subfolder preloading, and preview cache'**
+  String get settingsStorageAndCacheSubtitle;
+
+  /// Category subtitle for Files & Exploration settings.
+  ///
+  /// In en, this message translates to:
+  /// **'Hidden files, mounts, dual-pane, shortcuts, and gestures'**
+  String get settingsFilesCategorySubtitle;
+
+  /// Category subtitle for Notifications settings.
+  ///
+  /// In en, this message translates to:
+  /// **'Transfer, sync, and error alert preferences'**
+  String get settingsNotificationsCategorySubtitle;
+
+  /// Category subtitle for Security & Encryption settings.
+  ///
+  /// In en, this message translates to:
+  /// **'App Lock, PIN, biometrics, and cloud credentials'**
+  String get settingsSecurityCategorySubtitle;
+
+  /// Category subtitle for About UnifyCloud settings.
+  ///
+  /// In en, this message translates to:
+  /// **'Version, license, wiki, website, and support'**
+  String get settingsAboutCategorySubtitle;
+
+  /// Placeholder hint text in the Settings search bar.
+  ///
+  /// In en, this message translates to:
+  /// **'Search settings...'**
+  String get settingsSearchHint;
+
+  /// Empty state label when a Settings search query yields no matches.
+  ///
+  /// In en, this message translates to:
+  /// **'No settings match your search'**
+  String get settingsSearchEmpty;
+
+  /// Sub-card header for Theme mode and color preset inside the Appearance settings section.
+  ///
+  /// In en, this message translates to:
+  /// **'Theme'**
+  String get settingsThemeCardTitle;
+
+  /// Sub-card header for download path and subfolder preloading inside the Storage settings section.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloads & Performance'**
+  String get settingsStorageDownloadsCardTitle;
+
+  /// Sub-card header for cloud account sync and credential wipe actions inside the Security settings section.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloud Accounts & Credentials'**
+  String get settingsSecurityAccountsCardTitle;
 }
 
 class _AppLocalizationsDelegate

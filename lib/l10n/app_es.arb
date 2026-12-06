@@ -769,5 +769,16 @@
   "previewCacheDaysValue": "{days, plural, =1{1 día} other{{days} días}}",
   "previewCacheMbValue": "{mb} MB",
   "previewCacheGbValue": "{gb} GB",
-  "autostartUpdateFailed": "No se pudo actualizar el inicio automático. Comprueba los permisos en segundo plano e inténtalo de nuevo."
+  "autostartUpdateFailed": "No se pudo actualizar el inicio automático. Comprueba los permisos en segundo plano e inténtalo de nuevo.",
+  "settingsStorageAndCache": "Almacenamiento, Descargas y Caché",
+  "settingsStorageAndCacheSubtitle": "Carpeta de descargas, precarga de subcarpetas y caché de vistas previas",
+  "settingsFilesCategorySubtitle": "Archivos ocultos, discos, doble panel, accesos rápidos y gestos",
+  "settingsNotificationsCategorySubtitle": "Alertas de transferencias, sincronización y errores",
+  "settingsSecurityCategorySubtitle": "Bloqueo, PIN, biometría y credenciales de la nube",
+  "settingsAboutCategorySubtitle": "Versión, licencia, wiki, sitio web y apoyo",
+  "settingsSearchHint": "Buscar ajustes...",
+  "settingsSearchEmpty": "Ningún ajuste coincide con tu búsqueda",
+  "settingsThemeCardTitle": "Tema",
+  "settingsStorageDownloadsCardTitle": "Descargas y Rendimiento",
+  "settingsSecurityAccountsCardTitle": "Cuentas en la Nube y Credenciales"
 }
