@@ -1,0 +1,4 @@
+- Zero-full-download file thumbnails across Explorer and Global Search for images, PDFs, Office docs, and videos, with 3 data-saving modes (Off, Wi-Fi & Local, Always).
+- Reorganized Settings into 7 adaptive sub-screens with instant live search.
+- Fixed Android notification icons with rounded UnifyCloud icons and R8 keep rules.
+- Improved desktop tray icon, Linux left-click behavior, and Flatpak/desktop autostart.

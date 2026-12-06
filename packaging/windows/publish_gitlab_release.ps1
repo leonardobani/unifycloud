@@ -13,7 +13,7 @@
     This powers the automatic "latest" download buttons on https://leonardobani.gitlab.io/unifycloud/.
 
 .PARAMETER Tag
-    Git tag for the release (e.g. "v2.0.0"). The tag must already be pushed to GitLab.
+    Git tag for the release (e.g. "v2.1.0"). The tag must already be pushed to GitLab.
 
 .PARAMETER Token
     GitLab Personal Access Token with 'api' scope. Defaults to $env:GITLAB_TOKEN.
@@ -26,7 +26,7 @@
 
 .EXAMPLE
     $env:GITLAB_TOKEN = "glpat-..."
-    .\packaging\windows\publish_gitlab_release.ps1 -Tag v2.0.0
+    .\packaging\windows\publish_gitlab_release.ps1 -Tag v2.1.0
 #>
 [CmdletBinding()]
 param(

@@ -454,7 +454,7 @@
   "@aboutUnifyCloud": {
     "description": "Localized message for about unify cloud."
   },
-  "appVersion": "App Version: 2.0.0",
+  "appVersion": "App Version: 2.1.0",
   "@appVersion": {
     "description": "Localized message for app version."
   },

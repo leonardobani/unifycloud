@@ -1,0 +1,4 @@
+- Miniature dei file senza download completo in Esplora File e Ricerca Globale (immagini, PDF, documenti Office, video) con 3 modalità di risparmio dati (Off, Wi-Fi e Locale, Sempre).
+- Impostazioni riorganizzate in 7 sotto-schermate adattive con ricerca istantanea.
+- Icone di notifica Android arrotondate con regole R8 keep.
+- Migliorata l'icona tray desktop, il clic sinistro su Linux e l'avvio automatico Flatpak/desktop.

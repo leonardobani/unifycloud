@@ -365,7 +365,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get aboutUnifyCloud => 'About UnifyCloud';
 
   @override
-  String get appVersion => 'App Version: 2.0.0';
+  String get appVersion => 'App Version: 2.1.0';
 
   @override
   String get developerInfo => 'Developer: Leonardo Bani (@leonardobani)';

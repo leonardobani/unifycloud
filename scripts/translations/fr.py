@@ -129,7 +129,7 @@ translations = {
     "clearCredentialsDialogContent": "Êtes-vous sûr de vouloir supprimer tous les identifiants enregistrés ? Vous devrez reconnecter vos comptes cloud.",
     "clearCredentialsSuccess": "Identifiants supprimés avec succès",
     "aboutUnifyCloud": "À propos d'UnifyCloud",
-    "appVersion": "Version de l'application : 2.0.0",
+    "appVersion": "Version de l'application : 2.1.0",
     "developerInfo": "Développeur : Leonardo Bani (@leonardobani)",
     "engineInfo": "Moteur : Rclone v1.75.1 CGO (Go 1.26+ / C FFI)",
     "frameworkInfo": "Framework : Flutter (Material 3 Responsive)",

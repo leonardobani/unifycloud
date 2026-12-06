@@ -34,7 +34,7 @@ final bugReportServiceProvider = Provider<BugReportService>((ref) {
 
 /// Sanitizes error diagnostics and builds pre-filled GitLab issue reports.
 class BugReportService {
-  static const String appVersion = '2.0.0+4';
+  static const String appVersion = '2.1.0+5';
   static const String gitlabNewIssueUrl =
       'https://gitlab.com/leonardobani/unifycloud/-/issues/new';
 

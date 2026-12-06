@@ -61,7 +61,7 @@ modules:
     sources:
       - type: git
         url: https://gitlab.com/leonardobani/unifycloud.git
-        tag: v2.0.0
+        tag: v2.1.0
         commit: 7a3a0e6835172157007a11d9afad6b9f017c415f
         x-checker-data:
           type: git

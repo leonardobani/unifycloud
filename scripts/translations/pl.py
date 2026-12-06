@@ -124,7 +124,7 @@ translations = {
     "clearCredentialsDialogContent": "Czy na pewno chcesz usunąć wszystkie zapisane konta? Konieczne będzie ponowne zalogowanie.",
     "clearCredentialsSuccess": "Pomyślnie wyczyszczono poświadczenia",
     "aboutUnifyCloud": "O UnifyCloud",
-    "appVersion": "Wersja aplikacji: 2.0.0",
+    "appVersion": "Wersja aplikacji: 2.1.0",
     "developerInfo": "Twórca: Leonardo Bani (@leonardobani)",
     "engineInfo": "Silnik: Rclone v1.75.1 CGO (Go 1.26+ / C FFI)",
     "frameworkInfo": "Framework: Flutter (Material 3 Responsive)",

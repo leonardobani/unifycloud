@@ -65,11 +65,11 @@ Test both the installer and the portable ZIP inside your VM before publishing.
 
 ## 4. Publish to GitLab Releases (Updates Website Downloads Automatically)
 
-1. Push your version tag to GitLab (e.g. `git tag v2.0.0 && git push origin v2.0.0`).
+1. Push your version tag to GitLab (e.g. `git tag v2.1.0 && git push origin v2.1.0`).
 2. Create a GitLab Personal Access Token with the `api` scope (or reuse an existing release token) and run:
    ```powershell
    $env:GITLAB_TOKEN = "glpat-xxxxxxxxxxxxxxxxxxxx"
-   .\packaging\windows\publish_gitlab_release.ps1 -Tag v2.0.0
+   .\packaging\windows\publish_gitlab_release.ps1 -Tag v2.1.0
    ```
 
 The script uploads all three files to your **GitLab Generic Package Registry** and attaches fixed direct-download permalinks (`/UnifyCloud-Setup-x64.exe`, `/unifycloud-windows-x64.zip`, `/SHA256SUMS.txt`) to the GitLab Release. The **Download for Windows** buttons on [leonardobani.gitlab.io/unifycloud](https://leonardobani.gitlab.io/unifycloud/) automatically resolve to the latest release with no website edits needed.

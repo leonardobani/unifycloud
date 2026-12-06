@@ -66,6 +66,17 @@
   </branding>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.1.0" date="2026-12-06">
+      <description>
+        <p>Feature release introducing zero-full-download file thumbnails, a redesigned Settings hub, and desktop/Android polish:</p>
+        <ul>
+          <li>Zero-full-download file thumbnail system across File Explorer and Global Search for images, PDFs, Office docs, and videos, with server-side thumbnail APIs, 64 KB EXIF range reads, native rendering, disk caching, and 3 data-saving modes (Off, Wi-Fi &amp; Local, Always).</li>
+          <li>Reorganized Settings into 7 adaptive sub-screens with instant live search across all preferences.</li>
+          <li>Monochrome cross-platform tray icon with template tinting, Linux tray left-click fixes, and improved Flatpak/desktop autostart support.</li>
+          <li>Rounded Android notification icons with R8 keep rules and updated Flathub screenshots.</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.0.0" date="2026-12-03">
       <description>
         <p>Major release featuring every capability added since 1.0.0:</p>

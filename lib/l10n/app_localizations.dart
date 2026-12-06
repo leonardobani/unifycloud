@@ -775,7 +775,7 @@ abstract class AppLocalizations {
   /// Localized message for app version.
   ///
   /// In en, this message translates to:
-  /// **'App Version: 2.0.0'**
+  /// **'App Version: 2.1.0'**
   String get appVersion;
 
   /// Localized message for developer info.

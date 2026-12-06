@@ -1,6 +1,6 @@
 # Welcome to the UnifyCloud Wiki ☁️
 
-> **Latest Release:** **v2.0.0** — [View Releases & Downloads](https://gitlab.com/leonardobani/unifycloud/-/releases)
+> **Latest Release:** **v2.1.0** — [View Releases & Downloads](https://gitlab.com/leonardobani/unifycloud/-/releases)
 
 **UnifyCloud** is a free and open-source (GPL-3.0), cross-platform multi-cloud storage manager and automated synchronization suite. Built with **Flutter (Material 3)** and powered by an embedded native **Go (Rclone)** engine via high-performance **Dart C-FFI**, UnifyCloud unifies your scattered cloud accounts, encrypted vaults, and local/external device disks into one fast, privacy-first application.
 

@@ -111,7 +111,7 @@
   "clearCredentialsDialogContent": "¿Estás seguro de que deseas eliminar todas las credenciales guardadas? Tendrás que volver a conectar tus cuentas.",
   "clearCredentialsSuccess": "Credenciales eliminadas con éxito",
   "aboutUnifyCloud": "Acerca de UnifyCloud",
-  "appVersion": "Versión de la app: 2.0.0",
+  "appVersion": "Versión de la app: 2.1.0",
   "developerInfo": "Desarrollador: Leonardo Bani (@leonardobani)",
   "engineInfo": "Motor: Rclone v1.75.1 CGO (Go 1.26+ / C FFI)",
   "frameworkInfo": "Framework: Flutter (Material 3 Responsive)",

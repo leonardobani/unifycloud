@@ -166,7 +166,7 @@ Gestire le chiavi API dei provider, la sicurezza dei token (integrazione con Key
 |  ASPETTO & APPLICAZIONE                                                       |
 |  • Tema: ( ) Chiaro  (•) Scuro  ( ) Segui Sistema                             |
 |  • Lingua: Italiano (IT)                                                      |
-|  • Versione: 2.0.0 (Core Rclone Go: v1.75.1)                                 |
+|  • Versione: 2.1.0 (Core Rclone Go: v1.75.1)                                 |
 +-------------------------------------------------------------------------------+
 ```
 

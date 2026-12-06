@@ -129,7 +129,7 @@ translations = {
     "clearCredentialsDialogContent": "هل أنت متأكد من رغبتك في حذف كافة بيانات الاعتماد المحفوظة؟ سيتعين عليك إعادة ربط حساباتك.",
     "clearCredentialsSuccess": "تم حذف بيانات الاعتماد بنجاح",
     "aboutUnifyCloud": "حول UnifyCloud",
-    "appVersion": "إصدار التطبيق: 2.0.0",
+    "appVersion": "إصدار التطبيق: 2.1.0",
     "developerInfo": "المطور: Leonardo Bani (@leonardobani)",
     "engineInfo": "المحرك: Rclone v1.75.1 CGO (Go 1.26+ / C FFI)",
     "frameworkInfo": "إطار العمل: Flutter (Material 3 متجاوب)",
