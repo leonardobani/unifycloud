@@ -32,8 +32,32 @@
   </provides>
   <screenshots>
     <screenshot type="default">
-      <caption>Unified multi-cloud dashboard on Linux</caption>
-      <image type="source">https://gitlab.com/leonardobani/unifycloud/-/raw/master/packaging/flatpak/screenshots/home.png</image>
+      <caption>Unified multi-cloud dashboard with storage overview and pinned items</caption>
+      <image type="source" width="3072" height="1664">https://gitlab.com/leonardobani/unifycloud/-/raw/master/packaging/flatpak/screenshots/home.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Multi-cloud dashboard in dark theme</caption>
+      <image type="source" width="3072" height="1664">https://gitlab.com/leonardobani/unifycloud/-/raw/master/packaging/flatpak/screenshots/home-dark.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>File explorer with quick cross-cloud copy, move, and sharing actions</caption>
+      <image type="source" width="3072" height="1664">https://gitlab.com/leonardobani/unifycloud/-/raw/master/packaging/flatpak/screenshots/explorer.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Global search across connected cloud accounts and local disks</caption>
+      <image type="source" width="3072" height="1664">https://gitlab.com/leonardobani/unifycloud/-/raw/master/packaging/flatpak/screenshots/global-search.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Configure incremental backup, mirror, and two-way sync rules</caption>
+      <image type="source" width="3072" height="1664">https://gitlab.com/leonardobani/unifycloud/-/raw/master/packaging/flatpak/screenshots/sync-rule.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Sync and backup rules overview</caption>
+      <image type="source" width="3072" height="1664">https://gitlab.com/leonardobani/unifycloud/-/raw/master/packaging/flatpak/screenshots/sync.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Customizable exploration, dual-pane commander, and preview cache settings</caption>
+      <image type="source" width="3072" height="1664">https://gitlab.com/leonardobani/unifycloud/-/raw/master/packaging/flatpak/screenshots/settings.png</image>
     </screenshot>
   </screenshots>
   <branding>
