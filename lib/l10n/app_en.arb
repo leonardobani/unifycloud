@@ -3849,5 +3849,33 @@
   "settingsSecurityAccountsCardTitle": "Cloud Accounts & Credentials",
   "@settingsSecurityAccountsCardTitle": {
     "description": "Sub-card header for cloud account sync and credential wipe actions inside the Security settings section."
+  },
+  "fileThumbnailsTitle": "File thumbnails",
+  "@fileThumbnailsTitle": {
+    "description": "Settings row title controlling visual file thumbnails (miniatures) for photos, PDFs, and media."
+  },
+  "thumbnailModeOff": "Off",
+  "@thumbnailModeOff": {
+    "description": "Option disabling all file thumbnails."
+  },
+  "thumbnailModeWifiAndLocal": "Wi-Fi & local only",
+  "@thumbnailModeWifiAndLocal": {
+    "description": "Option enabling thumbnails on Wi-Fi and local storage while pausing remote fetches on mobile data."
+  },
+  "thumbnailModeAlways": "Always",
+  "@thumbnailModeAlways": {
+    "description": "Option enabling lightweight file thumbnails on all networks including mobile data."
+  },
+  "thumbnailModeOffDesc": "Shows file icons only. Saves mobile data and battery.",
+  "@thumbnailModeOffDesc": {
+    "description": "Subtitle when file thumbnails are disabled."
+  },
+  "thumbnailModeWifiAndLocalDesc": "Loads lightweight previews (~15–30 KB) for photos, PDFs, and media without full downloads. Paused on mobile data.",
+  "@thumbnailModeWifiAndLocalDesc": {
+    "description": "Subtitle when file thumbnails are enabled for Wi-Fi and local files only."
+  },
+  "thumbnailModeAlwaysDesc": "Loads lightweight previews (~15–30 KB) for photos, PDFs, and media on all connections, including mobile data.",
+  "@thumbnailModeAlwaysDesc": {
+    "description": "Subtitle when file thumbnails are always enabled."
   }
 }

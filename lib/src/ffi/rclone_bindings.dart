@@ -490,6 +490,39 @@ class RcloneBindings {
           int,
         )
       >();
+
+  ffi.Pointer<ffi.Char> GetThumbnail(
+    ffi.Pointer<ffi.Char> remote,
+    ffi.Pointer<ffi.Char> filePath,
+    ffi.Pointer<ffi.Char> fileID,
+    int maxSize,
+    int allowRangeFallback,
+  ) {
+    return _GetThumbnail(remote, filePath, fileID, maxSize, allowRangeFallback);
+  }
+
+  late final _GetThumbnailPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Int,
+            ffi.Int,
+          )
+        >
+      >('GetThumbnail');
+  late final _GetThumbnail =
+      _GetThumbnailPtr.asFunction<
+        ffi.Pointer<ffi.Char> Function(
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          int,
+        )
+      >();
 }
 
 typedef GoChan = ffi.Pointer<ffi.Void>;

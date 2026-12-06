@@ -780,5 +780,12 @@
   "settingsSearchEmpty": "Ningún ajuste coincide con tu búsqueda",
   "settingsThemeCardTitle": "Tema",
   "settingsStorageDownloadsCardTitle": "Descargas y Rendimiento",
-  "settingsSecurityAccountsCardTitle": "Cuentas en la Nube y Credenciales"
+  "settingsSecurityAccountsCardTitle": "Cuentas en la Nube y Credenciales",
+  "fileThumbnailsTitle": "Miniaturas de archivos",
+  "thumbnailModeOff": "Desactivadas",
+  "thumbnailModeWifiAndLocal": "Solo Wi-Fi y locales",
+  "thumbnailModeAlways": "Siempre",
+  "thumbnailModeOffDesc": "Muestra solo iconos de archivos. Ahorra datos móviles y batería.",
+  "thumbnailModeWifiAndLocalDesc": "Carga vistas previas ligeras (~15–30 KB) de fotos, PDF y medios sin descargar el archivo completo. En pausa con datos móviles.",
+  "thumbnailModeAlwaysDesc": "Carga vistas previas ligeras (~15–30 KB) de fotos, PDF y medios en todas las conexiones, incluidos los datos móviles."
 }

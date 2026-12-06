@@ -110,6 +110,28 @@ String prefetchModeDesc(NavigationPrefetchMode mode, AppLocalizations l10n) {
   }
 }
 
+String thumbnailModeLabel(ThumbnailMode mode, AppLocalizations l10n) {
+  switch (mode) {
+    case ThumbnailMode.off:
+      return l10n.thumbnailModeOff;
+    case ThumbnailMode.wifiAndLocal:
+      return l10n.thumbnailModeWifiAndLocal;
+    case ThumbnailMode.always:
+      return l10n.thumbnailModeAlways;
+  }
+}
+
+String thumbnailModeDesc(ThumbnailMode mode, AppLocalizations l10n) {
+  switch (mode) {
+    case ThumbnailMode.off:
+      return l10n.thumbnailModeOffDesc;
+    case ThumbnailMode.wifiAndLocal:
+      return l10n.thumbnailModeWifiAndLocalDesc;
+    case ThumbnailMode.always:
+      return l10n.thumbnailModeAlwaysDesc;
+  }
+}
+
 String sidebarShortcutLabel(SidebarShortcut shortcut, AppLocalizations l10n) {
   switch (shortcut) {
     case SidebarShortcut.globalSearch:

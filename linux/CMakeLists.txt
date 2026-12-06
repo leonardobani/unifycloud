@@ -69,9 +69,9 @@ set(GO_LIB_OUTPUT "${GO_BACKEND_DIR}/${GO_LIB_NAME}")
 if(GO_EXECUTABLE)
   add_custom_command(
     OUTPUT "${GO_LIB_OUTPUT}"
-    COMMAND ${GO_EXECUTABLE} build "-ldflags=-s -w" -buildmode=c-shared -o "${GO_LIB_OUTPUT}" main.go
+    COMMAND ${GO_EXECUTABLE} build "-ldflags=-s -w" -buildmode=c-shared -o "${GO_LIB_OUTPUT}" .
     WORKING_DIRECTORY "${GO_BACKEND_DIR}"
-    DEPENDS "${GO_BACKEND_DIR}/main.go"
+    DEPENDS "${GO_BACKEND_DIR}/main.go" "${GO_BACKEND_DIR}/thumbnails.go" "${GO_BACKEND_DIR}/go.mod"
     COMMENT "Building Go Rclone shared library for Linux (${GO_LIB_OUTPUT})"
     VERBATIM
   )

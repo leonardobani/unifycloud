@@ -2789,4 +2789,23 @@ func ClearSearch(jobId *C.char) *C.char {
 	})
 }
 
+//export GetThumbnail
+func GetThumbnail(remote *C.char, filePath *C.char, fileID *C.char, maxSize C.int, allowRangeFallback C.int) *C.char {
+	rem := ""
+	if remote != nil {
+		rem = C.GoString(remote)
+	}
+	fp := ""
+	if filePath != nil {
+		fp = C.GoString(filePath)
+	}
+	fid := ""
+	if fileID != nil {
+		fid = C.GoString(fileID)
+	}
+	return safeCResponse(func() Response {
+		return GetThumbnailInternal(rem, fp, fid, int(maxSize), allowRangeFallback != 0)
+	})
+}
+
 func main() {}

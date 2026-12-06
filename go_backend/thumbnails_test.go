@@ -1,0 +1,491 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rclone/rclone/fs/config/obscure"
+)
+
+func sampleValidJPEG(size int) []byte {
+	if size < 40 {
+		size = 40
+	}
+	b := make([]byte, size)
+	b[0] = 0xFF
+	b[1] = 0xD8
+	b[2] = 0xFF
+	b[3] = 0xE0
+	b[size-2] = 0xFF
+	b[size-1] = 0xD9
+	return b
+}
+
+func sampleValidPNG() []byte {
+	return []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D}
+}
+
+func validTestOAuthTokenJSON() string {
+	tok := map[string]interface{}{
+		"access_token": "test-access-token",
+		"token_type":   "Bearer",
+		"expiry":       time.Now().Add(2 * time.Hour).UTC().Format(time.RFC3339),
+	}
+	b, _ := json.Marshal(tok)
+	return string(b)
+}
+
+func buildTestJpegWithExifThumb(order binary.ByteOrder, embeddedThumb []byte) []byte {
+	// Build minimal TIFF payload:
+	// [0..8]   header: II/MM + 42 + IFD0 offset (8)
+	// [8..10]  IFD0 count = 0
+	// [10..14] nextIFD (IFD1) offset = 14
+	// [14..16] IFD1 count = 2
+	// [16..28] Tag 0x0201 (JPEGInterchangeFormat) = 44
+	// [28..40] Tag 0x0202 (JPEGInterchangeFormatLength) = len(embeddedThumb)
+	// [40..44] IFD1 next offset = 0
+	// [44..]   embeddedThumb
+	thumbOffset := uint32(44)
+	tiff := make([]byte, int(thumbOffset)+len(embeddedThumb))
+	if order == binary.LittleEndian {
+		tiff[0], tiff[1] = 'I', 'I'
+	} else {
+		tiff[0], tiff[1] = 'M', 'M'
+	}
+	order.PutUint16(tiff[2:4], 42)
+	order.PutUint32(tiff[4:8], 8)
+
+	// IFD0: 0 entries, next IFD = 14
+	order.PutUint16(tiff[8:10], 0)
+	order.PutUint32(tiff[10:14], 14)
+
+	// IFD1: 2 entries
+	order.PutUint16(tiff[14:16], 2)
+	// Entry 1: tag 0x0201, type LONG(4), count 1, value thumbOffset
+	order.PutUint16(tiff[16:18], 0x0201)
+	order.PutUint16(tiff[18:20], 4)
+	order.PutUint32(tiff[20:24], 1)
+	order.PutUint32(tiff[24:28], thumbOffset)
+	// Entry 2: tag 0x0202, type LONG(4), count 1, value len(embeddedThumb)
+	order.PutUint16(tiff[28:30], 0x0202)
+	order.PutUint16(tiff[30:32], 4)
+	order.PutUint32(tiff[32:36], 1)
+	order.PutUint32(tiff[36:40], uint32(len(embeddedThumb)))
+	// Next IFD = 0
+	order.PutUint32(tiff[40:44], 0)
+	copy(tiff[44:], embeddedThumb)
+
+	app1Payload := append([]byte{'E', 'x', 'i', 'f', 0x00, 0x00}, tiff...)
+	segLen := uint16(len(app1Payload) + 2)
+
+	var out bytes.Buffer
+	out.Write([]byte{0xFF, 0xD8, 0xFF, 0xE1})
+	var lenBytes [2]byte
+	binary.BigEndian.PutUint16(lenBytes[:], segLen)
+	out.Write(lenBytes[:])
+	out.Write(app1Payload)
+	// Append SOS marker + dummy full image body
+	out.Write([]byte{0xFF, 0xDA, 0x00, 0x08, 0x01, 0x02, 0x03, 0x04, 0xFF, 0xD9})
+	return out.Bytes()
+}
+
+func TestExtractExifJpegThumbnail_LittleAndBigEndian(t *testing.T) {
+	expected := sampleValidJPEG(64)
+
+	for _, tc := range []struct {
+		name  string
+		order binary.ByteOrder
+	}{
+		{"little-endian II", binary.LittleEndian},
+		{"big-endian MM", binary.BigEndian},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			jpegData := buildTestJpegWithExifThumb(tc.order, expected)
+			got, ok := extractExifJpegThumbnail(jpegData)
+			if !ok {
+				t.Fatalf("expected EXIF thumbnail to be extracted for %s", tc.name)
+			}
+			if !bytes.Equal(got, expected) {
+				t.Fatalf("extracted thumbnail bytes mismatch: got %d bytes, want %d bytes", len(got), len(expected))
+			}
+		})
+	}
+}
+
+func TestExtractExifJpegThumbnail_RejectsNonJpegAndCorrupt(t *testing.T) {
+	if _, ok := extractExifJpegThumbnail([]byte("<html>not a jpeg</html>")); ok {
+		t.Fatal("expected HTML payload to be rejected")
+	}
+	if _, ok := extractExifJpegThumbnail(sampleValidJPEG(40)); ok {
+		t.Fatal("expected JPEG without APP1 Exif to return false")
+	}
+}
+
+func TestEscapeDropboxHeaderJSON(t *testing.T) {
+	raw := `{"path":"/Foto caffè 🏖️.jpg"}`
+	escaped := escapeDropboxHeaderJSON(raw)
+	if !strings.Contains(escaped, `\u00e8`) {
+		t.Fatalf("expected accented character to be \\uXXXX escaped, got: %s", escaped)
+	}
+	if !strings.Contains(escaped, `\ud83c\udfd6`) {
+		t.Fatalf("expected emoji to be UTF-16 surrogate escaped, got: %s", escaped)
+	}
+	for i := 0; i < len(escaped); i++ {
+		if escaped[i] > 0x7F {
+			t.Fatalf("escaped header must be pure ASCII, found byte 0x%x", escaped[i])
+		}
+	}
+}
+
+func TestBuildNextcloudPreviewURL(t *testing.T) {
+	got, ok := buildNextcloudPreviewURL("https://cloud.example.com/nextcloud/remote.php/dav/files/alice/Work", "Photos/cat.jpg", 256)
+	if !ok {
+		t.Fatal("expected Nextcloud preview URL to build cleanly")
+	}
+	if !strings.HasPrefix(got, "https://cloud.example.com/nextcloud/index.php/core/preview?") {
+		t.Fatalf("unexpected Nextcloud preview base URL: %s", got)
+	}
+	if !strings.Contains(got, "file=%2FWork%2FPhotos%2Fcat.jpg") {
+		t.Fatalf("expected combined subpath in query, got: %s", got)
+	}
+	if !strings.Contains(got, "x=256") || !strings.Contains(got, "y=256") || !strings.Contains(got, "a=true") {
+		t.Fatalf("expected x/y/a query params, got: %s", got)
+	}
+}
+
+func TestGetThumbnail_GoogleDrive_ResizesAndHandlesBearerFallback(t *testing.T) {
+	expectedThumb := sampleValidJPEG(96)
+	var gotThumbQuery string
+	var imgAttempts int
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/drive/v3/files/file123"):
+			if r.Header.Get("Authorization") != "Bearer test-access-token" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"hasThumbnail":  true,
+				"thumbnailLink": "http://" + r.Host + "/cdn/thumb=s220",
+			})
+		case strings.HasPrefix(r.URL.Path, "/cdn/thumb"):
+			imgAttempts++
+			gotThumbQuery = r.URL.Path
+			// Simulate Google CDN rejecting Authorization header on first try, succeeding unsigned.
+			if r.Header.Get("Authorization") != "" {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			w.Header().Set("Content-Type", "image/jpeg")
+			_, _ = w.Write(expectedThumb)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	prevBase := driveAPIBaseURL
+	driveAPIBaseURL = srv.URL
+	defer func() { driveAPIBaseURL = prevBase }()
+
+	mem := ensureMemStorageInstalled()
+	mem.ReplaceSection("test_gdrive_thumb", map[string]string{
+		"type":  "drive",
+		"token": validTestOAuthTokenJSON(),
+	})
+	defer mem.DeleteSection("test_gdrive_thumb")
+
+	resp := GetThumbnailInternal("test_gdrive_thumb", "Docs/report.pdf", "file123", 256, true)
+	if !resp.Success {
+		t.Fatalf("expected success, got error: %s", resp.Error)
+	}
+	res, ok := resp.Data.(ThumbnailResult)
+	if !ok {
+		t.Fatalf("unexpected data type: %T", resp.Data)
+	}
+	if res.Source != "drive" || res.MimeType != "image/jpeg" {
+		t.Fatalf("unexpected thumbnail result metadata: %+v", res)
+	}
+	decoded, err := base64.StdEncoding.DecodeString(res.BytesBase64)
+	if err != nil || !bytes.Equal(decoded, expectedThumb) {
+		t.Fatalf("decoded thumbnail bytes mismatch (err=%v)", err)
+	}
+	if gotThumbQuery != "/cdn/thumb=s256" {
+		t.Fatalf("expected =s220 to be resized to =s256, got %q", gotThumbQuery)
+	}
+	if imgAttempts != 2 {
+		t.Fatalf("expected 2 image fetch attempts (auth + unsigned fallback), got %d", imgAttempts)
+	}
+}
+
+func TestGetThumbnail_OneDrive_StripsAuthOnCrossHostRedirectAndFallsBackToMedium(t *testing.T) {
+	expectedThumb := sampleValidPNG()
+	var cdnSawAuth string
+
+	cdnSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cdnSawAuth = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(expectedThumb)
+	}))
+	defer cdnSrv.Close()
+
+	graphSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer test-access-token" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		// Reject custom c256x256 to exercise automatic fallback to medium.
+		if strings.Contains(r.URL.Path, "/thumbnails/0/c256x256/content") {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if r.URL.Path == "/v1.0/drives/drv1/items/itm9/thumbnails/0/medium/content" {
+			http.Redirect(w, r, cdnSrv.URL+"/img.png", http.StatusFound)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer graphSrv.Close()
+
+	prevGlobal := oneDriveGraphBase["global"]
+	oneDriveGraphBase["global"] = graphSrv.URL
+	defer func() { oneDriveGraphBase["global"] = prevGlobal }()
+
+	mem := ensureMemStorageInstalled()
+	mem.ReplaceSection("test_od_thumb", map[string]string{
+		"type":     "onedrive",
+		"drive_id": "drv1",
+		"token":    validTestOAuthTokenJSON(),
+	})
+	defer mem.DeleteSection("test_od_thumb")
+
+	resp := GetThumbnailInternal("test_od_thumb", "Videos/clip.mp4", "itm9", 256, true)
+	if !resp.Success {
+		t.Fatalf("expected success, got error: %s", resp.Error)
+	}
+	res := resp.Data.(ThumbnailResult)
+	if res.Source != "onedrive" || res.MimeType != "image/png" {
+		t.Fatalf("unexpected OneDrive thumbnail result: %+v", res)
+	}
+	if cdnSawAuth != "" {
+		t.Fatalf("expected Authorization header to be stripped on cross-host CDN redirect, got %q", cdnSawAuth)
+	}
+}
+
+func TestGetThumbnail_Dropbox_ImageSucceedsAndPdfSkipsWithoutNetwork(t *testing.T) {
+	expectedThumb := sampleValidJPEG(80)
+	var apiHits int
+	var receivedArg string
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		apiHits++
+		receivedArg = r.Header.Get("Dropbox-API-Arg")
+		if r.Header.Get("Authorization") != "Bearer test-access-token" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "image/jpeg")
+		_, _ = w.Write(expectedThumb)
+	}))
+	defer srv.Close()
+
+	prevURL := dropboxContentURL
+	dropboxContentURL = srv.URL
+	defer func() { dropboxContentURL = prevURL }()
+
+	mem := ensureMemStorageInstalled()
+	mem.ReplaceSection("test_dbx_thumb", map[string]string{
+		"type":  "dropbox",
+		"token": validTestOAuthTokenJSON(),
+	})
+	defer mem.DeleteSection("test_dbx_thumb")
+
+	// PDF must return unsupported immediately with 0 network requests.
+	pdfResp := GetThumbnailInternal("test_dbx_thumb", "Docs/manual.pdf", "", 256, true)
+	if !pdfResp.Success || pdfResp.Data.(ThumbnailResult).Source != "unsupported" {
+		t.Fatalf("expected Dropbox PDF to skip cleanly, got %+v", pdfResp)
+	}
+	if apiHits != 0 {
+		t.Fatalf("expected 0 network calls for Dropbox PDF, got %d", apiHits)
+	}
+
+	// Image with non-ASCII path should escape header and return thumbnail.
+	imgResp := GetThumbnailInternal("test_dbx_thumb", "Foto/caffè.jpg", "", 256, true)
+	if !imgResp.Success {
+		t.Fatalf("expected Dropbox image success, got error: %s", imgResp.Error)
+	}
+	res := imgResp.Data.(ThumbnailResult)
+	if res.Source != "dropbox" || res.MimeType != "image/jpeg" {
+		t.Fatalf("unexpected Dropbox result: %+v", res)
+	}
+	if !strings.Contains(receivedArg, `\u00e8`) || !strings.Contains(receivedArg, "w256h256") {
+		t.Fatalf("unexpected Dropbox-API-Arg header: %s", receivedArg)
+	}
+}
+
+func TestGetThumbnail_Nextcloud_BasicAuthAndHtmlRejection(t *testing.T) {
+	expectedThumb := sampleValidJPEG(72)
+	var serveHTML bool
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, pass, ok := r.BasicAuth()
+		if !ok || user != "alice" || pass != "s3cret" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if r.Header.Get("OCS-APIRequest") != "true" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if serveHTML {
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte("<html>login page</html>"))
+			return
+		}
+		w.Header().Set("Content-Type", "image/jpeg")
+		_, _ = w.Write(expectedThumb)
+	}))
+	defer srv.Close()
+
+	obscuredPass, err := obscure.Obscure("s3cret")
+	if err != nil {
+		t.Fatalf("obscure failed: %v", err)
+	}
+
+	mem := ensureMemStorageInstalled()
+	mem.ReplaceSection("test_nc_thumb", map[string]string{
+		"type":   "webdav",
+		"vendor": "nextcloud",
+		"url":    srv.URL + "/remote.php/dav/files/alice/",
+		"user":   "alice",
+		"pass":   obscuredPass,
+	})
+	defer mem.DeleteSection("test_nc_thumb")
+
+	resp := GetThumbnailInternal("test_nc_thumb", "Docs/invoice.pdf", "", 256, false)
+	if !resp.Success {
+		t.Fatalf("expected Nextcloud success, got error: %s", resp.Error)
+	}
+	if resp.Data.(ThumbnailResult).Source != "nextcloud" {
+		t.Fatalf("expected nextcloud source, got %+v", resp.Data)
+	}
+
+	// HTML error page with 200 OK must be rejected by magic-byte validation.
+	serveHTML = true
+	htmlResp := GetThumbnailInternal("test_nc_thumb", "Docs/invoice.pdf", "", 256, false)
+	if !htmlResp.Success || htmlResp.Data.(ThumbnailResult).Source != "unsupported" {
+		t.Fatalf("expected HTML response to be rejected as unsupported, got %+v", htmlResp)
+	}
+}
+
+func TestGetThumbnail_EnforcesHard512KBCap(t *testing.T) {
+	oversized := sampleValidJPEG(maxThumbnailResponseBytes + 1024)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/jpeg")
+		_, _ = w.Write(oversized)
+	}))
+	defer srv.Close()
+
+	prevURL := dropboxContentURL
+	dropboxContentURL = srv.URL
+	defer func() { dropboxContentURL = prevURL }()
+
+	mem := ensureMemStorageInstalled()
+	mem.ReplaceSection("test_cap_thumb", map[string]string{
+		"type":  "dropbox",
+		"token": validTestOAuthTokenJSON(),
+	})
+	defer mem.DeleteSection("test_cap_thumb")
+
+	resp := GetThumbnailInternal("test_cap_thumb", "huge.jpg", "", 256, true)
+	if resp.Success {
+		t.Fatal("expected payload exceeding 512 KB hard cap to be rejected")
+	}
+}
+
+func TestGetThumbnail_CryptRemoteAlwaysSkipped(t *testing.T) {
+	mem := ensureMemStorageInstalled()
+	mem.ReplaceSection("test_crypt_thumb", map[string]string{
+		"type":   "crypt",
+		"remote": "nonexistent:vault",
+	})
+	defer mem.DeleteSection("test_crypt_thumb")
+
+	resp := GetThumbnailInternal("test_crypt_thumb", "secret.jpg", "id123", 256, true)
+	if !resp.Success {
+		t.Fatalf("expected crypt skip to return clean unsupported success, got error: %s", resp.Error)
+	}
+	res := resp.Data.(ThumbnailResult)
+	if res.Source != "unsupported" || res.BytesBase64 != "" {
+		t.Fatalf("expected empty unsupported result for crypt vault, got %+v", res)
+	}
+}
+
+func TestFetchRangeExifOrSmallImageThumbnail_SmallExifAndLargePng(t *testing.T) {
+	tmpDir := t.TempDir()
+	mem := ensureMemStorageInstalled()
+	mem.ReplaceSection("test_range_local", map[string]string{
+		"type": "local",
+		"root": tmpDir,
+	})
+	defer mem.DeleteSection("test_range_local")
+
+	// 1. Small PNG (<= 128 KB) -> small_image
+	smallPng := sampleValidPNG()
+	if err := os.WriteFile(filepath.Join(tmpDir, "small.png"), smallPng, 0600); err != nil {
+		t.Fatal(err)
+	}
+	resp := fetchRangeExifOrSmallImageThumbnail(context.Background(), "test_range_local", "small.png")
+	if !resp.Success || resp.Data.(ThumbnailResult).Source != "small_image" {
+		t.Fatalf("expected small_image source, got %+v", resp)
+	}
+
+	// 2. Large JPEG (> 128 KB) with embedded EXIF thumbnail -> exif
+	embeddedThumb := sampleValidJPEG(90)
+	exifHead := buildTestJpegWithExifThumb(binary.LittleEndian, embeddedThumb)
+	largeJpeg := make([]byte, maxSmallImageBytes+16384)
+	copy(largeJpeg, exifHead)
+	if err := os.WriteFile(filepath.Join(tmpDir, "camera.jpg"), largeJpeg, 0600); err != nil {
+		t.Fatal(err)
+	}
+	exifResp := fetchRangeExifOrSmallImageThumbnail(context.Background(), "test_range_local", "camera.jpg")
+	if !exifResp.Success || exifResp.Data.(ThumbnailResult).Source != "exif" {
+		t.Fatalf("expected exif source for large camera JPEG, got %+v", exifResp)
+	}
+	decoded, err := base64.StdEncoding.DecodeString(exifResp.Data.(ThumbnailResult).BytesBase64)
+	if err != nil || !bytes.Equal(decoded, embeddedThumb) {
+		t.Fatalf("expected exact embedded EXIF thumbnail bytes (err=%v)", err)
+	}
+
+	// 3. Large PNG (> 128 KB) -> unsupported (zero full-size download)
+	largePng := make([]byte, maxSmallImageBytes+4096)
+	copy(largePng, smallPng)
+	if err := os.WriteFile(filepath.Join(tmpDir, "huge.png"), largePng, 0600); err != nil {
+		t.Fatal(err)
+	}
+	pngResp := fetchRangeExifOrSmallImageThumbnail(context.Background(), "test_range_local", "huge.png")
+	if !pngResp.Success || pngResp.Data.(ThumbnailResult).Source != "unsupported" {
+		t.Fatalf("expected large PNG to skip cleanly, got %+v", pngResp)
+	}
+
+	// 4. PDF on S3/SFTP -> unsupported (zero full-size download)
+	if err := os.WriteFile(filepath.Join(tmpDir, "book.pdf"), []byte("%PDF-1.7"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	pdfResp := fetchRangeExifOrSmallImageThumbnail(context.Background(), "test_range_local", "book.pdf")
+	if !pdfResp.Success || pdfResp.Data.(ThumbnailResult).Source != "unsupported" {
+		t.Fatalf("expected PDF to skip cleanly on range fallback, got %+v", pdfResp)
+	}
+}
+

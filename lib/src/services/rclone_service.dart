@@ -18,6 +18,7 @@ class ListDirectoryPriority {
   static const int foreground = 0;
   static const int hover = 1;
   static const int prefetch = 2;
+  static const int thumbnail = 3;
 }
 
 const String _opListDir = 'listDir';
@@ -32,6 +33,7 @@ const String _opGetSearchStatus = 'getSearchStatus';
 const String _opGetSearchStatusSince = 'getSearchStatusSince';
 const String _opCancelSearch = 'cancelSearch';
 const String _opClearSearch = 'clearSearch';
+const String _opGetThumbnail = 'getThumbnail';
 
 void _ffiWorkerMain(SendPort mainPort) {
   final receivePort = ReceivePort();
@@ -108,6 +110,13 @@ void _ffiWorkerMain(SendPort mainPort) {
             worker._clearSearchInternal(args[0]! as String);
             return null;
           }(),
+        _opGetThumbnail => worker._getThumbnailInternal(
+            remote: args[0]! as String,
+            filePath: args[1]! as String,
+            fileId: args[2] as String?,
+            maxSize: args[3]! as int,
+            allowRangeFallback: args[4]! as bool,
+          ),
         _ => throw UnsupportedError('Unknown FFI worker op: $op'),
       };
       replyPort.send((true, result));
@@ -1200,6 +1209,66 @@ class RcloneService {
       if (!response.success) {
         throw Exception('ClearSearch failed: ${response.error}');
       }
+    });
+  }
+
+  /// Fetches a lightweight thumbnail via Go without ever downloading full-size files.
+  /// Runs at [ListDirectoryPriority.thumbnail] so folder navigation is never starved.
+  Future<ThumbnailFetchResult> getThumbnail({
+    required String remote,
+    required String filePath,
+    String? fileId,
+    int maxSize = 256,
+    bool allowRangeFallback = true,
+  }) async {
+    if (_isCustomDylib) {
+      return _getThumbnailInternal(
+        remote: remote,
+        filePath: filePath,
+        fileId: fileId,
+        maxSize: maxSize,
+        allowRangeFallback: allowRangeFallback,
+      );
+    }
+    return _pool.enqueue<ThumbnailFetchResult>(
+      op: _opGetThumbnail,
+      args: [remote, filePath, fileId, maxSize, allowRangeFallback],
+      priority: ListDirectoryPriority.thumbnail,
+    );
+  }
+
+  ThumbnailFetchResult _getThumbnailInternal({
+    required String remote,
+    required String filePath,
+    String? fileId,
+    int maxSize = 256,
+    bool allowRangeFallback = true,
+  }) {
+    return using((Arena arena) {
+      final cRemote = remote.toNativeUtf8(allocator: arena).cast<ffi.Char>();
+      final cFilePath =
+          filePath.toNativeUtf8(allocator: arena).cast<ffi.Char>();
+      final cFileId =
+          (fileId ?? '').toNativeUtf8(allocator: arena).cast<ffi.Char>();
+      final raw = _invokeAndFree(
+        () => _bindings.GetThumbnail(
+          cRemote,
+          cFilePath,
+          cFileId,
+          maxSize,
+          allowRangeFallback ? 1 : 0,
+        ),
+      );
+
+      final response = RcloneResponse.fromJson(
+        raw,
+        (data) => ThumbnailFetchResult.fromJson(data as Map<String, dynamic>),
+      );
+
+      if (!response.success) {
+        throw Exception('GetThumbnail failed: ${response.error}');
+      }
+      return response.data ?? const ThumbnailFetchResult();
     });
   }
 }

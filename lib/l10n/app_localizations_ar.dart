@@ -2788,4 +2788,28 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get settingsSecurityAccountsCardTitle =>
       'الحسابات السحابية وبيانات الاعتماد';
+
+  @override
+  String get fileThumbnailsTitle => 'مصغّرات الملفات';
+
+  @override
+  String get thumbnailModeOff => 'إيقاف';
+
+  @override
+  String get thumbnailModeWifiAndLocal => 'Wi-Fi والمحلية فقط';
+
+  @override
+  String get thumbnailModeAlways => 'دائماً';
+
+  @override
+  String get thumbnailModeOffDesc =>
+      'يعرض أيقونات الملفات فقط. يوفّر بيانات الجوال والبطارية.';
+
+  @override
+  String get thumbnailModeWifiAndLocalDesc =>
+      'يحمّل معاينات خفيفة (~15–30 كيلوبايت) للصور وملفات PDF والوسائط دون تنزيل الملف الكامل. يتوقف مؤقتاً على بيانات الجوال.';
+
+  @override
+  String get thumbnailModeAlwaysDesc =>
+      'يحمّل معاينات خفيفة (~15–30 كيلوبايت) للصور وملفات PDF والوسائط عبر جميع الشبكات، بما فيها بيانات الجوال.';
 }

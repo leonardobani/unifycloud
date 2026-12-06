@@ -2813,4 +2813,28 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get settingsSecurityAccountsCardTitle => 'Account Cloud e Credenziali';
+
+  @override
+  String get fileThumbnailsTitle => 'Miniature file';
+
+  @override
+  String get thumbnailModeOff => 'Disattivate';
+
+  @override
+  String get thumbnailModeWifiAndLocal => 'Solo Wi-Fi e locali';
+
+  @override
+  String get thumbnailModeAlways => 'Sempre';
+
+  @override
+  String get thumbnailModeOffDesc =>
+      'Mostra solo le icone dei file. Risparmia dati mobili e batteria.';
+
+  @override
+  String get thumbnailModeWifiAndLocalDesc =>
+      'Carica anteprime leggere (~15–30 KB) per foto, PDF e media senza scaricare i file completi. In pausa su rete mobile.';
+
+  @override
+  String get thumbnailModeAlwaysDesc =>
+      'Carica anteprime leggere (~15–30 KB) per foto, PDF e media su tutte le connessioni, inclusa la rete mobile.';
 }

@@ -99,7 +99,9 @@ class FileOpenerService {
         _clock = clock ?? DateTime.now;
 
   static const String regularCacheFolderName = 'unifycloud_previews';
+  static const String thumbnailCacheFolderName = 'unifycloud_thumbnails';
   static const String vaultCacheFolderName = 'unifycloud_vault_previews';
+  static const int maxThumbnailDiskCacheBytes = 50 * 1024 * 1024; // 50 MB cap
 
   final RcloneService rcloneService;
   final Ref? ref;
@@ -109,6 +111,8 @@ class FileOpenerService {
   final DateTime Function() _clock;
 
   _OpenOperationToken? _currentOperation;
+
+  static Future<Directory> defaultCacheBaseDir() => _defaultCacheDir();
 
   static Future<Directory> _defaultCacheDir() async {
     if (Platform.isLinux) {
@@ -362,14 +366,102 @@ class FileOpenerService {
     } catch (_) {}
   }
 
-  /// Deletes all cached regular (non-vault) cloud preview files.
+  /// Read-only lookup for an already-cached regular (non-vault) cloud preview file.
+  /// Never creates directories, never touches Crypt vaults, and uses 0 network bytes.
+  Future<File?> findCachedRegularPreview({
+    required String remote,
+    required CloudItem item,
+    String? fullSrcPath,
+  }) async {
+    if (item.isDir || remote.trim().isEmpty || _isCryptRemote(remote)) {
+      return null;
+    }
+    try {
+      final baseDir = await _getTempDir();
+      final rootDir = Directory(p.join(baseDir.path, regularCacheFolderName));
+      if (!rootDir.existsSync()) return null;
+
+      final sanitizedRemote = remote.replaceAll(_unsafeRemoteCharRegex, '_');
+      final canonicalKey =
+          '${remote.trim()}::${(fullSrcPath ?? item.path).trim()}';
+      final pathHash =
+          sha256.convert(utf8.encode(canonicalKey)).toString().substring(0, 12);
+      final previewDir =
+          Directory(p.join(rootDir.path, sanitizedRemote, pathHash));
+      if (!previewDir.existsSync()) return null;
+
+      final safeName =
+          sanitizeLocalFileName(item.name, fallback: 'preview_file');
+      final candidatePath = p.normalize(p.join(previewDir.path, safeName));
+      if (!p.isWithin(previewDir.path, candidatePath)) return null;
+
+      final file = File(candidatePath);
+      if (!file.existsSync()) return null;
+      final stat = file.statSync();
+      if (stat.size <= 0) return null;
+      if (item.size > 0 && stat.size != item.size) return null;
+      return file;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Resolves a local disk file path if [remote] points to local storage or a mounted drive.
+  String? resolveLocalFilePath({
+    required String remote,
+    required CloudItem item,
+    String? currentPath,
+  }) {
+    if (item.isDir || !_isLocalRemote(remote)) return null;
+
+    String? localPath;
+    final mountRoot = _resolveLocalMountRoot(remote);
+    if (mountRoot != null) {
+      final rel = item.path.replaceAll(_leadingSlashRegex, '');
+      final mountedCandidate = p.join(mountRoot, rel);
+      if (File(mountedCandidate).existsSync()) {
+        localPath = mountedCandidate;
+      }
+    }
+    if (localPath == null && File(item.path).existsSync()) {
+      localPath = item.path;
+    } else if (localPath == null && (Platform.isLinux || Platform.isMacOS)) {
+      if (File('/${item.path}').existsSync()) {
+        localPath = '/${item.path}';
+      }
+    }
+
+    if (localPath == null) {
+      final activePath =
+          currentPath ?? ref?.read(fileExplorerProvider).currentPath ?? '';
+      if (activePath.isNotEmpty) {
+        final combined = p.join(activePath, item.name);
+        if (File(combined).existsSync()) {
+          localPath = combined;
+        } else {
+          final combinedFullPath = p.join(activePath, item.path);
+          if (File(combinedFullPath).existsSync()) {
+            localPath = combinedFullPath;
+          }
+        }
+      }
+    }
+    return localPath;
+  }
+
+  /// Returns `true` when [remote] refers to local storage or a mounted device disk.
+  bool isLocalRemote(String remote) => _isLocalRemote(remote);
+
+  /// Deletes all cached regular (non-vault) cloud preview files and disk thumbnails.
   Future<void> clearRegularPreviews() async {
     try {
       final baseDir = await _getTempDir();
-      final regularDir =
-          Directory(p.join(baseDir.path, regularCacheFolderName));
-      if (!regularDir.existsSync()) return;
-      await regularDir.delete(recursive: true);
+      for (final folder in [regularCacheFolderName, thumbnailCacheFolderName]) {
+        final dir = Directory(p.join(baseDir.path, folder));
+        if (dir.existsSync()) {
+          await dir.delete(recursive: true);
+        }
+      }
     } catch (_) {}
   }
 
@@ -433,59 +525,80 @@ class FileOpenerService {
               1024);
 
       final baseDir = await _getTempDir();
-      final regularDir =
-          Directory(p.join(baseDir.path, regularCacheFolderName));
-      if (!await regularDir.exists()) return;
+      await _enforcePolicyOnDirectory(
+        dir: Directory(p.join(baseDir.path, regularCacheFolderName)),
+        mode: effectiveMode,
+        maxAgeHours: effectiveAgeHours,
+        maxBytes: effectiveMaxBytes,
+      );
+      final thumbCapBytes = effectiveMaxBytes < maxThumbnailDiskCacheBytes
+          ? effectiveMaxBytes
+          : maxThumbnailDiskCacheBytes;
+      await _enforcePolicyOnDirectory(
+        dir: Directory(p.join(baseDir.path, thumbnailCacheFolderName)),
+        mode: effectiveMode,
+        maxAgeHours: effectiveAgeHours,
+        maxBytes: thumbCapBytes,
+      );
+    } catch (_) {}
+  }
 
-      final entries = <({File file, int size, DateTime modified})>[];
-      await for (final entity
-          in regularDir.list(recursive: true, followLinks: false)) {
-        if (entity is File) {
+  Future<void> _enforcePolicyOnDirectory({
+    required Directory dir,
+    required PreviewCacheEvictionMode mode,
+    required int maxAgeHours,
+    required int maxBytes,
+  }) async {
+    if (!await dir.exists()) return;
+
+    final entries = <({File file, int size, DateTime modified})>[];
+    await for (final entity
+        in dir.list(recursive: true, followLinks: false)) {
+      if (entity is File) {
+        try {
+          final stat = await entity.stat();
+          entries.add((
+            file: entity,
+            size: stat.size,
+            modified: stat.modified,
+          ));
+        } catch (_) {}
+      }
+    }
+
+    if (entries.isEmpty) {
+      await _pruneEmptyDirectories(dir);
+      return;
+    }
+
+    if (mode == PreviewCacheEvictionMode.time) {
+      final cutoff = _clock().subtract(Duration(hours: maxAgeHours));
+      for (final entry in entries) {
+        if (entry.modified.isBefore(cutoff)) {
           try {
-            final stat = await entity.stat();
-            entries.add((
-              file: entity,
-              size: stat.size,
-              modified: stat.modified,
-            ));
+            await entry.file.delete();
           } catch (_) {}
         }
       }
-
-      if (entries.isEmpty) {
-        await _pruneEmptyDirectories(regularDir);
-        return;
+    } else {
+      var totalBytes = 0;
+      for (final entry in entries) {
+        totalBytes += entry.size;
       }
-
-      if (effectiveMode == PreviewCacheEvictionMode.time) {
-        final cutoff = _clock().subtract(Duration(hours: effectiveAgeHours));
+      if (totalBytes > maxBytes) {
+        // Oldest-modified first (LRU)
+        entries.sort((a, b) => a.modified.compareTo(b.modified));
         for (final entry in entries) {
-          if (entry.modified.isBefore(cutoff)) {
-            try {
-              await entry.file.delete();
-            } catch (_) {}
-          }
-        }
-      } else {
-        var totalBytes = 0;
-        for (final entry in entries) {
-          totalBytes += entry.size;
-        }
-        if (totalBytes > effectiveMaxBytes) {
-          // Oldest-modified first (LRU)
-          entries.sort((a, b) => a.modified.compareTo(b.modified));
-          for (final entry in entries) {
-            if (totalBytes <= effectiveMaxBytes) break;
-            try {
-              await entry.file.delete();
-              totalBytes -= entry.size;
-            } catch (_) {}
-          }
+          if (totalBytes <= maxBytes) break;
+          try {
+            await entry.file.delete();
+            totalBytes -= entry.size;
+          } catch (_) {}
         }
       }
+    }
 
-      await _pruneEmptyDirectories(regularDir);
-    } catch (_) {}
+    await _pruneEmptyDirectories(dir);
   }
 
   AppSettings _safeReadSettings() {
@@ -813,44 +926,11 @@ class FileOpenerService {
 
     final effectiveRemote =
         remote ?? ref?.read(fileExplorerProvider).currentRemote ?? '';
-    final isLocal = _isLocalRemote(effectiveRemote);
-
-    // 1. Check if item exists directly on local disk (including mounted roots)
-    String? localPath;
-    if (isLocal) {
-      final mountRoot = _resolveLocalMountRoot(effectiveRemote);
-      if (mountRoot != null) {
-        final rel = item.path.replaceAll(_leadingSlashRegex, '');
-        final mountedCandidate = p.join(mountRoot, rel);
-        if (File(mountedCandidate).existsSync()) {
-          localPath = mountedCandidate;
-        }
-      }
-      if (localPath == null && File(item.path).existsSync()) {
-        localPath = item.path;
-      } else if (localPath == null && (Platform.isLinux || Platform.isMacOS)) {
-        if (File('/${item.path}').existsSync()) {
-          localPath = '/${item.path}';
-        }
-      }
-    }
-
-    // If local remote and path is relative, check if it's relative to currentPath
-    if (localPath == null && isLocal) {
-      final activePath =
-          currentPath ?? ref?.read(fileExplorerProvider).currentPath ?? '';
-      if (activePath.isNotEmpty) {
-        final combined = p.join(activePath, item.name);
-        if (File(combined).existsSync()) {
-          localPath = combined;
-        } else {
-          final combinedFullPath = p.join(activePath, item.path);
-          if (File(combinedFullPath).existsSync()) {
-            localPath = combinedFullPath;
-          }
-        }
-      }
-    }
+    final localPath = resolveLocalFilePath(
+      remote: effectiveRemote,
+      item: item,
+      currentPath: currentPath,
+    );
 
     // If found on local disk, open directly without copying or downloading
     if (localPath != null) {

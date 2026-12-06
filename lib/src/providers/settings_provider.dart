@@ -9,6 +9,7 @@ import '../models/settings_models.dart';
 import '../services/desktop_autostart_service.dart';
 import '../services/file_opener_service.dart';
 import '../services/secure_config_service.dart';
+import '../services/thumbnail_service.dart';
 
 /// Provider exposing the persistent [AppSettings] state.
 final settingsProvider =
@@ -176,6 +177,16 @@ class SettingsNotifier extends Notifier<AppSettings> {
   /// Updates speculative subfolder preloading preference for File Explorer.
   Future<void> setNavigationPrefetchMode(NavigationPrefetchMode mode) async {
     await _persist(state.copyWith(navigationPrefetchMode: mode));
+  }
+
+  /// Updates visual file thumbnail ("miniature") loading mode.
+  Future<void> setThumbnailMode(ThumbnailMode mode) async {
+    await _persist(state.copyWith(thumbnailMode: mode));
+    if (mode == ThumbnailMode.off && ref.mounted) {
+      try {
+        ref.read(thumbnailServiceProvider).clearMemoryCache();
+      } catch (_) {}
+    }
   }
 
   /// Updates which quick shortcuts are displayed in the wide-screen sidebar.

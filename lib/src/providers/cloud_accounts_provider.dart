@@ -7,6 +7,7 @@ import '../models/device_mount.dart';
 import '../services/directory_cache_service.dart';
 import '../services/rclone_service.dart';
 import '../services/secure_config_service.dart';
+import '../services/thumbnail_service.dart';
 import '../utils/token_utils.dart';
 
 /// State for configured cloud accounts.
@@ -191,6 +192,9 @@ class CloudAccountsNotifier extends Notifier<CloudAccountsState> {
       try {
         ref.read(directoryCacheServiceProvider).invalidateRemote(name);
       } catch (_) {}
+      try {
+        unawaited(ref.read(thumbnailServiceProvider).invalidateRemote(name));
+      } catch (_) {}
 
       await loadRemotes();
     } catch (e) {
@@ -210,6 +214,9 @@ class CloudAccountsNotifier extends Notifier<CloudAccountsState> {
       await _secureConfigService.saveEncryptedConfig(exportedIni);
       try {
         ref.read(directoryCacheServiceProvider).invalidateRemote(name);
+      } catch (_) {}
+      try {
+        unawaited(ref.read(thumbnailServiceProvider).invalidateRemote(name));
       } catch (_) {}
 
       await loadRemotes();

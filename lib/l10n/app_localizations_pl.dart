@@ -2800,4 +2800,28 @@ class AppLocalizationsPl extends AppLocalizations {
   @override
   String get settingsSecurityAccountsCardTitle =>
       'Konta w Chmurze i Dane logowania';
+
+  @override
+  String get fileThumbnailsTitle => 'Miniatury plików';
+
+  @override
+  String get thumbnailModeOff => 'Wyłączone';
+
+  @override
+  String get thumbnailModeWifiAndLocal => 'Tylko Wi-Fi i lokalne';
+
+  @override
+  String get thumbnailModeAlways => 'Zawsze';
+
+  @override
+  String get thumbnailModeOffDesc =>
+      'Wyświetla tylko ikony plików. Oszczędza dane komórkowe i baterię.';
+
+  @override
+  String get thumbnailModeWifiAndLocalDesc =>
+      'Ładuje lekkie podglądy (~15–30 KB) zdjęć, plików PDF i multimediów bez pobierania pełnych plików. Wstrzymane w sieci komórkowej.';
+
+  @override
+  String get thumbnailModeAlwaysDesc =>
+      'Ładuje lekkie podglądy (~15–30 KB) zdjęć, plików PDF i multimediów na wszystkich połączeniach, również w sieci komórkowej.';
 }

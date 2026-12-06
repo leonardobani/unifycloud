@@ -172,7 +172,7 @@ build_abi() {
         [ -n "$goarm" ] && export GOARM="$goarm"
         export CC="$cc_compiler"
 
-        go build -ldflags="-s -w" -buildmode=c-shared -o "$output_file" main.go
+        go build -ldflags="-s -w" -buildmode=c-shared -o "$output_file" .
     )
 
     if [ -x "$llvm_bin/llvm-strip" ]; then

@@ -780,5 +780,12 @@
   "settingsSearchEmpty": "Nessuna impostazione corrisponde alla ricerca",
   "settingsThemeCardTitle": "Tema",
   "settingsStorageDownloadsCardTitle": "Download e Prestazioni",
-  "settingsSecurityAccountsCardTitle": "Account Cloud e Credenziali"
+  "settingsSecurityAccountsCardTitle": "Account Cloud e Credenziali",
+  "fileThumbnailsTitle": "Miniature file",
+  "thumbnailModeOff": "Disattivate",
+  "thumbnailModeWifiAndLocal": "Solo Wi-Fi e locali",
+  "thumbnailModeAlways": "Sempre",
+  "thumbnailModeOffDesc": "Mostra solo le icone dei file. Risparmia dati mobili e batteria.",
+  "thumbnailModeWifiAndLocalDesc": "Carica anteprime leggere (~15–30 KB) per foto, PDF e media senza scaricare i file completi. In pausa su rete mobile.",
+  "thumbnailModeAlwaysDesc": "Carica anteprime leggere (~15–30 KB) per foto, PDF e media su tutte le connessioni, inclusa la rete mobile."
 }

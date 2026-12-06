@@ -2785,4 +2785,28 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsSecurityAccountsCardTitle =>
       'Cloud Accounts & Credentials';
+
+  @override
+  String get fileThumbnailsTitle => 'File thumbnails';
+
+  @override
+  String get thumbnailModeOff => 'Off';
+
+  @override
+  String get thumbnailModeWifiAndLocal => 'Wi-Fi & local only';
+
+  @override
+  String get thumbnailModeAlways => 'Always';
+
+  @override
+  String get thumbnailModeOffDesc =>
+      'Shows file icons only. Saves mobile data and battery.';
+
+  @override
+  String get thumbnailModeWifiAndLocalDesc =>
+      'Loads lightweight previews (~15–30 KB) for photos, PDFs, and media without full downloads. Paused on mobile data.';
+
+  @override
+  String get thumbnailModeAlwaysDesc =>
+      'Loads lightweight previews (~15–30 KB) for photos, PDFs, and media on all connections, including mobile data.';
 }

@@ -19,7 +19,7 @@ import '../../services/file_opener_service.dart';
 import '../../services/rclone_service.dart';
 import '../theme/app_theme.dart';
 import 'expandable_error_box.dart';
-import 'file_type_icon.dart';
+import 'file_thumbnail.dart';
 
 /// Displays global cross-cloud search filters, live scanning progress,
 /// and matched result rows with navigation and file actions.
@@ -835,10 +835,10 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
         final isCrypt = remoteObj?.isCrypt ?? false;
 
         return ListTile(
-          leading: FileTypeIcon(
-            fileName: item.name,
-            isDir: item.isDir,
-            size: 28,
+          leading: FileThumbnail(
+            remote: remoteName,
+            remoteType: mountObj != null ? 'local' : remoteObj?.type,
+            item: item,
           ),
           title: Text(
             item.name,

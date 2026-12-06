@@ -4791,6 +4791,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Cloud Accounts & Credentials'**
   String get settingsSecurityAccountsCardTitle;
+
+  /// Settings row title controlling visual file thumbnails (miniatures) for photos, PDFs, and media.
+  ///
+  /// In en, this message translates to:
+  /// **'File thumbnails'**
+  String get fileThumbnailsTitle;
+
+  /// Option disabling all file thumbnails.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get thumbnailModeOff;
+
+  /// Option enabling thumbnails on Wi-Fi and local storage while pausing remote fetches on mobile data.
+  ///
+  /// In en, this message translates to:
+  /// **'Wi-Fi & local only'**
+  String get thumbnailModeWifiAndLocal;
+
+  /// Option enabling lightweight file thumbnails on all networks including mobile data.
+  ///
+  /// In en, this message translates to:
+  /// **'Always'**
+  String get thumbnailModeAlways;
+
+  /// Subtitle when file thumbnails are disabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Shows file icons only. Saves mobile data and battery.'**
+  String get thumbnailModeOffDesc;
+
+  /// Subtitle when file thumbnails are enabled for Wi-Fi and local files only.
+  ///
+  /// In en, this message translates to:
+  /// **'Loads lightweight previews (~15–30 KB) for photos, PDFs, and media without full downloads. Paused on mobile data.'**
+  String get thumbnailModeWifiAndLocalDesc;
+
+  /// Subtitle when file thumbnails are always enabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Loads lightweight previews (~15–30 KB) for photos, PDFs, and media on all connections, including mobile data.'**
+  String get thumbnailModeAlwaysDesc;
 }
 
 class _AppLocalizationsDelegate

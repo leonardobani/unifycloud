@@ -780,5 +780,12 @@
   "settingsSearchEmpty": "لا توجد إعدادات تطابق بحثك",
   "settingsThemeCardTitle": "المظهر",
   "settingsStorageDownloadsCardTitle": "التنزيلات والأداء",
-  "settingsSecurityAccountsCardTitle": "الحسابات السحابية وبيانات الاعتماد"
+  "settingsSecurityAccountsCardTitle": "الحسابات السحابية وبيانات الاعتماد",
+  "fileThumbnailsTitle": "مصغّرات الملفات",
+  "thumbnailModeOff": "إيقاف",
+  "thumbnailModeWifiAndLocal": "Wi-Fi والمحلية فقط",
+  "thumbnailModeAlways": "دائماً",
+  "thumbnailModeOffDesc": "يعرض أيقونات الملفات فقط. يوفّر بيانات الجوال والبطارية.",
+  "thumbnailModeWifiAndLocalDesc": "يحمّل معاينات خفيفة (~15–30 كيلوبايت) للصور وملفات PDF والوسائط دون تنزيل الملف الكامل. يتوقف مؤقتاً على بيانات الجوال.",
+  "thumbnailModeAlwaysDesc": "يحمّل معاينات خفيفة (~15–30 كيلوبايت) للصور وملفات PDF والوسائط عبر جميع الشبكات، بما فيها بيانات الجوال."
 }

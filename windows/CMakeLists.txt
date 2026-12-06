@@ -67,9 +67,9 @@ if(NOT "$ENV{SKIP_GO_BACKEND_BUILD}" STREQUAL "1")
   if(GO_EXECUTABLE)
     add_custom_command(
       OUTPUT "${GO_LIB_OUTPUT}"
-      COMMAND ${GO_EXECUTABLE} build "-ldflags=-s -w" -buildmode=c-shared -o "${GO_LIB_OUTPUT}" main.go
+      COMMAND ${GO_EXECUTABLE} build "-ldflags=-s -w" -buildmode=c-shared -o "${GO_LIB_OUTPUT}" .
       WORKING_DIRECTORY "${GO_BACKEND_DIR}"
-      DEPENDS "${GO_BACKEND_DIR}/main.go" "${GO_BACKEND_DIR}/go.mod"
+      DEPENDS "${GO_BACKEND_DIR}/main.go" "${GO_BACKEND_DIR}/thumbnails.go" "${GO_BACKEND_DIR}/go.mod"
       COMMENT "Building Go Rclone shared library for Windows (${GO_LIB_OUTPUT})"
       VERBATIM
     )

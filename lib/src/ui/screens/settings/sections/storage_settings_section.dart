@@ -5,6 +5,7 @@ import '../../../../../l10n/app_localizations.dart';
 import '../../../../models/settings_models.dart';
 import '../../../../providers/settings_provider.dart';
 import '../../../../services/file_opener_service.dart';
+import '../../../../services/thumbnail_service.dart';
 import '../settings_shared_widgets.dart';
 
 /// Storage, download folder, subfolder prefetching, and preview cache policy settings.
@@ -147,6 +148,48 @@ class StorageSettingsSection extends ConsumerWidget {
                   ),
                 ),
               ),
+              const Divider(height: 1),
+              ResponsiveSettingRow(
+                leadingIcon: Icons.photo_library_outlined,
+                title: l10n.fileThumbnailsTitle,
+                subtitle: Text(
+                  thumbnailModeDesc(settings.thumbnailMode, l10n),
+                  style: const TextStyle(fontSize: 12),
+                ),
+                controlBuilder: (isCompact) => CompactDropdownWrapper(
+                  isCompact: isCompact,
+                  child: DropdownButton<ThumbnailMode>(
+                    key: const ValueKey('settings_thumbnails_dropdown'),
+                    value: settings.thumbnailMode,
+                    isExpanded: isCompact,
+                    alignment: isCompact
+                        ? AlignmentDirectional.centerStart
+                        : AlignmentDirectional.centerEnd,
+                    underline: const SizedBox.shrink(),
+                    selectedItemBuilder: (context) =>
+                        buildDropdownSelectedItems(
+                      ThumbnailMode.values
+                          .map((mode) => thumbnailModeLabel(mode, l10n))
+                          .toList(),
+                      isCompact: isCompact,
+                    ),
+                    items: ThumbnailMode.values.map((mode) {
+                      return DropdownMenuItem<ThumbnailMode>(
+                        value: mode,
+                        child: Text(
+                          thumbnailModeLabel(mode, l10n),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      );
+                    }).toList(),
+                    onChanged: (val) {
+                      if (val != null) {
+                        notifier.setThumbnailMode(val);
+                      }
+                    },
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -215,6 +258,7 @@ class StorageSettingsSection extends ConsumerWidget {
                         await ref
                             .read(fileOpenerServiceProvider)
                             .clearRegularPreviews();
+                        ref.read(thumbnailServiceProvider).clearMemoryCache();
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(

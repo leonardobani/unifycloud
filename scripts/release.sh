@@ -465,7 +465,7 @@ else
         step "Building Go CGO shared library for Linux (librclone_wrapper.so)"
         (
             cd "$PROJECT_ROOT/go_backend"
-            go build -ldflags="-s -w" -buildmode=c-shared -o librclone_wrapper.so main.go
+            go build -ldflags="-s -w" -buildmode=c-shared -o librclone_wrapper.so .
         )
         ok "Linux Go library built"
 

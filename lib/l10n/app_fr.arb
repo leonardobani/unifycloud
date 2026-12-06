@@ -780,5 +780,12 @@
   "settingsSearchEmpty": "Aucun paramètre ne correspond à votre recherche",
   "settingsThemeCardTitle": "Thème",
   "settingsStorageDownloadsCardTitle": "Téléchargements et Performances",
-  "settingsSecurityAccountsCardTitle": "Comptes Cloud et Identifiants"
+  "settingsSecurityAccountsCardTitle": "Comptes Cloud et Identifiants",
+  "fileThumbnailsTitle": "Miniatures de fichiers",
+  "thumbnailModeOff": "Désactivées",
+  "thumbnailModeWifiAndLocal": "Wi-Fi et local uniquement",
+  "thumbnailModeAlways": "Toujours",
+  "thumbnailModeOffDesc": "Affiche uniquement les icônes. Économise les données mobiles et la batterie.",
+  "thumbnailModeWifiAndLocalDesc": "Charge des aperçus légers (~15–30 Ko) pour photos, PDF et médias sans téléchargement complet. En pause sur données mobiles.",
+  "thumbnailModeAlwaysDesc": "Charge des aperçus légers (~15–30 Ko) pour photos, PDF et médias sur toutes les connexions, y compris les données mobiles."
 }

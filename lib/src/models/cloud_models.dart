@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 /// Represents storage usage and quota information for a cloud remote or local drive.
 class StorageQuota { // in bytes, -1 if unknown
@@ -213,4 +214,36 @@ class RcloneResponse<T> {
   final bool success;
   final String? error;
   final T? data;
+}
+
+/// Result returned by Go's zero-full-download `GetThumbnail` FFI endpoint.
+class ThumbnailFetchResult {
+  const ThumbnailFetchResult({
+    this.bytes,
+    this.mimeType,
+    this.source = 'unsupported',
+  });
+
+  factory ThumbnailFetchResult.fromJson(Map<String, dynamic> json) {
+    final rawBase64 = json['bytes_base64'] as String?;
+    Uint8List? decoded;
+    if (rawBase64 != null && rawBase64.isNotEmpty) {
+      try {
+        decoded = base64Decode(rawBase64);
+      } catch (_) {
+        decoded = null;
+      }
+    }
+    return ThumbnailFetchResult(
+      bytes: decoded,
+      mimeType: json['mime_type'] as String?,
+      source: (json['source'] as String?) ?? 'unsupported',
+    );
+  }
+
+  final Uint8List? bytes;
+  final String? mimeType;
+  final String source;
+
+  bool get hasBytes => bytes != null && bytes!.isNotEmpty;
 }

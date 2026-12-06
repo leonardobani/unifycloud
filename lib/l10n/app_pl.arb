@@ -780,5 +780,12 @@
   "settingsSearchEmpty": "Brak ustawień pasujących do wyszukiwania",
   "settingsThemeCardTitle": "Motyw",
   "settingsStorageDownloadsCardTitle": "Pobieranie i Wydajność",
-  "settingsSecurityAccountsCardTitle": "Konta w Chmurze i Dane logowania"
+  "settingsSecurityAccountsCardTitle": "Konta w Chmurze i Dane logowania",
+  "fileThumbnailsTitle": "Miniatury plików",
+  "thumbnailModeOff": "Wyłączone",
+  "thumbnailModeWifiAndLocal": "Tylko Wi-Fi i lokalne",
+  "thumbnailModeAlways": "Zawsze",
+  "thumbnailModeOffDesc": "Wyświetla tylko ikony plików. Oszczędza dane komórkowe i baterię.",
+  "thumbnailModeWifiAndLocalDesc": "Ładuje lekkie podglądy (~15–30 KB) zdjęć, plików PDF i multimediów bez pobierania pełnych plików. Wstrzymane w sieci komórkowej.",
+  "thumbnailModeAlwaysDesc": "Ładuje lekkie podglądy (~15–30 KB) zdjęć, plików PDF i multimediów na wszystkich połączeniach, również w sieci komórkowej."
 }

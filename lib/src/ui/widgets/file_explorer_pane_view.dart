@@ -22,11 +22,13 @@ import '../../providers/transfer_provider.dart';
 import '../../services/file_opener_service.dart';
 import '../../services/rclone_service.dart';
 import '../../services/storage_permission_service.dart';
+import '../../services/thumbnail_service.dart';
 import '../theme/app_theme.dart';
 import 'adaptive_draggable.dart';
 import 'breadcrumbs_bar.dart';
 import 'expandable_error_box.dart';
 import 'file_context_menu.dart';
+import 'file_thumbnail.dart';
 import 'file_type_icon.dart';
 import 'global_search_view.dart';
 import 'share_link_dialog.dart';
@@ -1852,10 +1854,10 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                     ),
                     const SizedBox(width: 4),
                   ],
-                  FileTypeIcon(
-                    fileName: item.name,
-                    isDir: item.isDir,
-                    size: 28,
+                  FileThumbnail(
+                    remote: state.currentRemote ?? '',
+                    currentPath: state.currentPath,
+                    item: item,
                   ),
                 ],
               ),
@@ -1944,6 +1946,17 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
     }
 
     // Grid View
+    final thumbnailMode = ref.watch(
+      settingsProvider.select((s) => s.thumbnailMode),
+    );
+    final currentRemoteName = state.currentRemote ?? '';
+    final accounts = ref.watch(cloudAccountsProvider).remotes;
+    final currentRemoteType = accounts
+        .where((r) => r.name == currentRemoteName)
+        .firstOrNull
+        ?.type
+        .toLowerCase();
+
     return GridView.builder(
       padding: const EdgeInsets.all(12),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
@@ -1956,6 +1969,11 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
       itemBuilder: (context, index) {
         final item = items[index];
         final isSelected = state.selectedPaths.contains(item.path);
+        final showThumbnailCard = !item.isDir &&
+            thumbnailMode != ThumbnailMode.off &&
+            currentRemoteType != 'crypt' &&
+            ThumbnailService.classifyFile(item) !=
+                ThumbnailFileKind.unsupported;
 
         final dragItems = isSelected && selectedItems.isNotEmpty
             ? selectedItems
@@ -1974,6 +1992,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
           provider: widget.provider,
           oppositeProvider: widget.oppositeProvider,
           child: Card(
+            clipBehavior: Clip.antiAlias,
             color: isSelected
                 ? colorScheme.primaryContainer.withValues(alpha: 0.35)
                 : null,
@@ -2006,61 +2025,138 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
               },
               child: Stack(
                 children: [
+                  if (showThumbnailCard)
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: ColoredBox(
+                            color: colorScheme.surfaceContainerHighest
+                                .withValues(alpha: 0.35),
+                            child: FileThumbnail(
+                              remote: currentRemoteName,
+                              currentPath: state.currentPath,
+                              remoteType: currentRemoteType,
+                              item: item,
+                              style: FileThumbnailStyle.grid,
+                              fallbackIconSize: 42,
+                              borderRadius: 12,
+                            ),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                item.name,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.normal,
+                                ),
+                                maxLines: 2,
+                                textAlign: TextAlign.center,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                _formatBytes(item.size),
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    )
+                  else
+                    Padding(
+                      padding: const EdgeInsets.all(12.0),
+                      child: Center(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            FileTypeIcon(
+                              fileName: item.name,
+                              isDir: item.isDir,
+                              size: 42,
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              item.name,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: item.isDir
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
+                              ),
+                              maxLines: 2,
+                              textAlign: TextAlign.center,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              item.isDir
+                                  ? l10n.folder
+                                  : _formatBytes(item.size),
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   if (state.isSelectionMode)
                     Positioned(
                       top: 4,
                       left: 4,
-                      child: Checkbox(
-                        value: isSelected,
-                        onChanged: (_) {
-                          ref
-                              .read(widget.provider.notifier)
-                              .toggleSelection(item.path);
-                        },
-                      ),
+                      child: showThumbnailCard
+                          ? DecoratedBox(
+                              decoration: BoxDecoration(
+                                color:
+                                    colorScheme.surface.withValues(alpha: 0.82),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Checkbox(
+                                value: isSelected,
+                                onChanged: (_) {
+                                  ref
+                                      .read(widget.provider.notifier)
+                                      .toggleSelection(item.path);
+                                },
+                              ),
+                            )
+                          : Checkbox(
+                              value: isSelected,
+                              onChanged: (_) {
+                                ref
+                                    .read(widget.provider.notifier)
+                                    .toggleSelection(item.path);
+                              },
+                            ),
                     ),
                   if (!state.isSelectionMode)
                     Positioned(
-                      top: 2,
-                      right: 2,
-                      child: _buildItemMenu(context, ref, item, state),
+                      top: 4,
+                      right: 4,
+                      child: showThumbnailCard
+                          ? DecoratedBox(
+                              decoration: BoxDecoration(
+                                color:
+                                    colorScheme.surface.withValues(alpha: 0.78),
+                                shape: BoxShape.circle,
+                              ),
+                              child: _buildItemMenu(context, ref, item, state),
+                            )
+                          : _buildItemMenu(context, ref, item, state),
                     ),
-                  Padding(
-                    padding: const EdgeInsets.all(12.0),
-                    child: Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          FileTypeIcon(
-                            fileName: item.name,
-                            isDir: item.isDir,
-                            size: 42,
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            item.name,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: item.isDir
-                                  ? FontWeight.bold
-                                  : FontWeight.normal,
-                            ),
-                            maxLines: 2,
-                            textAlign: TextAlign.center,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            item.isDir ? l10n.folder : _formatBytes(item.size),
-                            style: TextStyle(
-                              fontSize: 10,
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
                 ],
               ),
             ),

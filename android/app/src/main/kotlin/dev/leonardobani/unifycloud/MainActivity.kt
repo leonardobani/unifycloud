@@ -5,10 +5,16 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.ParcelFileDescriptor
 import android.os.StatFs
 import android.os.storage.StorageManager
 import android.provider.Settings
@@ -16,16 +22,23 @@ import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.concurrent.Executors
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 class MainActivity : FlutterFragmentActivity() {
     companion object {
         private const val CHANNEL = "dev.leonardobani.unifycloud/storage_permission"
+        private const val THUMBNAILS_CHANNEL = "dev.leonardobani.unifycloud/thumbnails"
         private const val TRANSFER_NOTIFICATION_CHANNEL_ID = "unifycloud_transfers"
         private const val REQUEST_CODE_MANAGE_STORAGE = 4101
         private const val REQUEST_CODE_LEGACY_STORAGE = 4102
     }
 
     private var pendingPermissionResult: MethodChannel.Result? = null
+    private val thumbnailExecutor = Executors.newFixedThreadPool(2)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,6 +80,25 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, THUMBNAILS_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "isMeteredNetwork" -> result.success(isMeteredNetwork())
+                    "renderPdfThumbnail" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val path = (args?.get("path") as? String)?.trim().orEmpty()
+                        val maxDimension = ((args?.get("maxDimension") as? Number)?.toInt() ?: 256)
+                            .coerceIn(64, 512)
+                        if (path.isEmpty()) {
+                            result.success(null)
+                        } else {
+                            renderPdfThumbnailAsync(path, maxDimension, result)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
     }
 
     private fun setSecureFlag(secure: Boolean) {
@@ -81,7 +113,73 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onDestroy() {
         pendingPermissionResult = null
+        thumbnailExecutor.shutdownNow()
         super.onDestroy()
+    }
+
+    private fun isMeteredNetwork(): Boolean {
+        return try {
+            val cm = getSystemService(ConnectivityManager::class.java)
+            cm?.isActiveNetworkMetered ?: false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun renderPdfThumbnailAsync(
+        filePath: String,
+        maxDimension: Int,
+        result: MethodChannel.Result
+    ) {
+        try {
+            thumbnailExecutor.execute {
+                val bytes = renderPdfFirstPageJpeg(filePath, maxDimension)
+                runOnUiThread {
+                    result.success(bytes)
+                }
+            }
+        } catch (_: Exception) {
+            result.success(null)
+        }
+    }
+
+    private fun renderPdfFirstPageJpeg(filePath: String, maxDimension: Int): ByteArray? {
+        val file = File(filePath)
+        if (!file.exists() || !file.isFile || !file.canRead()) {
+            return null
+        }
+        return try {
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                PdfRenderer(pfd).use { renderer ->
+                    if (renderer.pageCount <= 0) {
+                        return null
+                    }
+                    renderer.openPage(0).use { page ->
+                        val pageW = max(1, page.width)
+                        val pageH = max(1, page.height)
+                        val scale = maxDimension.toFloat() / max(pageW, pageH).toFloat()
+                        val targetW = max(1, (pageW * scale).roundToInt())
+                        val targetH = max(1, (pageH * scale).roundToInt())
+
+                        val bitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+                        try {
+                            val canvas = Canvas(bitmap)
+                            canvas.drawColor(Color.WHITE)
+                            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            val baos = ByteArrayOutputStream()
+                            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 82, baos)) {
+                                return null
+                            }
+                            baos.toByteArray()
+                        } finally {
+                            bitmap.recycle()
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun hasAllFilesAccess(): Boolean {

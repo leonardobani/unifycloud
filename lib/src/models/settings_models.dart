@@ -53,6 +53,19 @@ enum PreviewCacheEvictionMode {
   size,
 }
 
+/// Controls visual file thumbnails ("miniatures") and mobile-data usage behavior.
+enum ThumbnailMode {
+  /// Disables all file thumbnails (always shows lightweight file type icons).
+  off,
+
+  /// Loads thumbnails on unmetered Wi-Fi/Ethernet connections and for local/cached files;
+  /// pauses remote cloud thumbnail fetches on metered/cellular connections.
+  wifiAndLocal,
+
+  /// Always loads lightweight thumbnails (~15–30 KB), including on mobile/metered data.
+  always,
+}
+
 /// Representation of user-configurable application preferences.
 class AppSettings {
   static const Set<SidebarShortcut> defaultSidebarShortcuts = {
@@ -83,6 +96,7 @@ class AppSettings {
     this.language = 'en',
     this.longPressAction = LongPressAction.select,
     this.navigationPrefetchMode = NavigationPrefetchMode.balanced,
+    this.thumbnailMode = ThumbnailMode.wifiAndLocal,
     this.previewCacheEvictionMode = PreviewCacheEvictionMode.size,
     this.previewCacheMaxAgeHours = 24,
     this.previewCacheMaxSizeMb = 250,
@@ -125,6 +139,15 @@ class AppSettings {
     for (final candidate in NavigationPrefetchMode.values) {
       if (candidate.name == prefetchStr) {
         prefetchMode = candidate;
+        break;
+      }
+    }
+
+    ThumbnailMode thumbnailMode = ThumbnailMode.wifiAndLocal;
+    final thumbStr = json['thumbnail_mode'] as String?;
+    for (final candidate in ThumbnailMode.values) {
+      if (candidate.name == thumbStr) {
+        thumbnailMode = candidate;
         break;
       }
     }
@@ -191,6 +214,7 @@ class AppSettings {
       language: json['language'] as String? ?? 'en',
       longPressAction: longPressAction,
       navigationPrefetchMode: prefetchMode,
+      thumbnailMode: thumbnailMode,
       previewCacheEvictionMode: previewCacheMode,
       previewCacheMaxAgeHours: clampedAgeHours,
       previewCacheMaxSizeMb: clampedSizeMb,
@@ -216,6 +240,7 @@ class AppSettings {
   final String language; // 'en', 'it', 'fr', 'pl', 'es', 'ar', or 'system'
   final LongPressAction longPressAction;
   final NavigationPrefetchMode navigationPrefetchMode;
+  final ThumbnailMode thumbnailMode;
   final PreviewCacheEvictionMode previewCacheEvictionMode;
   final int previewCacheMaxAgeHours;
   final int previewCacheMaxSizeMb;
@@ -267,6 +292,7 @@ class AppSettings {
     String? language,
     LongPressAction? longPressAction,
     NavigationPrefetchMode? navigationPrefetchMode,
+    ThumbnailMode? thumbnailMode,
     PreviewCacheEvictionMode? previewCacheEvictionMode,
     int? previewCacheMaxAgeHours,
     int? previewCacheMaxSizeMb,
@@ -302,6 +328,7 @@ class AppSettings {
       longPressAction: longPressAction ?? this.longPressAction,
       navigationPrefetchMode:
           navigationPrefetchMode ?? this.navigationPrefetchMode,
+      thumbnailMode: thumbnailMode ?? this.thumbnailMode,
       previewCacheEvictionMode:
           previewCacheEvictionMode ?? this.previewCacheEvictionMode,
       previewCacheMaxAgeHours: previewCacheMaxAgeHours != null
@@ -341,6 +368,7 @@ class AppSettings {
       'language': language,
       'long_press_action': longPressAction.name,
       'navigation_prefetch_mode': navigationPrefetchMode.name,
+      'thumbnail_mode': thumbnailMode.name,
       'preview_cache_eviction_mode': previewCacheEvictionMode.name,
       'preview_cache_max_age_hours': previewCacheMaxAgeHours,
       'preview_cache_max_size_mb': previewCacheMaxSizeMb,
@@ -371,6 +399,7 @@ class AppSettings {
         other.language == language &&
         other.longPressAction == longPressAction &&
         other.navigationPrefetchMode == navigationPrefetchMode &&
+        other.thumbnailMode == thumbnailMode &&
         other.previewCacheEvictionMode == previewCacheEvictionMode &&
         other.previewCacheMaxAgeHours == previewCacheMaxAgeHours &&
         other.previewCacheMaxSizeMb == previewCacheMaxSizeMb;
@@ -398,6 +427,7 @@ class AppSettings {
         language,
         longPressAction,
         navigationPrefetchMode,
+        thumbnailMode,
         previewCacheEvictionMode,
         previewCacheMaxAgeHours,
         previewCacheMaxSizeMb,

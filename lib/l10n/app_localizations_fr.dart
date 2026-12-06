@@ -2834,4 +2834,28 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get settingsSecurityAccountsCardTitle =>
       'Comptes Cloud et Identifiants';
+
+  @override
+  String get fileThumbnailsTitle => 'Miniatures de fichiers';
+
+  @override
+  String get thumbnailModeOff => 'Désactivées';
+
+  @override
+  String get thumbnailModeWifiAndLocal => 'Wi-Fi et local uniquement';
+
+  @override
+  String get thumbnailModeAlways => 'Toujours';
+
+  @override
+  String get thumbnailModeOffDesc =>
+      'Affiche uniquement les icônes. Économise les données mobiles et la batterie.';
+
+  @override
+  String get thumbnailModeWifiAndLocalDesc =>
+      'Charge des aperçus légers (~15–30 Ko) pour photos, PDF et médias sans téléchargement complet. En pause sur données mobiles.';
+
+  @override
+  String get thumbnailModeAlwaysDesc =>
+      'Charge des aperçus légers (~15–30 Ko) pour photos, PDF et médias sur toutes les connexions, y compris les données mobiles.';
 }

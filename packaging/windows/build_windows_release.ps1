@@ -237,7 +237,7 @@ try {
         Remove-Item $GoDllPath -Force
     }
 
-    & go build "-ldflags=-s -w" -buildmode=c-shared -o $GoDllPath main.go
+    & go build "-ldflags=-s -w" -buildmode=c-shared -o $GoDllPath .
     if ($LASTEXITCODE -ne 0) {
         throw "Go CGO build failed with exit code $LASTEXITCODE"
     }
