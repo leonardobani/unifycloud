@@ -18,6 +18,7 @@ import android.os.ParcelFileDescriptor
 import android.os.StatFs
 import android.os.storage.StorageManager
 import android.provider.Settings
+import android.system.Os
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -42,6 +43,12 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Ensure Go's os.TempDir() / os.CreateTemp() uses our writable app cache
+        // directory rather than /data/local/tmp (which returns EACCES on Android).
+        try {
+            Os.setenv("TMPDIR", cacheDir.absolutePath, false)
+        } catch (_: Throwable) {
+        }
         createTransferNotificationChannel()
     }
 
@@ -133,13 +140,27 @@ class MainActivity : FlutterFragmentActivity() {
     ) {
         try {
             thumbnailExecutor.execute {
-                val bytes = renderPdfFirstPageJpeg(filePath, maxDimension)
-                runOnUiThread {
-                    result.success(bytes)
+                val bytes = try {
+                    renderPdfFirstPageJpeg(filePath, maxDimension)
+                } catch (_: Throwable) {
+                    null
+                }
+                if (!isDestroyed) {
+                    runOnUiThread {
+                        if (!isDestroyed) {
+                            try {
+                                result.success(bytes)
+                            } catch (_: Throwable) {
+                            }
+                        }
+                    }
                 }
             }
-        } catch (_: Exception) {
-            result.success(null)
+        } catch (_: Throwable) {
+            try {
+                result.success(null)
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -177,7 +198,7 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                 }
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
     }

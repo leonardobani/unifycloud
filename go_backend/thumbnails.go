@@ -9,17 +9,18 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"path"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf16"
 
 	"github.com/rclone/rclone/fs"
-	"github.com/rclone/rclone/fs/config/obscure"
 	"github.com/rclone/rclone/lib/oauthutil"
 	"golang.org/x/oauth2/google"
 )
@@ -123,11 +124,61 @@ func newPlainThumbnailHTTPClient() *http.Client {
 	return newPlainHTTPClient(thumbnailRequestTimeout)
 }
 
-func buildOAuthRemoteClient(ctx context.Context, remote string, mem *MemoryStorage, remoteType string, timeout time.Duration) (*http.Client, error) {
+type oauthClientCacheKey struct {
+	mem        *MemoryStorage
+	remote     string
+	remoteType string
+}
+
+var (
+	oauthClientCacheMu sync.RWMutex
+	oauthClientCache   = make(map[oauthClientCacheKey]http.RoundTripper)
+)
+
+func invalidateOAuthClientCache(remote string) {
+	trimmed := strings.TrimSpace(remote)
+	oauthClientCacheMu.Lock()
+	defer oauthClientCacheMu.Unlock()
+	for k := range oauthClientCache {
+		if k.remote == trimmed {
+			delete(oauthClientCache, k)
+		}
+	}
+}
+
+func clearOAuthClientCache() {
+	oauthClientCacheMu.Lock()
+	defer oauthClientCacheMu.Unlock()
+	oauthClientCache = make(map[oauthClientCacheKey]http.RoundTripper)
+}
+
+func buildOAuthRemoteClient(_ context.Context, remote string, mem *MemoryStorage, remoteType string, timeout time.Duration) (*http.Client, error) {
+	key := oauthClientCacheKey{
+		mem:        mem,
+		remote:     strings.TrimSpace(remote),
+		remoteType: strings.ToLower(strings.TrimSpace(remoteType)),
+	}
+
+	oauthClientCacheMu.RLock()
+	cachedTransport := oauthClientCache[key]
+	oauthClientCacheMu.RUnlock()
+
+	if cachedTransport != nil {
+		return &http.Client{
+			Transport: cachedTransport,
+			Timeout:   timeout,
+			// Do not auto-follow redirects inside oauth2.Transport, because oauth2.Transport
+			// re-attaches Authorization: Bearer on every hop (even cross-host CDN redirects).
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		}, nil
+	}
+
 	mapper := &memoryConfigMapper{mem: mem, remote: remote}
 	var oauthCfg *oauthutil.Config
 
-	switch remoteType {
+	switch key.remoteType {
 	case "drive":
 		oauthCfg = &oauthutil.Config{
 			AuthURL:  google.Endpoint.AuthURL,
@@ -155,18 +206,35 @@ func buildOAuthRemoteClient(ctx context.Context, remote string, mem *MemoryStora
 		return nil, fmt.Errorf("unsupported oauth remote type %q", remoteType)
 	}
 
-	baseClient := newPlainHTTPClient(timeout)
-	client, _, err := oauthutil.NewClientWithBaseClient(ctx, remote, mapper, oauthCfg, baseClient)
+	// Use context.Background() when initializing the reusable token source so a short
+	// thumbnail deadline does not poison the cached transport for subsequent requests;
+	// per-request deadlines are still enforced via http.NewRequestWithContext.
+	baseClient := newPlainHTTPClient(0)
+	client, _, err := oauthutil.NewClientWithBaseClient(context.Background(), remote, mapper, oauthCfg, baseClient)
 	if err != nil {
 		return nil, err
 	}
-	client.Timeout = timeout
-	// Do not auto-follow redirects inside oauth2.Transport, because oauth2.Transport
-	// re-attaches Authorization: Bearer on every hop (even cross-host CDN redirects).
-	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		return http.ErrUseLastResponse
+
+	transport := client.Transport
+	if transport == nil {
+		transport = http.DefaultTransport
 	}
-	return client, nil
+
+	oauthClientCacheMu.Lock()
+	if existing := oauthClientCache[key]; existing != nil {
+		transport = existing
+	} else {
+		oauthClientCache[key] = transport
+	}
+	oauthClientCacheMu.Unlock()
+
+	return &http.Client{
+		Transport: transport,
+		Timeout:   timeout,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}, nil
 }
 
 func buildOAuthThumbnailClient(ctx context.Context, remote string, mem *MemoryStorage, remoteType string) (*http.Client, error) {
@@ -315,6 +383,49 @@ func adjustGoogleThumbnailSize(rawLink string, maxSize int) string {
 	return trimmed
 }
 
+func extractHostWithoutPort(rawHost string) string {
+	h := strings.TrimSpace(rawHost)
+	if host, _, err := net.SplitHostPort(h); err == nil {
+		h = host
+	}
+	return strings.ToLower(strings.Trim(h, "[]"))
+}
+
+func isGoogleUserContentHost(rawHost string) bool {
+	h := extractHostWithoutPort(rawHost)
+	return h == "googleusercontent.com" || strings.HasSuffix(h, ".googleusercontent.com")
+}
+
+func isTrustedGoogleThumbnailHost(rawHost string) bool {
+	h := extractHostWithoutPort(rawHost)
+	return h == "googleusercontent.com" ||
+		strings.HasSuffix(h, ".googleusercontent.com") ||
+		h == "googleapis.com" ||
+		strings.HasSuffix(h, ".googleapis.com") ||
+		h == "google.com" ||
+		strings.HasSuffix(h, ".google.com")
+}
+
+func validateGoogleThumbnailURL(rawThumbURL string) (*url.URL, bool) {
+	parsed, err := url.Parse(strings.TrimSpace(rawThumbURL))
+	if err != nil || parsed.Host == "" {
+		return nil, false
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	if scheme != "https" && scheme != "http" {
+		return nil, false
+	}
+	driveBase, baseErr := url.Parse(strings.TrimSpace(driveAPIBaseURL))
+	matchesTestBase := baseErr == nil && driveBase.Host != "" && strings.EqualFold(parsed.Host, driveBase.Host)
+	if scheme == "http" && (!matchesTestBase || !strings.EqualFold(driveBase.Scheme, "http")) {
+		return nil, false
+	}
+	if !isTrustedGoogleThumbnailHost(parsed.Host) && !matchesTestBase {
+		return nil, false
+	}
+	return parsed, true
+}
+
 func fetchDriveThumbnail(ctx context.Context, mem *MemoryStorage, remote, filePath, fileID string, maxSize int) Response {
 	id := fileID
 	if id == "" {
@@ -368,17 +479,41 @@ func fetchDriveThumbnail(ctx context.Context, mem *MemoryStorage, remote, filePa
 	}
 
 	thumbURL := adjustGoogleThumbnailSize(meta.ThumbnailLink, maxSize)
-	imgBytes, status, err := downloadThumbnailBytes(ctx, client, thumbURL)
-	if err == nil && status >= 200 && status < 300 {
-		return buildThumbnailResponse(imgBytes, "drive")
+	thumbParsed, allowed := validateGoogleThumbnailURL(thumbURL)
+	if !allowed {
+		return ResponseSuccess(ThumbnailResult{Source: "unsupported"})
 	}
 
-	// Some signed lh3.googleusercontent.com links reject an Authorization header; retry unsigned.
-	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+	var (
+		imgBytes []byte
+		status   int
+	)
+	if isGoogleUserContentHost(thumbParsed.Host) {
+		// Signed *.googleusercontent.com CDN URLs do not require Authorization: Bearer;
+		// try unauthenticated first to avoid leaking OAuth tokens and halve round-trips.
 		plain := newPlainThumbnailHTTPClient()
 		imgBytes, status, err = downloadThumbnailBytes(ctx, plain, thumbURL)
 		if err == nil && status >= 200 && status < 300 {
 			return buildThumbnailResponse(imgBytes, "drive")
+		}
+		if status == http.StatusUnauthorized || status == http.StatusForbidden {
+			imgBytes, status, err = downloadThumbnailBytes(ctx, client, thumbURL)
+			if err == nil && status >= 200 && status < 300 {
+				return buildThumbnailResponse(imgBytes, "drive")
+			}
+		}
+	} else {
+		imgBytes, status, err = downloadThumbnailBytes(ctx, client, thumbURL)
+		if err == nil && status >= 200 && status < 300 {
+			return buildThumbnailResponse(imgBytes, "drive")
+		}
+		// Some Drive thumbnail endpoints reject an Authorization header; retry unsigned.
+		if status == http.StatusUnauthorized || status == http.StatusForbidden {
+			plain := newPlainThumbnailHTTPClient()
+			imgBytes, status, err = downloadThumbnailBytes(ctx, plain, thumbURL)
+			if err == nil && status >= 200 && status < 300 {
+				return buildThumbnailResponse(imgBytes, "drive")
+			}
 		}
 	}
 
@@ -392,12 +527,18 @@ func fetchDriveThumbnail(ctx context.Context, mem *MemoryStorage, remote, filePa
 }
 
 func downloadThumbnailBytes(ctx context.Context, client *http.Client, targetURL string) ([]byte, int, error) {
-	curURL := targetURL
-	curClient := client
-	var initialHost string
-	if parsed, err := url.Parse(targetURL); err == nil {
-		initialHost = parsed.Host
+	initialParsed, err := url.Parse(strings.TrimSpace(targetURL))
+	if err != nil || initialParsed.Host == "" {
+		return nil, 0, fmt.Errorf("invalid thumbnail URL")
 	}
+	initialScheme := strings.ToLower(initialParsed.Scheme)
+	if initialScheme != "http" && initialScheme != "https" {
+		return nil, 0, fmt.Errorf("unsupported thumbnail URL scheme %q", initialParsed.Scheme)
+	}
+
+	curURL := initialParsed.String()
+	curClient := client
+	initialHost := initialParsed.Host
 
 	for hop := 0; hop <= 5; hop++ {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, curURL, nil)
@@ -410,7 +551,7 @@ func downloadThumbnailBytes(ctx context.Context, client *http.Client, targetURL 
 		}
 
 		// Handle redirects manually so cross-host CDN hops switch to a plain unauthenticated
-		// HTTP client and never leak OAuth Bearer tokens.
+		// HTTP client and never leak OAuth Bearer tokens or downgrade HTTPS to HTTP.
 		if resp.StatusCode == http.StatusMovedPermanently ||
 			resp.StatusCode == http.StatusFound ||
 			resp.StatusCode == http.StatusSeeOther ||
@@ -426,7 +567,14 @@ func downloadThumbnailBytes(ctx context.Context, client *http.Client, targetURL 
 			if parseErr != nil {
 				return nil, resp.StatusCode, parseErr
 			}
-			if !strings.EqualFold(nextParsed.Host, initialHost) {
+			nextScheme := strings.ToLower(nextParsed.Scheme)
+			if nextScheme != "http" && nextScheme != "https" {
+				return nil, resp.StatusCode, fmt.Errorf("disallowed redirect scheme %q", nextParsed.Scheme)
+			}
+			if initialScheme == "https" && nextScheme != "https" {
+				return nil, resp.StatusCode, errors.New("refused HTTPS to HTTP redirect downgrade")
+			}
+			if !strings.EqualFold(nextParsed.Host, initialHost) || !strings.EqualFold(nextScheme, initialScheme) {
 				curClient = newPlainThumbnailHTTPClient()
 			}
 			curURL = nextParsed.String()
@@ -626,28 +774,9 @@ func isNextcloudOrOwnCloud(mem *MemoryStorage, remote string) bool {
 }
 
 func buildNextcloudPreviewURL(rawRemoteURL, filePath string, maxSize int) (string, bool) {
-	u, err := url.Parse(strings.TrimSpace(rawRemoteURL))
-	if err != nil || u.Scheme == "" || u.Host == "" {
+	u, basePath, subRoot, ok := parseNextcloudWebdavURL(rawRemoteURL)
+	if !ok {
 		return "", false
-	}
-
-	escapedPath := u.Path
-	lowerPath := strings.ToLower(escapedPath)
-	var basePath string
-	var subRoot string
-
-	if idx := strings.Index(lowerPath, "/remote.php/dav/files/"); idx >= 0 {
-		basePath = escapedPath[:idx]
-		after := strings.TrimLeft(escapedPath[idx+len("/remote.php/dav/files/"):], "/")
-		// First path segment is the Nextcloud username; anything after it is a mounted subpath.
-		if slash := strings.Index(after, "/"); slash >= 0 {
-			subRoot = strings.Trim(after[slash+1:], "/")
-		}
-	} else if idx := strings.Index(lowerPath, "/remote.php/webdav"); idx >= 0 {
-		basePath = escapedPath[:idx]
-		subRoot = strings.Trim(escapedPath[idx+len("/remote.php/webdav"):], "/")
-	} else {
-		basePath = strings.TrimRight(escapedPath, "/")
 	}
 
 	cleanRel := strings.TrimLeft(sanitizeRelativePath(filePath), "/")
@@ -660,6 +789,9 @@ func buildNextcloudPreviewURL(rawRemoteURL, filePath string, maxSize int) (strin
 	}
 
 	previewURL := *u
+	// Never retain embedded URL userinfo in constructed preview URLs so error
+	// messages cannot accidentally leak Basic Auth credentials.
+	previewURL.User = nil
 	previewURL.Path = strings.TrimRight(basePath, "/") + "/index.php/core/preview"
 	q := url.Values{}
 	q.Set("file", fullRel)
@@ -681,18 +813,7 @@ func fetchNextcloudThumbnail(ctx context.Context, mem *MemoryStorage, remote, fi
 	if err != nil {
 		return ResponseError(err)
 	}
-	req.Header.Set("OCS-APIRequest", "true")
-
-	if bearer, ok := mem.GetValue(remote, "bearer_token"); ok && strings.TrimSpace(bearer) != "" {
-		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(bearer))
-	} else if user, ok := mem.GetValue(remote, "user"); ok && user != "" {
-		rawPass, _ := mem.GetValue(remote, "pass")
-		pass := rawPass
-		if revealed, revErr := obscure.Reveal(rawPass); revErr == nil {
-			pass = revealed
-		}
-		req.SetBasicAuth(user, pass)
-	}
+	applyNextcloudAuthHeaders(req, mem, remote)
 
 	client := newPlainThumbnailHTTPClient()
 	resp, err := client.Do(req)
@@ -873,25 +994,26 @@ func parseTiffIFD1Thumbnail(tiff []byte) ([]byte, bool) {
 		return nil, false
 	}
 
-	ifd0Offset := int(order.Uint32(tiff[4:8]))
-	if ifd0Offset < 8 || ifd0Offset+2 > len(tiff) {
+	tiffLen := uint64(len(tiff))
+	ifd0Offset := uint64(order.Uint32(tiff[4:8]))
+	if ifd0Offset < 8 || ifd0Offset > tiffLen || tiffLen-ifd0Offset < 2 {
 		return nil, false
 	}
 
-	ifd0Count := int(order.Uint16(tiff[ifd0Offset : ifd0Offset+2]))
+	ifd0Count := uint64(order.Uint16(tiff[ifd0Offset : ifd0Offset+2]))
 	nextIFDOffsetPos := ifd0Offset + 2 + ifd0Count*12
-	if ifd0Count < 0 || nextIFDOffsetPos+4 > len(tiff) {
+	if nextIFDOffsetPos > tiffLen || tiffLen-nextIFDOffsetPos < 4 {
 		return nil, false
 	}
 
-	ifd1Offset := int(order.Uint32(tiff[nextIFDOffsetPos : nextIFDOffsetPos+4]))
-	if ifd1Offset < 8 || ifd1Offset+2 > len(tiff) {
+	ifd1Offset := uint64(order.Uint32(tiff[nextIFDOffsetPos : nextIFDOffsetPos+4]))
+	if ifd1Offset < 8 || ifd1Offset > tiffLen || tiffLen-ifd1Offset < 2 {
 		return nil, false
 	}
 
-	ifd1Count := int(order.Uint16(tiff[ifd1Offset : ifd1Offset+2]))
+	ifd1Count := uint64(order.Uint16(tiff[ifd1Offset : ifd1Offset+2]))
 	entriesStart := ifd1Offset + 2
-	if ifd1Count <= 0 || entriesStart+ifd1Count*12 > len(tiff) {
+	if ifd1Count == 0 || entriesStart > tiffLen || ifd1Count*12 > tiffLen-entriesStart {
 		return nil, false
 	}
 
@@ -899,8 +1021,9 @@ func parseTiffIFD1Thumbnail(tiff []byte) ([]byte, bool) {
 	var thumbLength uint32
 	var hasOffset, hasLength bool
 
-	for i := 0; i < ifd1Count; i++ {
-		entry := tiff[entriesStart+i*12 : entriesStart+(i+1)*12]
+	for i := uint64(0); i < ifd1Count; i++ {
+		pos := entriesStart + i*12
+		entry := tiff[pos : pos+12]
 		tag := order.Uint16(entry[0:2])
 		typ := order.Uint16(entry[2:4])
 		count := order.Uint32(entry[4:8])
@@ -929,13 +1052,13 @@ func parseTiffIFD1Thumbnail(tiff []byte) ([]byte, bool) {
 	if !hasOffset || !hasLength || thumbLength < 32 || thumbLength > maxExifRangeBytes {
 		return nil, false
 	}
-	start := int(thumbOffset)
-	end := start + int(thumbLength)
-	if start < 0 || end <= start || end > len(tiff) {
+	startU64 := uint64(thumbOffset)
+	endU64 := startU64 + uint64(thumbLength)
+	if startU64 >= tiffLen || endU64 <= startU64 || endU64 > tiffLen {
 		return nil, false
 	}
 
-	thumb := tiff[start:end]
+	thumb := tiff[int(startU64):int(endU64)]
 	if len(thumb) < 3 || thumb[0] != 0xFF || thumb[1] != 0xD8 || thumb[2] != 0xFF {
 		return nil, false
 	}

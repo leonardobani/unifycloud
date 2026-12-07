@@ -147,6 +147,8 @@ func parseNextcloudWebdavURL(rawRemoteURL string) (*url.URL, string, string, boo
 	if err != nil || u.Scheme == "" || u.Host == "" {
 		return nil, "", "", false
 	}
+	// Never retain embedded URL userinfo so error strings cannot echo credentials.
+	u.User = nil
 
 	escapedPath := u.Path
 	lowerPath := strings.ToLower(escapedPath)
@@ -600,10 +602,39 @@ func listOneDriveSharedItems(
 			}
 		}
 
-		reqURL = strings.TrimSpace(page.NextLink)
+		nextLink := strings.TrimSpace(page.NextLink)
+		if nextLink == "" {
+			reqURL = ""
+		} else {
+			validatedNext, nextErr := validateOneDriveNextLink(graphRoot, nextLink)
+			if nextErr != nil {
+				return SharedListResponse{}, nextErr
+			}
+			reqURL = validatedNext
+		}
 	}
 
 	return SharedListResponse{Items: items}, nil
+}
+
+func validateOneDriveNextLink(graphRoot, rawNextLink string) (string, error) {
+	baseParsed, err := url.Parse(strings.TrimSpace(graphRoot))
+	if err != nil || baseParsed.Host == "" {
+		return "", fmt.Errorf("invalid onedrive graph root")
+	}
+	nextParsed, err := url.Parse(strings.TrimSpace(rawNextLink))
+	if err != nil || nextParsed.Host == "" {
+		return "", fmt.Errorf("invalid onedrive @odata.nextLink")
+	}
+	baseScheme := strings.ToLower(baseParsed.Scheme)
+	nextScheme := strings.ToLower(nextParsed.Scheme)
+	if nextScheme != "https" && !(baseScheme == "http" && nextScheme == "http") {
+		return "", fmt.Errorf("disallowed onedrive @odata.nextLink scheme %q", nextParsed.Scheme)
+	}
+	if !strings.EqualFold(nextParsed.Host, baseParsed.Host) {
+		return "", fmt.Errorf("untrusted onedrive @odata.nextLink host %q", nextParsed.Host)
+	}
+	return nextParsed.String(), nil
 }
 
 func listRcloneSharedSubdir(ctx context.Context, remote, remoteType, folderPath string) (SharedListResponse, error) {
@@ -1319,12 +1350,18 @@ func (p *jobProgressReader) Read(buf []byte) (int, error) {
 }
 
 func openHTTPStreamWithCleanRedirect(ctx context.Context, client *http.Client, targetURL string) (*http.Response, error) {
-	curURL := targetURL
-	curClient := client
-	var initialHost string
-	if parsed, err := url.Parse(targetURL); err == nil {
-		initialHost = parsed.Host
+	initialParsed, err := url.Parse(strings.TrimSpace(targetURL))
+	if err != nil || initialParsed.Host == "" {
+		return nil, fmt.Errorf("invalid shared download URL")
 	}
+	initialScheme := strings.ToLower(initialParsed.Scheme)
+	if initialScheme != "http" && initialScheme != "https" {
+		return nil, fmt.Errorf("unsupported shared download scheme %q", initialParsed.Scheme)
+	}
+
+	curURL := initialParsed.String()
+	curClient := client
+	initialHost := initialParsed.Host
 
 	for hop := 0; hop <= 5; hop++ {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, curURL, nil)
@@ -1350,7 +1387,14 @@ func openHTTPStreamWithCleanRedirect(ctx context.Context, client *http.Client, t
 			if parseErr != nil {
 				return nil, parseErr
 			}
-			if !strings.EqualFold(nextParsed.Host, initialHost) {
+			nextScheme := strings.ToLower(nextParsed.Scheme)
+			if nextScheme != "http" && nextScheme != "https" {
+				return nil, fmt.Errorf("disallowed redirect scheme %q", nextParsed.Scheme)
+			}
+			if initialScheme == "https" && nextScheme != "https" {
+				return nil, errors.New("refused HTTPS to HTTP redirect downgrade")
+			}
+			if !strings.EqualFold(nextParsed.Host, initialHost) || !strings.EqualFold(nextScheme, initialScheme) {
 				curClient = newPlainHTTPClient(0)
 			}
 			curURL = nextParsed.String()
@@ -1388,7 +1432,7 @@ func StartSharedTransferInternal(requestJson string) Response {
 	if containsDotDotSegment(req.ItemPath) {
 		return ResponseError(fmt.Errorf("invalid item_path: path traversal is not allowed"))
 	}
-	if dstRemote != "" && containsDotDotSegment(dstPath) {
+	if containsDotDotSegment(dstPath) {
 		return ResponseError(fmt.Errorf("invalid dst_path: path traversal is not allowed"))
 	}
 
@@ -1444,7 +1488,18 @@ func StartSharedTransferInternal(requestJson string) Response {
 	globalTransferManager.mu.Unlock()
 
 	go func() {
-		defer cancel()
+		defer func() {
+			if r := recover(); r != nil {
+				globalTransferManager.mu.Lock()
+				job.EndTime = time.Now().Format(time.RFC3339)
+				job.cancel = nil
+				job.Status = "failed"
+				job.Error = fmt.Sprintf("panic: %v", r)
+				pruneTerminalJobsLocked()
+				globalTransferManager.mu.Unlock()
+			}
+			cancel()
+		}()
 		globalTransferManager.mu.Lock()
 		job.Status = "running"
 		globalTransferManager.mu.Unlock()
@@ -1460,11 +1515,13 @@ func StartSharedTransferInternal(requestJson string) Response {
 			if job.Error == "" {
 				job.Error = "cancelled"
 			}
+			pruneTerminalJobsLocked()
 			return
 		}
 		if runErr != nil {
 			job.Status = "failed"
 			job.Error = runErr.Error()
+			pruneTerminalJobsLocked()
 			return
 		}
 		job.Status = "completed"
@@ -1473,6 +1530,7 @@ func StartSharedTransferInternal(requestJson string) Response {
 		if job.TotalBytes <= 0 && job.Bytes > 0 {
 			job.TotalBytes = job.Bytes
 		}
+		pruneTerminalJobsLocked()
 	}()
 
 	return ResponseSuccess(cloneTransferJob(job))
@@ -1556,16 +1614,32 @@ func executeSharedStreamTransfer(
 		lastUpdate: time.Now(),
 	}
 
-	// Destination 1: Local file on device (preview cache or Downloads folder).
-	if strings.TrimSpace(req.DstRemote) == "" {
-		targetPath := filepath.Clean(req.DstPath)
-		if fi, statErr := os.Stat(targetPath); statErr == nil && fi.IsDir() {
-			targetPath = filepath.Join(targetPath, filepath.Base(req.ItemName))
+	// Destination 1: Local file on device (preview cache, Downloads folder, or registered local mount).
+	// Streaming directly avoids double-staging large files through os.TempDir().
+	localTargetPath := ""
+	dstRemoteTrimmed := strings.TrimSpace(req.DstRemote)
+	if dstRemoteTrimmed == "" {
+		localTargetPath = filepath.Clean(req.DstPath)
+		if fi, statErr := os.Stat(localTargetPath); statErr == nil && fi.IsDir() {
+			localTargetPath = filepath.Join(localTargetPath, safeSharedFileName(req.ItemName))
 		}
-		if err := os.MkdirAll(filepath.Dir(targetPath), 0755); err != nil {
+	} else if isLocalRemote(dstRemoteTrimmed) {
+		baseDir := filepath.Clean(getLocalBaseDir(dstRemoteTrimmed))
+		dstDir, dstFileName := splitDestinationDirAndName(req.DstPath, req.ItemName)
+		cleanRelDir := sanitizeRelativePath(dstDir)
+		candidate := filepath.Clean(filepath.Join(baseDir, filepath.FromSlash(cleanRelDir), safeSharedFileName(dstFileName)))
+		rel, relErr := filepath.Rel(baseDir, candidate)
+		if relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return fmt.Errorf("invalid destination path %q: escapes local mount root", req.DstPath)
+		}
+		localTargetPath = candidate
+	}
+
+	if localTargetPath != "" {
+		if err := os.MkdirAll(filepath.Dir(localTargetPath), 0755); err != nil {
 			return fmt.Errorf("failed to create destination directory: %w", err)
 		}
-		tmpPath := fmt.Sprintf("%s.ucpart_%d", targetPath, time.Now().UnixNano())
+		tmpPath := fmt.Sprintf("%s.ucpart_%d", localTargetPath, time.Now().UnixNano())
 		out, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
 		if err != nil {
 			return fmt.Errorf("failed to create local file: %w", err)
@@ -1579,7 +1653,7 @@ func executeSharedStreamTransfer(
 			}
 			return closeErr
 		}
-		if err := os.Rename(tmpPath, targetPath); err != nil {
+		if err := os.Rename(tmpPath, localTargetPath); err != nil {
 			_ = os.Remove(tmpPath)
 			return err
 		}
@@ -1592,9 +1666,13 @@ func executeSharedStreamTransfer(
 		return nil
 	}
 
-	// Destination 2: Any connected cloud remote (stream via temp file so exact size is always known
-	// for backends like S3/OneDrive/Dropbox/Google Drive that require known Content-Length).
-	tmpFile, err := os.CreateTemp("", "uc_shared_stage_*")
+	// Destination 2: Any connected cloud remote (stream via private 0700 staging dir so exact
+	// Content-Length is known for S3/OneDrive/Dropbox/Google Drive backends).
+	stageDir, err := ensureSharedStagingDir()
+	if err != nil {
+		return fmt.Errorf("failed to prepare staging directory: %w", err)
+	}
+	tmpFile, err := os.CreateTemp(stageDir, "uc_shared_stage_*")
 	if err != nil {
 		return fmt.Errorf("failed to stage shared file: %w", err)
 	}
@@ -1635,15 +1713,58 @@ func executeSharedStreamTransfer(
 	return nil
 }
 
+func safeSharedFileName(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "shared_file"
+	}
+	base := filepath.Base(strings.ReplaceAll(trimmed, `\`, "/"))
+	if base == "" || base == "." || base == ".." || base == string(filepath.Separator) || base == "/" {
+		return "shared_file"
+	}
+	return base
+}
+
+func sharedStagingDirPath() string {
+	return filepath.Join(os.TempDir(), fmt.Sprintf("unifycloud_shared_stage_%d", os.Getuid()))
+}
+
+func ensureSharedStagingDir() (string, error) {
+	dir := sharedStagingDirPath()
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return "", err
+	}
+	_ = os.Chmod(dir, 0700)
+	return dir, nil
+}
+
+func cleanupStaleSharedStagingFiles() {
+	dir := sharedStagingDirPath()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	cutoff := time.Now().Add(-24 * time.Hour)
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasPrefix(entry.Name(), "uc_shared_stage_") {
+			continue
+		}
+		info, infoErr := entry.Info()
+		if infoErr != nil || info.ModTime().Before(cutoff) {
+			_ = os.Remove(filepath.Join(dir, entry.Name()))
+		}
+	}
+}
+
 func splitDestinationDirAndName(rawDstPath, fallbackName string) (string, string) {
 	trimmed := strings.TrimSpace(rawDstPath)
 	if trimmed == "" || strings.HasSuffix(trimmed, "/") {
-		return strings.Trim(trimmed, "/"), path.Base(strings.TrimSpace(fallbackName))
+		return strings.Trim(trimmed, "/"), safeSharedFileName(fallbackName)
 	}
 	dir, file := path.Split(strings.Trim(trimmed, "/"))
 	dir = strings.Trim(dir, "/")
 	if file == "" {
-		file = path.Base(strings.TrimSpace(fallbackName))
+		file = safeSharedFileName(fallbackName)
 	}
-	return dir, file
+	return dir, safeSharedFileName(file)
 }

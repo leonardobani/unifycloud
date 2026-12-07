@@ -9,6 +9,7 @@ import '../services/rclone_service.dart';
 import '../services/secure_config_service.dart';
 import '../services/thumbnail_service.dart';
 import '../utils/token_utils.dart';
+import 'file_explorer_provider.dart';
 
 /// State for configured cloud accounts.
 class CloudAccountsState {
@@ -195,6 +196,12 @@ class CloudAccountsNotifier extends Notifier<CloudAccountsState> {
       try {
         unawaited(ref.read(thumbnailServiceProvider).invalidateRemote(name));
       } catch (_) {}
+      try {
+        ref.read(fileExplorerProvider.notifier).invalidateSharedRemote(name);
+        ref
+            .read(secondaryFileExplorerProvider.notifier)
+            .invalidateSharedRemote(name);
+      } catch (_) {}
 
       await loadRemotes();
     } catch (e) {
@@ -217,6 +224,12 @@ class CloudAccountsNotifier extends Notifier<CloudAccountsState> {
       } catch (_) {}
       try {
         unawaited(ref.read(thumbnailServiceProvider).invalidateRemote(name));
+      } catch (_) {}
+      try {
+        ref.read(fileExplorerProvider.notifier).invalidateSharedRemote(name);
+        ref
+            .read(secondaryFileExplorerProvider.notifier)
+            .invalidateSharedRemote(name);
       } catch (_) {}
 
       await loadRemotes();

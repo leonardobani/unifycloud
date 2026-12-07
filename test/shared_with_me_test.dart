@@ -1319,5 +1319,51 @@ void main() {
       await container.read(searchProvider.notifier).clearSearch();
       await tester.pump();
     });
+
+    test('FileExplorerNotifier.invalidateSharedRemote evicts cached shared folders and SettingsNotifier.clearSearchDriveOverrides wipes overrides', () async {
+      final fakeRclone = _FakeSharedRcloneService();
+      fakeRclone.sharedListings['MyDrive||||'] = const SharedListResult(items: [
+        SharedItem(
+          remote: 'MyDrive',
+          remoteType: 'drive',
+          id: 'f1',
+          name: 'Shared.docx',
+          path: 'Shared.docx',
+          isDir: false,
+          size: 100,
+        ),
+      ]);
+
+      final storage = _InMemorySecureStorage();
+      final container = ProviderContainer(
+        overrides: [
+          rcloneServiceProvider.overrideWithValue(fakeRclone),
+          settingsStorageProvider.overrideWithValue(storage),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final explorer = container.read(fileExplorerProvider.notifier);
+      await explorer.openRemote(SharedRemoteKey.forRemote('MyDrive'));
+      expect(fakeRclone.listSharedCalls.length, 1);
+
+      // Re-opening hits bounded RAM cache (no extra FFI call).
+      await explorer.openRemote(SharedRemoteKey.forRemote('MyDrive'));
+      expect(fakeRclone.listSharedCalls.length, 1);
+
+      // Invalidating the remote forces a fresh fetch.
+      explorer.invalidateSharedRemote('MyDrive');
+      await explorer.openRemote(SharedRemoteKey.forRemote('MyDrive'));
+      expect(fakeRclone.listSharedCalls.length, 2);
+
+      // Clear search drive overrides wipes persisted remote names.
+      final settingsNotifier = container.read(settingsProvider.notifier);
+      await settingsNotifier.setDefaultSearchScope(
+        driveOverrides: const {'MyDrive': false, '__uc_shared__:MyDrive': true},
+      );
+      expect(container.read(settingsProvider).searchDefaultDriveOverrides, isNotEmpty);
+      await settingsNotifier.clearSearchDriveOverrides();
+      expect(container.read(settingsProvider).searchDefaultDriveOverrides, isEmpty);
+    });
   });
 }

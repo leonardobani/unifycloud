@@ -464,7 +464,7 @@ class FileOpenerService {
     try {
       final baseDir = await _getTempDir();
       final rootDir = Directory(p.join(baseDir.path, regularCacheFolderName));
-      if (!rootDir.existsSync()) return null;
+      if (!await rootDir.exists()) return null;
 
       final sanitizedRemote = remote.replaceAll(_unsafeRemoteCharRegex, '_');
       final canonicalKey =
@@ -473,7 +473,7 @@ class FileOpenerService {
           sha256.convert(utf8.encode(canonicalKey)).toString().substring(0, 12);
       final previewDir =
           Directory(p.join(rootDir.path, sanitizedRemote, pathHash));
-      if (!previewDir.existsSync()) return null;
+      if (!await previewDir.exists()) return null;
 
       final safeName =
           sanitizeLocalFileName(item.name, fallback: 'preview_file');
@@ -481,14 +481,62 @@ class FileOpenerService {
       if (!p.isWithin(previewDir.path, candidatePath)) return null;
 
       final file = File(candidatePath);
-      if (!file.existsSync()) return null;
-      final stat = file.statSync();
+      if (!await file.exists()) return null;
+      final stat = await file.stat();
       if (stat.size <= 0) return null;
       if (item.size > 0 && stat.size != item.size) return null;
+      final remoteModTime = item.modTime;
+      if (remoteModTime != null) {
+        final cachedUtc = stat.modified.toUtc();
+        final remoteUtc = remoteModTime.toUtc();
+        if (remoteUtc.isAfter(cachedUtc.add(const Duration(seconds: 2)))) {
+          return null;
+        }
+      }
       return file;
     } catch (_) {
       return null;
     }
+  }
+
+  /// Asynchronous variant of [resolveLocalFilePath] that avoids blocking the UI
+  /// thread with synchronous filesystem `stat()` syscalls while scrolling.
+  Future<String?> resolveLocalFilePathAsync({
+    required String remote,
+    required CloudItem item,
+    String? currentPath,
+  }) async {
+    if (item.isDir || !_isLocalRemote(remote)) return null;
+
+    final mountRoot = _resolveLocalMountRoot(remote);
+    if (mountRoot != null) {
+      final rel = item.path.replaceAll(_leadingSlashRegex, '');
+      final mountedCandidate = p.join(mountRoot, rel);
+      if (await File(mountedCandidate).exists()) {
+        return mountedCandidate;
+      }
+    }
+    if (await File(item.path).exists()) {
+      return item.path;
+    }
+    if ((Platform.isLinux || Platform.isMacOS) &&
+        await File('/${item.path}').exists()) {
+      return '/${item.path}';
+    }
+
+    final activePath =
+        currentPath ?? ref?.read(fileExplorerProvider).currentPath ?? '';
+    if (activePath.isNotEmpty) {
+      final combined = p.join(activePath, item.name);
+      if (await File(combined).exists()) {
+        return combined;
+      }
+      final combinedFullPath = p.join(activePath, item.path);
+      if (await File(combinedFullPath).exists()) {
+        return combinedFullPath;
+      }
+    }
+    return null;
   }
 
   /// Resolves a local disk file path if [remote] points to local storage or a mounted drive.
@@ -558,25 +606,24 @@ class FileOpenerService {
     ]);
   }
 
-  /// Computes current file count and total bytes of regular cached previews.
+  /// Computes current file count and total bytes of regular cached previews and disk thumbnails.
   Future<PreviewCacheStats> getRegularPreviewCacheStats() async {
     try {
       final baseDir = await _getTempDir();
-      final regularDir =
-          Directory(p.join(baseDir.path, regularCacheFolderName));
-      if (!await regularDir.exists()) {
-        return const PreviewCacheStats(fileCount: 0, totalBytes: 0);
-      }
       var count = 0;
       var totalBytes = 0;
-      await for (final entity
-          in regularDir.list(recursive: true, followLinks: false)) {
-        if (entity is File) {
-          try {
-            final stat = await entity.stat();
-            count++;
-            totalBytes += stat.size;
-          } catch (_) {}
+      for (final folder in [regularCacheFolderName, thumbnailCacheFolderName]) {
+        final dir = Directory(p.join(baseDir.path, folder));
+        if (!await dir.exists()) continue;
+        await for (final entity
+            in dir.list(recursive: true, followLinks: false)) {
+          if (entity is File) {
+            try {
+              final stat = await entity.stat();
+              count++;
+              totalBytes += stat.size;
+            } catch (_) {}
+          }
         }
       }
       return PreviewCacheStats(fileCount: count, totalBytes: totalBytes);
@@ -824,6 +871,84 @@ class FileOpenerService {
     }
   }
 
+  static Future<void> _runWithProgressDialog({
+    required BuildContext context,
+    required FileOpenerService opener,
+    required String itemName,
+    required Future<void> Function() action,
+    VoidCallback? onSettled,
+  }) async {
+    BuildContext? dialogContext;
+    var dialogOpen = false;
+    var cancelled = false;
+
+    void handleCancelPressed() {
+      if (cancelled) return;
+      cancelled = true;
+      try {
+        unawaited(opener.cancelCurrentOpen());
+      } catch (_) {}
+      if (dialogOpen && dialogContext != null && dialogContext!.mounted) {
+        Navigator.of(dialogContext!).pop();
+        dialogOpen = false;
+      }
+      onSettled?.call();
+    }
+
+    final indicatorTimer = Timer(const Duration(milliseconds: 150), () {
+      if (cancelled || !context.mounted) return;
+      dialogOpen = true;
+      unawaited(
+        showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) {
+            dialogContext = ctx;
+            return PopScope(
+              canPop: false,
+              child: AlertDialog(
+                content: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const CircularProgressIndicator(),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Text(
+                        ctx.l10n.downloadingForExternalOpen(itemName),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+                actions: [
+                  TextButton(
+                    key: const ValueKey('file_open_cancel_button'),
+                    onPressed: handleCancelPressed,
+                    child: Text(ctx.l10n.cancel),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      );
+    });
+
+    try {
+      await action();
+    } finally {
+      indicatorTimer.cancel();
+      if (dialogOpen && dialogContext != null && dialogContext!.mounted) {
+        Navigator.of(dialogContext!).pop();
+        dialogOpen = false;
+      }
+      if (!cancelled) {
+        onSettled?.call();
+      }
+    }
+  }
+
   /// Opens [item] using [opener] while showing a deferred, cancelable blocking
   /// circular progress dialog if downloading takes longer than 150ms.
   static Future<void> openCloudItemWithProgressDialog({
@@ -840,81 +965,19 @@ class FileOpenerService {
       return;
     }
 
-    BuildContext? dialogContext;
-    var dialogOpen = false;
-    var cancelled = false;
-
-    void handleCancelPressed() {
-      if (cancelled) return;
-      cancelled = true;
-      try {
-        unawaited(opener.cancelCurrentOpen());
-      } catch (_) {}
-      if (dialogOpen && dialogContext != null && dialogContext!.mounted) {
-        Navigator.of(dialogContext!).pop();
-        dialogOpen = false;
-      }
-      onSettled?.call();
-    }
-
-    final indicatorTimer = Timer(const Duration(milliseconds: 150), () {
-      if (cancelled || !context.mounted) return;
-      dialogOpen = true;
-      unawaited(
-        showDialog<void>(
-          context: context,
-          barrierDismissible: false,
-          builder: (ctx) {
-            dialogContext = ctx;
-            return PopScope(
-              canPop: false,
-              child: AlertDialog(
-                content: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const CircularProgressIndicator(),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Text(
-                        ctx.l10n.downloadingForExternalOpen(item.name),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-                actions: [
-                  TextButton(
-                    key: const ValueKey('file_open_cancel_button'),
-                    onPressed: handleCancelPressed,
-                    child: Text(ctx.l10n.cancel),
-                  ),
-                ],
-              ),
-            );
-          },
-        ),
-      );
-    });
-
-    try {
-      await opener.openCloudItem(
+    await _runWithProgressDialog(
+      context: context,
+      opener: opener,
+      itemName: item.name,
+      action: () => opener.openCloudItem(
         context: context,
         item: item,
         remote: remote,
         currentPath: currentPath,
         forceLocal: forceLocal,
-      );
-    } finally {
-      indicatorTimer.cancel();
-      if (dialogOpen && dialogContext != null && dialogContext!.mounted) {
-        Navigator.of(dialogContext!).pop();
-        dialogOpen = false;
-      }
-      if (!cancelled) {
-        onSettled?.call();
-      }
-    }
+      ),
+      onSettled: onSettled,
+    );
   }
 
   /// Opens a [SharedItem] using [opener] with a deferred, cancellable progress dialog
@@ -931,79 +994,17 @@ class FileOpenerService {
       return;
     }
 
-    BuildContext? dialogContext;
-    var dialogOpen = false;
-    var cancelled = false;
-
-    void handleCancelPressed() {
-      if (cancelled) return;
-      cancelled = true;
-      try {
-        unawaited(opener.cancelCurrentOpen());
-      } catch (_) {}
-      if (dialogOpen && dialogContext != null && dialogContext!.mounted) {
-        Navigator.of(dialogContext!).pop();
-        dialogOpen = false;
-      }
-      onSettled?.call();
-    }
-
-    final indicatorTimer = Timer(const Duration(milliseconds: 150), () {
-      if (cancelled || !context.mounted) return;
-      dialogOpen = true;
-      unawaited(
-        showDialog<void>(
-          context: context,
-          barrierDismissible: false,
-          builder: (ctx) {
-            dialogContext = ctx;
-            return PopScope(
-              canPop: false,
-              child: AlertDialog(
-                content: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const CircularProgressIndicator(),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Text(
-                        ctx.l10n.downloadingForExternalOpen(item.name),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-                actions: [
-                  TextButton(
-                    key: const ValueKey('file_open_cancel_button'),
-                    onPressed: handleCancelPressed,
-                    child: Text(ctx.l10n.cancel),
-                  ),
-                ],
-              ),
-            );
-          },
-        ),
-      );
-    });
-
-    try {
-      await opener.openSharedItem(
+    await _runWithProgressDialog(
+      context: context,
+      opener: opener,
+      itemName: item.name,
+      action: () => opener.openSharedItem(
         context: context,
         item: item,
         forceLocal: forceLocal,
-      );
-    } finally {
-      indicatorTimer.cancel();
-      if (dialogOpen && dialogContext != null && dialogContext!.mounted) {
-        Navigator.of(dialogContext!).pop();
-        dialogOpen = false;
-      }
-      if (!cancelled) {
-        onSettled?.call();
-      }
-    }
+      ),
+      onSettled: onSettled,
+    );
   }
 
   Future<bool> _downloadToPreviewCache({
@@ -1154,7 +1155,15 @@ class FileOpenerService {
 
     if (resolvedUrl != null && resolvedUrl.isNotEmpty) {
       final uri = Uri.tryParse(resolvedUrl);
-      if (uri != null && UrlUtils.isValidWebUrl(uri)) {
+      final remoteType = resolveRemoteType(remote);
+      final requiresHttps = remoteType == 'drive' ||
+          remoteType == 'onedrive' ||
+          remoteType == 'dropbox';
+      final isAllowed = uri != null &&
+          (requiresHttps
+              ? UrlUtils.isValidHttpsUrl(uri)
+              : UrlUtils.isValidWebUrl(uri));
+      if (isAllowed) {
         final launched = await _openWebUrl(uri);
         if (launched) return true;
       }
@@ -1179,6 +1188,10 @@ class FileOpenerService {
   }) async {
     if (item.isDir) return;
 
+    final previousOp = _currentOperation;
+    if (previousOp != null) {
+      unawaited(_cancelToken(previousOp));
+    }
     final token = _OpenOperationToken();
     _currentOperation = token;
 
@@ -1326,9 +1339,6 @@ class FileOpenerService {
       return;
     }
 
-    final token = _OpenOperationToken();
-    _currentOperation = token;
-
     final localPath = resolveLocalFilePath(
       remote: effectiveRemote,
       item: item,
@@ -1352,6 +1362,13 @@ class FileOpenerService {
       }
       return;
     }
+
+    final previousOp = _currentOperation;
+    if (previousOp != null) {
+      unawaited(_cancelToken(previousOp));
+    }
+    final token = _OpenOperationToken();
+    _currentOperation = token;
 
     final activePath =
         currentPath ?? ref?.read(fileExplorerProvider).currentPath ?? '';

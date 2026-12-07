@@ -712,3 +712,48 @@ func TestGlobalSearch_AllDrivesStartInParallel(t *testing.T) {
 		t.Fatalf("expected maxInFlight >= %d, got %d", driveCount, got)
 	}
 }
+
+func TestValidateOneDriveNextLink_RejectsUntrustedHostAndDowngrade(t *testing.T) {
+	const root = "https://graph.microsoft.com/v1.0"
+	if got, err := validateOneDriveNextLink(root, "https://graph.microsoft.com/v1.0/me/drive/sharedWithMe?$skiptoken=abc"); err != nil || got == "" {
+		t.Fatalf("expected valid same-host https nextLink, got err=%v", err)
+	}
+	if _, err := validateOneDriveNextLink(root, "https://attacker.example.com/v1.0/steal"); err == nil {
+		t.Fatal("expected untrusted host @odata.nextLink to be rejected")
+	}
+	if _, err := validateOneDriveNextLink(root, "http://graph.microsoft.com/v1.0/me/drive/sharedWithMe"); err == nil {
+		t.Fatal("expected HTTPS->HTTP downgrade @odata.nextLink to be rejected")
+	}
+}
+
+func TestSafeSharedFileName_SanitizesTraversal(t *testing.T) {
+	cases := map[string]string{
+		"":              "shared_file",
+		".":             "shared_file",
+		"..":            "shared_file",
+		"../../../":     "shared_file",
+		"../../foo.pdf": "foo.pdf",
+		`a\b\doc.docx`:  "doc.docx",
+	}
+	for input, want := range cases {
+		if got := safeSharedFileName(input); got != want {
+			t.Fatalf("safeSharedFileName(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
+func TestStartSharedTransfer_RejectsLocalDotDotTraversal(t *testing.T) {
+	reqJSON, _ := json.Marshal(SharedTransferRequest{
+		Remote:     sharedRemotePrefix + "any_remote",
+		RemoteType: "drive",
+		ItemID:     "item1",
+		ItemName:   "report.pdf",
+		DstRemote:  "",
+		DstPath:    "/tmp/../etc/evil.pdf",
+	})
+	resp := StartSharedTransferInternal(string(reqJSON))
+	if resp.Success {
+		t.Fatalf("expected local dst_path with '..' traversal to be rejected, got success: %+v", resp)
+	}
+}
+

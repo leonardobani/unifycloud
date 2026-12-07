@@ -7,12 +7,44 @@ import 'package:url_launcher/url_launcher.dart';
 class UrlUtils {
   static const Duration _processTimeout = Duration(seconds: 5);
 
-  /// Returns true only for safe HTTP/HTTPS web URLs with a valid host/authority.
+  static bool _containsControlChars(String s) =>
+      s.contains('\r') || s.contains('\n') || s.contains('\x00');
+
+  /// Returns true only for safe HTTP/HTTPS web URLs with a valid host/authority
+  /// and no ASCII control characters (raw or percent-encoded in path/query/fragment).
   static bool isValidWebUrl(Uri url) {
     final scheme = url.scheme.toLowerCase();
-    return (scheme == 'http' || scheme == 'https') &&
-        url.hasAuthority &&
-        url.host.isNotEmpty;
+    if ((scheme != 'http' && scheme != 'https') ||
+        !url.hasAuthority ||
+        url.host.isEmpty) {
+      return false;
+    }
+    if (_containsControlChars(url.toString()) ||
+        _containsControlChars(url.host) ||
+        _containsControlChars(url.userInfo)) {
+      return false;
+    }
+    try {
+      if (url.pathSegments.any(_containsControlChars)) return false;
+      for (final entry in url.queryParametersAll.entries) {
+        if (_containsControlChars(entry.key) ||
+            entry.value.any(_containsControlChars)) {
+          return false;
+        }
+      }
+      if (url.fragment.isNotEmpty &&
+          _containsControlChars(Uri.decodeComponent(url.fragment))) {
+        return false;
+      }
+    } catch (_) {
+      return false;
+    }
+    return true;
+  }
+
+  /// Returns true only for safe HTTPS web URLs with a valid host/authority.
+  static bool isValidHttpsUrl(Uri url) {
+    return isValidWebUrl(url) && url.scheme.toLowerCase() == 'https';
   }
 
   /// Safely encodes [value] as a GVariant single-quoted string literal for `gdbus`.

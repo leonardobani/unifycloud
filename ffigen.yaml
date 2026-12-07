@@ -31,6 +31,10 @@ functions:
     - 'GetSearchStatusSince'
     - 'CancelSearch'
     - 'ClearSearch'
+    - 'GetThumbnail'
+    - 'ListSharedWithMe'
+    - 'StartSharedTransfer'
+    - 'GetWebOpenURL'
     - 'FreeString'
 preamble: |
   // AUTO GENERATED FILE, DO NOT EDIT.

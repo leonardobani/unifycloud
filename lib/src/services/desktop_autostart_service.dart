@@ -409,8 +409,7 @@ class DesktopAutostartService {
     if (RegExp(r'<key>\s*Disabled\s*</key>\s*<true\s*/>').hasMatch(content)) {
       return false;
     }
-    return content.contains('<key>RunAtLoad</key>') &&
-        content.contains('<true/>');
+    return RegExp(r'<key>\s*RunAtLoad\s*</key>\s*<true\s*/>').hasMatch(content);
   }
 
   /// Enables or disables automatic launch at OS login.
@@ -574,6 +573,12 @@ X-GNOME-Autostart-enabled=true
       final exec = executablePath;
       if (customExecutablePath == null && isTestHarnessExecutable(exec)) {
         return false;
+      }
+      if (exec.contains('\r') ||
+          exec.contains('\n') ||
+          exec.contains('\x00') ||
+          exec.contains('"')) {
+        throw ArgumentError('Executable path contains invalid characters');
       }
       final cmdValue = '"$exec" --background';
       final res = await run('reg', [

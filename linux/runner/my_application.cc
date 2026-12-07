@@ -49,13 +49,30 @@ std::string SanitizeDbusUniqueName(const char* unique_name) {
 }
 
 struct PortalRequestState {
+  std::atomic<int> ref_count{1};
   GDBusConnection* conn = nullptr;
   FlMethodCall* method_call = nullptr;
+  GPtrArray* owner_registry = nullptr;
   std::string request_path;
   guint signal_sub_id = 0;
   guint timeout_id = 0;
   bool completed = false;
 };
+
+void RefPortalRequest(PortalRequestState* state) {
+  if (state != nullptr) {
+    state->ref_count.fetch_add(1, std::memory_order_relaxed);
+  }
+}
+
+void UnrefPortalRequest(PortalRequestState* state) {
+  if (state == nullptr) return;
+  if (state->ref_count.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+    g_clear_object(&state->method_call);
+    g_clear_object(&state->conn);
+    delete state;
+  }
+}
 
 void FinishPortalRequest(PortalRequestState* state,
                          bool supported,
@@ -66,6 +83,10 @@ void FinishPortalRequest(PortalRequestState* state,
   if (!state || state->completed) return;
   state->completed = true;
 
+  if (state->owner_registry != nullptr) {
+    g_ptr_array_remove_fast(state->owner_registry, state);
+    state->owner_registry = nullptr;
+  }
   if (state->timeout_id != 0) {
     g_source_remove(state->timeout_id);
     state->timeout_id = 0;
@@ -86,16 +107,18 @@ void FinishPortalRequest(PortalRequestState* state,
                              fl_value_new_string(error_message));
   }
 
-  g_autoptr(GError) respond_error = nullptr;
-  if (!fl_method_call_respond_success(state->method_call, payload,
-                                      &respond_error)) {
-    g_warning("Failed to respond to autostart portal call: %s",
-              respond_error ? respond_error->message : "unknown");
+  if (state->method_call != nullptr) {
+    g_autoptr(GError) respond_error = nullptr;
+    if (!fl_method_call_respond_success(state->method_call, payload,
+                                        &respond_error)) {
+      g_warning("Failed to respond to autostart portal call: %s",
+                respond_error ? respond_error->message : "unknown");
+    }
+    g_clear_object(&state->method_call);
   }
 
-  g_clear_object(&state->method_call);
   g_clear_object(&state->conn);
-  delete state;
+  UnrefPortalRequest(state);
 }
 
 void OnPortalResponseSignal(GDBusConnection*,
@@ -107,6 +130,12 @@ void OnPortalResponseSignal(GDBusConnection*,
                             gpointer user_data) {
   auto* state = static_cast<PortalRequestState*>(user_data);
   if (!state || state->completed) return;
+  if (parameters == nullptr ||
+      !g_variant_is_of_type(parameters, G_VARIANT_TYPE("(ua{sv})"))) {
+    FinishPortalRequest(state, true, false, false, false,
+                        "malformed portal response");
+    return;
+  }
 
   guint32 response_code = 2;
   g_autoptr(GVariant) results = nullptr;
@@ -146,7 +175,11 @@ void OnRequestBackgroundCallFinished(GObject* source_object,
   g_autoptr(GVariant) reply = g_dbus_connection_call_finish(
       G_DBUS_CONNECTION(source_object), res, &error);
 
-  if (state->completed) return;
+  if (state == nullptr) return;
+  if (state->completed) {
+    UnrefPortalRequest(state);
+    return;
+  }
 
   if (error != nullptr) {
     const bool unsupported =
@@ -155,10 +188,11 @@ void OnRequestBackgroundCallFinished(GObject* source_object,
         g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_INTERFACE);
     FinishPortalRequest(state, !unsupported, false, false, false,
                         error->message);
+    UnrefPortalRequest(state);
     return;
   }
   // If an older portal returned a different request path than predicted, re-subscribe.
-  if (reply != nullptr) {
+  if (reply != nullptr && state->conn != nullptr) {
     const gchar* returned_path = nullptr;
     g_variant_get(reply, "(&o)", &returned_path);
     if (returned_path != nullptr && returned_path[0] != '\0' &&
@@ -173,6 +207,7 @@ void OnRequestBackgroundCallFinished(GObject* source_object,
           OnPortalResponseSignal, state, nullptr);
     }
   }
+  UnrefPortalRequest(state);
 }
 
 }  // namespace
@@ -182,6 +217,8 @@ struct _MyApplication {
   char** dart_entrypoint_arguments;
   GtkWindow* window;
   FlMethodChannel* autostart_channel;
+  GCancellable* portal_cancellable;
+  GPtrArray* active_portal_requests;
   gboolean start_hidden;
 };
 
@@ -271,6 +308,10 @@ static void HandleAutostartMethodCall(FlMethodChannel*,
   auto* state = new PortalRequestState();
   state->conn = conn;  // adopts ownership from g_bus_get_sync
   state->method_call = FL_METHOD_CALL(g_object_ref(method_call));
+  state->owner_registry = self->active_portal_requests;
+  if (self->active_portal_requests != nullptr) {
+    g_ptr_array_add(self->active_portal_requests, state);
+  }
   state->request_path = request_path;
   state->signal_sub_id = g_dbus_connection_signal_subscribe(
       conn, kPortalBusName, kPortalRequestInterface, "Response",
@@ -314,12 +355,15 @@ static void HandleAutostartMethodCall(FlMethodChannel*,
   }
 
   const std::string parent_window = GetParentWindowHandle(self);
+  // Hold an extra reference for the async D-Bus callback so early signal or
+  // timeout completion cannot free `state` before OnRequestBackgroundCallFinished runs.
+  RefPortalRequest(state);
   g_dbus_connection_call(
       conn, kPortalBusName, kPortalObjectPath, kBackgroundPortalInterface,
       "RequestBackground",
       g_variant_new("(sa{sv})", parent_window.c_str(), &options),
-      G_VARIANT_TYPE("(o)"), G_DBUS_CALL_FLAGS_NONE, 10000, nullptr,
-      OnRequestBackgroundCallFinished, state);
+      G_VARIANT_TYPE("(o)"), G_DBUS_CALL_FLAGS_NONE, 10000,
+      self->portal_cancellable, OnRequestBackgroundCallFinished, state);
 }
 
 // Called when first Flutter frame received.
@@ -463,7 +507,24 @@ static void my_application_shutdown(GApplication* application) {
 // Implements GObject::dispose.
 static void my_application_dispose(GObject* object) {
   MyApplication* self = MY_APPLICATION(object);
-  g_clear_object(&self->autostart_channel);
+  if (self->portal_cancellable != nullptr) {
+    g_cancellable_cancel(self->portal_cancellable);
+    g_clear_object(&self->portal_cancellable);
+  }
+  if (self->active_portal_requests != nullptr) {
+    while (self->active_portal_requests->len > 0) {
+      auto* pending = static_cast<PortalRequestState*>(
+          g_ptr_array_index(self->active_portal_requests, 0));
+      FinishPortalRequest(pending, false, false, false, false,
+                          "application shutting down");
+    }
+    g_clear_pointer(&self->active_portal_requests, g_ptr_array_unref);
+  }
+  if (self->autostart_channel != nullptr) {
+    fl_method_channel_set_method_call_handler(self->autostart_channel, nullptr,
+                                              nullptr, nullptr);
+    g_clear_object(&self->autostart_channel);
+  }
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
   self->window = nullptr;
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
@@ -482,6 +543,8 @@ static void my_application_init(MyApplication* self) {
   self->dart_entrypoint_arguments = nullptr;
   self->window = nullptr;
   self->autostart_channel = nullptr;
+  self->portal_cancellable = g_cancellable_new();
+  self->active_portal_requests = g_ptr_array_new();
   self->start_hidden = FALSE;
 }
 

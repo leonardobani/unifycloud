@@ -291,6 +291,14 @@ class SettingsNotifier extends Notifier<AppSettings> {
     await _persist(state.copyWith(searchDefaultDriveOverrides: updated));
   }
 
+  /// Clears all saved per-drive search overrides (e.g. during Clear All Credentials).
+  Future<void> clearSearchDriveOverrides() async {
+    if (state.searchDefaultDriveOverrides.isEmpty) return;
+    await _persist(
+      state.copyWith(searchDefaultDriveOverrides: const {}),
+    );
+  }
+
   /// Updates the action performed when long-pressing an item in Explorer.
   Future<void> setLongPressAction(LongPressAction action) async {
     await _persist(state.copyWith(longPressAction: action));

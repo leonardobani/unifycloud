@@ -124,8 +124,9 @@ func (s *MemoryStorage) HasSection(section string) bool {
 
 func (s *MemoryStorage) DeleteSection(section string) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	delete(s.sections, section)
+	s.mu.Unlock()
+	invalidateOAuthClientCache(section)
 }
 
 func (s *MemoryStorage) GetKeyList(section string) []string {
@@ -166,12 +167,13 @@ func (s *MemoryStorage) SetValue(section, key, value string) {
 
 func (s *MemoryStorage) ReplaceSection(section string, values map[string]string) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	copied := make(map[string]string, len(values))
 	for k, v := range values {
 		copied[k] = v
 	}
 	s.sections[section] = copied
+	s.mu.Unlock()
+	invalidateOAuthClientCache(section)
 }
 
 func (s *MemoryStorage) DeleteKey(section, key string) bool {
@@ -459,6 +461,8 @@ func InitRcloneInternal(configPath string) Response {
 
 	cfg := strings.TrimSpace(configPath)
 	cache.Clear()
+	clearOAuthClientCache()
+	cleanupStaleSharedStagingFiles()
 	if cfg != "" {
 		memStorageMu.Lock()
 		config.SetConfigPath(cfg)
@@ -486,6 +490,7 @@ func LoadConfigInMemoryInternal(content string) Response {
 		return ResponseError(fmt.Errorf("failed to parse INI config: %w", err))
 	}
 	cache.Clear()
+	clearOAuthClientCache()
 
 	return ResponseSuccess(map[string]interface{}{
 		"message": "Config loaded into memory successfully",
@@ -2263,8 +2268,11 @@ func StartSearchInternal(requestJson string) Response {
 			return
 		}
 
-		// Start every target drive in parallel immediately with no artificial
-		// queue bottleneck so slow drives never delay faster clouds/mounts.
+		// Bound concurrent remote scans with a generous semaphore so typical
+		// setups (2-8 drives) search 100% in parallel while large multi-drive
+		// setups cannot exhaust file descriptors, memory, or API rate limits.
+		const maxSearchRemoteConcurrency = 8
+		sem := make(chan struct{}, maxSearchRemoteConcurrency)
 		var wg sync.WaitGroup
 		var failedCount int64
 
@@ -2272,9 +2280,21 @@ func StartSearchInternal(requestJson string) Response {
 			if ctx.Err() != nil {
 				break
 			}
+			select {
+			case sem <- struct{}{}:
+			case <-ctx.Done():
+				break
+			}
+			if ctx.Err() != nil {
+				<-sem
+				break
+			}
 			wg.Add(1)
 			go func(rName string) {
-				defer wg.Done()
+				defer func() {
+					<-sem
+					wg.Done()
+				}()
 				displayRemote := rName
 				if displayRemote == "" {
 					displayRemote = "local"

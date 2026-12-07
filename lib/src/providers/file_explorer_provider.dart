@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
@@ -280,12 +281,26 @@ class FileExplorerState {
   }
 }
 
+class _SharedFolderCacheEntry {
+  const _SharedFolderCacheEntry({
+    required this.result,
+    required this.cachedAt,
+  });
+
+  final SharedListResult result;
+  final DateTime cachedAt;
+}
+
 /// State notifier for [FileExplorerState] in Riverpod 3.
 class FileExplorerNotifier extends Notifier<FileExplorerState> {
+  static const int maxSharedFolderCacheEntries = 50;
+  static const Duration sharedFolderCacheTtl = Duration(seconds: 60);
+
   RcloneService get _rcloneService => ref.read(rcloneServiceProvider);
   DirectoryCacheService get _cache => ref.read(directoryCacheServiceProvider);
   int _navRequestId = 0;
-  final Map<String, SharedListResult> _sharedFolderCache = {};
+  final LinkedHashMap<String, _SharedFolderCacheEntry> _sharedFolderCache =
+      LinkedHashMap<String, _SharedFolderCacheEntry>();
 
   @override
   FileExplorerState build() {
@@ -435,6 +450,35 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
     await navigateTo(nextPath);
   }
 
+  /// Invalidates cached shared folder listings for [baseRemote] (e.g. when an
+  /// account is reconfigured or removed).
+  void invalidateSharedRemote(String baseRemote) {
+    final virtualPrefix = '${SharedRemoteKey.forRemote(baseRemote)}::';
+    _sharedFolderCache.removeWhere((k, _) => k.startsWith(virtualPrefix));
+  }
+
+  SharedListResult? _getFreshSharedCache(String cacheKey) {
+    final entry = _sharedFolderCache.remove(cacheKey);
+    if (entry == null) return null;
+    if (DateTime.now().difference(entry.cachedAt) > sharedFolderCacheTtl) {
+      return null;
+    }
+    // Re-insert at tail to keep LRU ordering accurate.
+    _sharedFolderCache[cacheKey] = entry;
+    return entry.result;
+  }
+
+  void _putSharedCache(String cacheKey, SharedListResult result) {
+    _sharedFolderCache.remove(cacheKey);
+    _sharedFolderCache[cacheKey] = _SharedFolderCacheEntry(
+      result: result,
+      cachedAt: DateTime.now(),
+    );
+    while (_sharedFolderCache.length > maxSharedFolderCacheEntries) {
+      _sharedFolderCache.remove(_sharedFolderCache.keys.first);
+    }
+  }
+
   /// Resets the explorer pane to an empty state (e.g. after Clear All Credentials).
   void reset() {
     _navRequestId++;
@@ -508,7 +552,7 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
     final displayPath = breadcrumbs.map((b) => b.label).join('/');
 
     if (!forceRefresh) {
-      final cached = _sharedFolderCache[cacheKey];
+      final cached = _getFreshSharedCache(cacheKey);
       if (cached != null) {
         state = state.copyWith(
           currentRemote: virtualRemote,
@@ -562,7 +606,7 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
           state.currentRemote != virtualRemote) {
         return;
       }
-      _sharedFolderCache[cacheKey] = result;
+      _putSharedCache(cacheKey, result);
       state = state.copyWith(
         sharedItems: result.items,
         sharedWarning: () => result.warning,

@@ -64,6 +64,7 @@ class _FakeTrayBackend implements TrayBackend {
   String? lastTooltip;
   ContextMenuTrigger? menuTrigger;
   List<TrayMenuEntry>? lastMenu;
+  int initializeCalls = 0;
   int setMenuCalls = 0;
   int openContextMenuCalls = 0;
   int disposeCalls = 0;
@@ -80,6 +81,7 @@ class _FakeTrayBackend implements TrayBackend {
     required void Function(TrayEventKind event) onTrayEvent,
     required void Function(String menuItemKey) onMenuItemClick,
   }) async {
+    initializeCalls++;
     this.identifier = identifier;
     this.iconAssetPath = iconAssetPath;
     this.isIconTemplate = isIconTemplate;
@@ -799,6 +801,57 @@ void main() {
       expect(fakeBg.idleNotificationCount, greaterThanOrEqualTo(1));
       expect(tray.activeTransfers, equals(0));
       expect(tray.formattedSpeed, isEmpty);
+    });
+
+    test('macOS autostart check rejects RunAtLoad=false even when KeepAlive=true', () async {
+      final tempDir = Directory.systemTemp.createTempSync('uc_macos_plist_test_');
+      addTearDown(() {
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+
+      final service = DesktopAutostartService(
+        customAutostartDirPath: tempDir.path,
+        platformOverride: DesktopAutostartPlatform.macos,
+      );
+      await service.macOsLaunchAgentFile.writeAsString('''<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.leonardobani.unifycloud</string>
+  <key>RunAtLoad</key>
+  <false/>
+  <key>KeepAlive</key>
+  <true/>
+</dict>
+</plist>
+''');
+      expect(await service.isAutostartEnabled(), isFalse);
+    });
+
+    test('TrayService.initialize is idempotent and does not leak duplicate native tray icons', () async {
+      final backend = _FakeTrayBackend();
+      final win = _FakeWindowManager();
+      final container = ProviderContainer(
+        overrides: [
+          trayServiceProvider.overrideWith(
+            (ref) => TrayService.forTesting(
+              ref,
+              trayBackend: backend,
+              windowManager: win,
+              isSupportedOverride: () => true,
+              isLinuxOverride: () => true,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final tray = container.read(trayServiceProvider);
+      await tray.initialize();
+      await tray.initialize();
+
+      expect(backend.initializeCalls, 1);
+      expect(win._listeners.length, 1);
     });
   });
 }

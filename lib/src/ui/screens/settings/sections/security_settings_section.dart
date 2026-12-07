@@ -13,6 +13,7 @@ import '../../../../services/directory_cache_service.dart';
 import '../../../../services/file_opener_service.dart';
 import '../../../../services/rclone_service.dart';
 import '../../../../services/secure_config_service.dart';
+import '../../../../services/thumbnail_service.dart';
 import '../../../widgets/pin_setup_dialog.dart';
 import '../settings_shared_widgets.dart';
 
@@ -273,6 +274,12 @@ class SecuritySettingsSection extends ConsumerWidget {
                     ref.read(fileExplorerProvider.notifier).reset();
                     ref.read(secondaryFileExplorerProvider.notifier).reset();
                     await ref.read(fileOpenerServiceProvider).clearAllPreviews();
+                    ref.read(thumbnailServiceProvider).clearMemoryCache();
+                    PaintingBinding.instance.imageCache.clear();
+                    PaintingBinding.instance.imageCache.clearLiveImages();
+                    await ref
+                        .read(settingsProvider.notifier)
+                        .clearSearchDriveOverrides();
                     await ref.read(cloudAccountsProvider.notifier).loadRemotes();
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(

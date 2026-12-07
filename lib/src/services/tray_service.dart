@@ -108,6 +108,9 @@ class _NativeTrayBackend implements TrayBackend {
     required void Function(TrayEventKind event) onTrayEvent,
     required void Function(String menuItemKey) onMenuItemClick,
   }) async {
+    if (_trayIcon != null || _menuResources != null || _iconImage != null) {
+      await dispose();
+    }
     _onTrayEvent = onTrayEvent;
     _onMenuItemClick = onMenuItemClick;
 
@@ -241,7 +244,7 @@ class _NativeTrayBackend implements TrayBackend {
     _trayIcon = null;
 
     if (previousMenu != null) {
-      Timer.run(previousMenu.dispose);
+      previousMenu.dispose();
     }
     try {
       _iconImage?.dispose();
@@ -386,7 +389,7 @@ class TrayService with WindowListener {
 
   /// Initializes the system tray icon, window listeners, and context menu.
   Future<void> initialize({bool startHidden = false}) async {
-    if (!isSupported) return;
+    if (!isSupported || _isInitialized) return;
 
     try {
       await _windowManager.ensureInitialized();
@@ -671,11 +674,15 @@ class TrayService with WindowListener {
 
   @override
   void onWindowClose() async {
-    final settings = _ref.read(settingsProvider);
-    if (settings.minimizeToTray) {
-      await _windowManager.hide();
-    } else {
-      await quitApp();
+    try {
+      final settings = _ref.read(settingsProvider);
+      if (settings.minimizeToTray) {
+        await _windowManager.hide();
+      } else {
+        await quitApp();
+      }
+    } catch (e) {
+      debugPrint('[TrayService] Error handling window close: $e');
     }
   }
 

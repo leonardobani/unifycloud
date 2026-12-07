@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -150,16 +151,25 @@ class _FileThumbnailState extends ConsumerState<FileThumbnail> {
   }
 
   ImageProvider _buildImageProvider(ThumbnailPayload payload) {
-    final decodeWidth = widget.maxDimension;
+    // Cap both width and height with ResizeImagePolicy.fit so extreme aspect-ratio
+    // images (e.g. tall screenshots or panoramas) cannot allocate multi-MB textures,
+    // and use a smaller decode target for compact list tiles.
+    final decodeCap = widget.style == FileThumbnailStyle.compact
+        ? math.min(widget.maxDimension, 128)
+        : widget.maxDimension;
     if (payload.localFilePath != null && payload.localFilePath!.isNotEmpty) {
       return ResizeImage(
         FileImage(File(payload.localFilePath!)),
-        width: decodeWidth,
+        width: decodeCap,
+        height: decodeCap,
+        policy: ResizeImagePolicy.fit,
       );
     }
     return ResizeImage(
       MemoryImage(payload.bytes!),
-      width: decodeWidth,
+      width: decodeCap,
+      height: decodeCap,
+      policy: ResizeImagePolicy.fit,
     );
   }
 
@@ -298,14 +308,15 @@ class _FileThumbnailState extends ConsumerState<FileThumbnail> {
 
   @override
   Widget build(BuildContext context) {
-    final mode = ref.watch(settingsProvider.select((s) => s.thumbnailMode));
-    if (_computeRequestKey(mode) != _activeRequestKey) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
+    ref.listen<ThumbnailMode>(
+      settingsProvider.select((s) => s.thumbnailMode),
+      (previous, next) {
         if (mounted) {
-          _syncThumbnailRequest(mode, notifyState: true);
+          _syncThumbnailRequest(next, notifyState: true);
         }
-      });
-    }
+      },
+    );
+    final mode = ref.watch(settingsProvider.select((s) => s.thumbnailMode));
 
     final payload = mode == ThumbnailMode.off ? null : _payload;
     final child = (payload != null && payload.hasVisual)

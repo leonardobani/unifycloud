@@ -523,6 +523,8 @@ List<SettingsSearchEntry> buildSettingsSearchEntries(
   ];
 }
 
+final RegExp _settingsSearchWhitespaceRegex = RegExp(r'\s+');
+
 /// Filters [entries] with case-insensitive multi-token matching across title,
 /// subtitle, category title, and keywords.
 List<SettingsSearchEntry> filterSettingsSearchEntries(
@@ -531,7 +533,7 @@ List<SettingsSearchEntry> filterSettingsSearchEntries(
 ) {
   final normalized = query.trim().toLowerCase();
   if (normalized.isEmpty) return const [];
-  final tokens = normalized.split(RegExp(r'\s+'));
+  final tokens = normalized.split(_settingsSearchWhitespaceRegex);
 
   return entries.where((entry) {
     final haystack = [

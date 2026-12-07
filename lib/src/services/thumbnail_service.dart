@@ -229,6 +229,7 @@ class ThumbnailService {
   int _activeJobs = 0;
   int _diskWriteCounter = 0;
   int _tmpCounter = 0;
+  bool _isPruningDiskCache = false;
   bool _disposed = false;
 
   bool? _cachedMeteredValue;
@@ -427,29 +428,35 @@ class ThumbnailService {
       );
     }
 
-    // 3. Fast zero-network path for local disk images (no FFI or queue needed!).
+    // 3. Fast zero-network path for local disk images (resolved asynchronously so
+    // scrolling local folders never blocks the UI thread with sync stat syscalls).
     if (resolvedType == 'local' && isFlutterDecodableLocalImage(item)) {
-      final localPath = fileOpenerService.resolveLocalFilePath(
-        remote: remote,
-        item: item,
-        currentPath: currentPath,
-      );
-      if (localPath != null) {
-        final payload = ThumbnailPayload(
-          localFilePath: localPath,
-          kind: kind,
-          source: 'local_file',
+      var cancelled = false;
+      final future = () async {
+        if (_disposed || cancelled) return null;
+        final localPath = await fileOpenerService.resolveLocalFilePathAsync(
+          remote: remote,
+          item: item,
+          currentPath: currentPath,
         );
-        _putInMemory(cacheKey, remote, payload);
-        return ThumbnailHandle(
-          future: Future<ThumbnailPayload?>.value(payload),
-          cancel: () {},
-        );
-      }
-      _putNegative(cacheKey, remote, _negativeUnsupportedTtl);
+        if (_disposed || cancelled) return null;
+        if (localPath != null) {
+          final payload = ThumbnailPayload(
+            localFilePath: localPath,
+            kind: kind,
+            source: 'local_file',
+          );
+          _putInMemory(cacheKey, remote, payload);
+          return payload;
+        }
+        _putNegative(cacheKey, remote, _negativeUnsupportedTtl);
+        return null;
+      }();
       return ThumbnailHandle(
-        future: Future<ThumbnailPayload?>.value(),
-        cancel: () {},
+        future: future,
+        cancel: () {
+          cancelled = true;
+        },
       );
     }
 
@@ -578,19 +585,21 @@ class ThumbnailService {
       return null;
     }
 
-    // Step B: Bounded Disk Thumbnail Cache hit (0 network bytes — works even on mobile data!).
-    final diskHit = await _readFromDiskCache(remote, cacheKey, kind);
+    // Steps B & C: Check Bounded Disk Thumbnail Cache and Already-Cached Regular
+    // Preview concurrently (0 network bytes — works even on mobile data!).
+    final (diskHit, cachedPreview) = await (
+      _readFromDiskCache(remote, cacheKey, kind),
+      fileOpenerService.findCachedRegularPreview(
+        remote: remote,
+        item: item,
+        fullSrcPath: canonicalPath,
+      ),
+    ).wait;
     if (diskHit != null) {
       _putInMemory(cacheKey, remote, diskHit);
       return diskHit;
     }
 
-    // Step C: Already-cached regular cloud preview hit (0 network bytes — works even on mobile data!).
-    final cachedPreview = await fileOpenerService.findCachedRegularPreview(
-      remote: remote,
-      item: item,
-      fullSrcPath: canonicalPath,
-    );
     if (cachedPreview != null) {
       if (isFlutterDecodableLocalImage(item)) {
         final payload = ThumbnailPayload(
@@ -754,19 +763,32 @@ class ThumbnailService {
     String pdfPath,
     int maxSize,
   ) async {
-    if (!File(pdfPath).existsSync()) return null;
+    if (!await File(pdfPath).exists()) return null;
     final tool = await _detectLinuxPdfTool();
     if (tool.isEmpty) return null;
 
+    final root = await _getThumbnailCacheRoot();
+    final tmpDir = Directory(p.join(root.path, '.pdf_tmp'));
+    if (!await tmpDir.exists()) {
+      await tmpDir.create(recursive: true);
+      if (Platform.isLinux || Platform.isMacOS || Platform.isAndroid) {
+        try {
+          await Process.run('chmod', ['700', root.path])
+              .timeout(const Duration(seconds: 2));
+          await Process.run('chmod', ['700', tmpDir.path])
+              .timeout(const Duration(seconds: 2));
+        } catch (_) {}
+      }
+    }
+
     final stamp = '${DateTime.now().microsecondsSinceEpoch}_${++_tmpCounter}';
-    final baseTemp =
-        p.join(Directory.systemTemp.path, 'unifycloud_pdf_thumb_$stamp');
+    final baseTemp = p.join(tmpDir.path, 'pdf_thumb_$stamp');
     final outFile = File('$baseTemp.jpg');
 
+    Process? proc;
     try {
-      final ProcessResult proc;
       if (tool == 'pdftoppm') {
-        proc = await Process.run(
+        proc = await Process.start(
           'pdftoppm',
           [
             '-jpeg',
@@ -777,12 +799,13 @@ class ThumbnailService {
             '-scale-to',
             '$maxSize',
             '-singlefile',
+            '--',
             pdfPath,
             baseTemp,
           ],
-        ).timeout(const Duration(seconds: 5));
+        );
       } else {
-        proc = await Process.run(
+        proc = await Process.start(
           'gs',
           [
             '-dNOPAUSE',
@@ -796,11 +819,22 @@ class ThumbnailService {
             '-dPDFFitPage',
             '-g${maxSize}x$maxSize',
             '-sOutputFile=${outFile.path}',
+            '-f',
             pdfPath,
           ],
-        ).timeout(const Duration(seconds: 5));
+        );
       }
-      if (proc.exitCode != 0 || !await outFile.exists()) {
+      unawaited(proc.stdout.drain<void>().catchError((_) {}));
+      unawaited(proc.stderr.drain<void>().catchError((_) {}));
+
+      final exitCode = await proc.exitCode.timeout(
+        const Duration(seconds: 5),
+        onTimeout: () {
+          proc?.kill(ProcessSignal.sigkill);
+          return -1;
+        },
+      );
+      if (exitCode != 0 || !await outFile.exists()) {
         return null;
       }
       final bytes = await outFile.readAsBytes();
@@ -809,6 +843,9 @@ class ThumbnailService {
       }
       return bytes;
     } catch (_) {
+      try {
+        proc?.kill(ProcessSignal.sigkill);
+      } catch (_) {}
       return null;
     } finally {
       try {
@@ -947,6 +984,8 @@ class ThumbnailService {
   }
 
   Future<void> _pruneDiskCacheIfNeeded() async {
+    if (_isPruningDiskCache || _disposed) return;
+    _isPruningDiskCache = true;
     try {
       final root = await _getThumbnailCacheRoot();
       if (!await root.exists()) return;
@@ -975,7 +1014,10 @@ class ThumbnailService {
           totalBytes -= entry.size;
         } catch (_) {}
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      _isPruningDiskCache = false;
+    }
   }
 
   /// Cancels pending unstarted jobs and clears in-memory RAM & negative caches.

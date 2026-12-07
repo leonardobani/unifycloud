@@ -249,42 +249,6 @@ class _LanguageSelector extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const supported = AppLocalizations.supportedLocales;
-    if (supported.length <= 2) {
-      return SizedBox(
-        width: double.infinity,
-        child: SegmentedButton<String>(
-          segments: [
-            ...supported.map(
-              (loc) => ButtonSegment<String>(
-                value: loc.languageCode,
-                icon: Icon(
-                  loc.languageCode == 'en' ? Icons.language : Icons.translate,
-                ),
-                label: Text(getLanguageDisplayName(loc.languageCode, l10n)),
-              ),
-            ),
-            ButtonSegment<String>(
-              value: 'system',
-              icon: const Icon(Icons.auto_mode_outlined),
-              label: Text(l10n.langSystem),
-            ),
-          ],
-          selected: {
-            if (supported.any((l) => l.languageCode == settings.language) ||
-                settings.language == 'system')
-              settings.language
-            else
-              'system',
-          },
-          onSelectionChanged: (newSelection) {
-            if (newSelection.isNotEmpty) {
-              notifier.setLanguage(newSelection.first);
-            }
-          },
-        ),
-      );
-    }
-
     final availableOptions = <String>[
       'system',
       ...supported.map((l) => l.languageCode),

@@ -163,6 +163,7 @@ class _FfiWorker {
   final Isolate isolate;
   final SendPort sendPort;
   bool busy = false;
+  bool runningBackgroundTask = false;
   Timer? idleTimer;
 
   void shutdown() {
@@ -184,9 +185,13 @@ class _FfiWorkerPool {
                 : const Duration(seconds: 45));
 
   static const int maxWorkers = 3;
+  // Reserve 1 worker slot for foreground/hover navigation so low-priority
+  // thumbnail and prefetch RPCs can never saturate the pool.
+  static const int maxBackgroundWorkers = maxWorkers - 1;
   final Duration idleTimeout;
   final List<_FfiWorker> _workers = [];
   final List<_FfiTask> _queue = [];
+  int _busyBackgroundWorkers = 0;
   int _spawning = 0;
   int _seq = 0;
   bool _disposed = false;
@@ -225,17 +230,39 @@ class _FfiWorkerPool {
     _queue.insert(insertAt, task);
   }
 
+  static bool _isBackgroundPriority(int priority) =>
+      priority >= ListDirectoryPriority.prefetch;
+
+  int _nextEligibleTaskIndex() {
+    for (var i = 0; i < _queue.length; i++) {
+      final isBg = _isBackgroundPriority(_queue[i].priority);
+      if (!isBg || _busyBackgroundWorkers < maxBackgroundWorkers) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
   void _pump() {
     if (_disposed || _queue.isEmpty) return;
 
     for (final worker in _workers) {
       if (!worker.busy && _queue.isNotEmpty) {
-        final task = _queue.removeAt(0);
+        final idx = _nextEligibleTaskIndex();
+        if (idx < 0) break;
+        final task = _queue.removeAt(idx);
         _dispatchToWorker(worker, task);
       }
     }
 
-    while (_queue.isNotEmpty && _workers.length + _spawning < maxWorkers) {
+    while (_nextEligibleTaskIndex() >= 0 &&
+        _workers.length + _spawning < maxWorkers) {
+      final hasForegroundQueued =
+          _queue.any((t) => !_isBackgroundPriority(t.priority));
+      final totalCapacityForBg = _workers.length + _spawning;
+      if (!hasForegroundQueued && totalCapacityForBg >= maxBackgroundWorkers) {
+        break;
+      }
       _spawning++;
       unawaited(_spawnWorker());
     }
@@ -328,7 +355,12 @@ class _FfiWorkerPool {
   }
 
   void _dispatchToWorker(_FfiWorker worker, _FfiTask task) {
+    final isBg = _isBackgroundPriority(task.priority);
     worker.busy = true;
+    worker.runningBackgroundTask = isBg;
+    if (isBg) {
+      _busyBackgroundWorkers++;
+    }
     worker.idleTimer?.cancel();
     worker.idleTimer = null;
 
@@ -349,6 +381,12 @@ class _FfiWorkerPool {
         task.completer.completeError(err);
       }
     }).whenComplete(() {
+      if (worker.runningBackgroundTask) {
+        worker.runningBackgroundTask = false;
+        if (_busyBackgroundWorkers > 0) {
+          _busyBackgroundWorkers--;
+        }
+      }
       worker.busy = false;
       if (_disposed) {
         worker.shutdown();
@@ -371,6 +409,12 @@ class _FfiWorkerPool {
       worker.sendPort.send((replyPort.sendPort, task.op, task.args));
     } catch (e) {
       replyPort.close();
+      if (worker.runningBackgroundTask) {
+        worker.runningBackgroundTask = false;
+        if (_busyBackgroundWorkers > 0) {
+          _busyBackgroundWorkers--;
+        }
+      }
       worker.busy = false;
       _workers.remove(worker);
       worker.shutdown();

@@ -246,8 +246,30 @@
         };
       }
 
+      const isX86_32Linux =
+        (rawArch === "x86" && rawBitness === "32") ||
+        (/\b(i686|i586|i486|i386)\b/i.test(combined) &&
+          !/\b(x86_64|amd64|x64)\b/i.test(combined));
+      if (isX86_32Linux) {
+        return {
+          os: "linux-x86",
+          arch: "x86",
+          compatible: false,
+          detectedLabel: "Linux (32-bit x86)",
+          heroLabel: null,
+          title: "Prebuilt Linux packages currently target 64-bit x86_64",
+          summary:
+            "Your device appears to run 32-bit x86 Linux, while the prebuilt Flatpak and Tarball target 64-bit x86_64. Follow the Wiki build-from-source guide to compile natively, or grab Android/x86_64 builds below.",
+          platformCard: null,
+          primaryBuild: null,
+          secondaryBuild: null,
+          matchedChoices: [],
+        };
+      }
+
       const confirmedX64 =
-        rawArch === "x86" || /\b(x86_64|amd64|x64)\b/i.test(combined);
+        (rawArch === "x86" && rawBitness !== "32") ||
+        /\b(x86_64|amd64|x64)\b/i.test(combined);
       const label = confirmedX64 ? "Linux (x86_64)" : "Linux Desktop";
 
       return {
@@ -447,9 +469,11 @@
   }
 
   if (typeof document !== "undefined") {
-    gatherBrowserHints().then((hints) => {
-      const result = classifyPlatform(hints);
-      applyRecommendation(result);
-    });
+    gatherBrowserHints()
+      .then((hints) => {
+        const result = classifyPlatform(hints);
+        applyRecommendation(result);
+      })
+      .catch(() => {});
   }
 })();

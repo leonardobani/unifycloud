@@ -15,6 +15,7 @@ import 'package:unifycloud/src/providers/file_explorer_provider.dart';
 import 'package:unifycloud/src/services/file_opener_service.dart';
 import 'package:unifycloud/src/services/rclone_service.dart';
 import 'package:unifycloud/src/ui/screens/file_explorer_screen.dart';
+import 'package:unifycloud/src/utils/url_utils.dart';
 
 class MockRcloneService extends RcloneService {
   final List<Map<String, dynamic>> copyCalls = [];
@@ -878,6 +879,89 @@ void main() {
       );
       expect(midFile.existsSync(), isFalse);
       expect(freshFile.existsSync(), isTrue);
+    });
+
+    test('getRegularPreviewCacheStats includes disk thumbnails and findCachedRegularPreview checks modTime', () async {
+      final now = DateTime.utc(2026, 12, 7, 12);
+      final service = FileOpenerService(
+        rcloneService: mockRclone,
+        getTempDir: () async => tempDir,
+        getVaultTempDir: () async => vaultTempDir,
+        openFile: (path) async => OpenResult(),
+        clock: () => now,
+      );
+
+      final item = CloudItem(
+        name: 'photo.jpg',
+        path: 'photo.jpg',
+        size: 500,
+        isDir: false,
+        modTime: now.subtract(const Duration(minutes: 10)),
+      );
+      final cached = await service.getCachedFile(
+        remote: 'MyDrive',
+        item: item,
+        fullSrcPath: 'photo.jpg',
+      );
+      cached.writeAsBytesSync(List.filled(500, 7));
+      cached.setLastModifiedSync(now.subtract(const Duration(minutes: 5)));
+
+      // Add a disk thumbnail file in the sibling thumbnail cache folder.
+      final thumbDir = Directory(
+        p.join(tempDir.path, FileOpenerService.thumbnailCacheFolderName, 'MyDrive'),
+      )..createSync(recursive: true);
+      File(p.join(thumbDir.path, 'abc.thumb'))
+          .writeAsBytesSync(List.filled(300, 9));
+
+      final stats = await service.getRegularPreviewCacheStats();
+      expect(stats.fileCount, 2);
+      expect(stats.totalBytes, 800);
+
+      // Fresh remote modTime -> hit
+      expect(
+        await service.findCachedRegularPreview(
+          remote: 'MyDrive',
+          item: item,
+          fullSrcPath: 'photo.jpg',
+        ),
+        isNotNull,
+      );
+
+      // Newer remote modTime with identical byte size -> stale miss
+      final updatedItem = CloudItem(
+        name: 'photo.jpg',
+        path: 'photo.jpg',
+        size: 500,
+        isDir: false,
+        modTime: now,
+      );
+      expect(
+        await service.findCachedRegularPreview(
+          remote: 'MyDrive',
+          item: updatedItem,
+          fullSrcPath: 'photo.jpg',
+        ),
+        isNull,
+      );
+    });
+
+    test('UrlUtils rejects control characters and enforces HTTPS helper', () {
+      expect(
+        UrlUtils.isValidWebUrl(Uri.parse('https://docs.google.com/document/d/1')),
+        isTrue,
+      );
+      expect(
+        UrlUtils.isValidHttpsUrl(Uri.parse('https://docs.google.com/document/d/1')),
+        isTrue,
+      );
+      expect(
+        UrlUtils.isValidHttpsUrl(Uri.parse('http://docs.google.com/document/d/1')),
+        isFalse,
+      );
+      expect(
+        UrlUtils.isValidWebUrl(Uri(scheme: 'https', host: 'example.com', path: '/a\nb')),
+        isFalse,
+      );
     });
   });
 }

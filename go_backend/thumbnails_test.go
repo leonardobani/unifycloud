@@ -489,3 +489,95 @@ func TestFetchRangeExifOrSmallImageThumbnail_SmallExifAndLargePng(t *testing.T) 
 	}
 }
 
+func TestExtractExifThumbnail_32BitOverflowOffsetsNoPanic(t *testing.T) {
+	// Craft minimal JPEG APP1 Exif headers with extreme uint32 offsets (0x7FFFFFFF / 0xFFFFFFFF)
+	// that would wrap negative under signed 32-bit int arithmetic on armeabi-v7a.
+	for _, offset := range []uint32{0x7FFFFFFF, 0xFFFFFFFE, 0xFFFFFFFF} {
+		var tiff bytes.Buffer
+		tiff.WriteString("II")
+		_ = binary.Write(&tiff, binary.LittleEndian, uint16(42))
+		_ = binary.Write(&tiff, binary.LittleEndian, offset)
+		tiff.Write(make([]byte, 32))
+
+		var app1 bytes.Buffer
+		app1.WriteString("Exif\x00\x00")
+		app1.Write(tiff.Bytes())
+
+		var jpeg bytes.Buffer
+		jpeg.Write([]byte{0xFF, 0xD8, 0xFF, 0xE1})
+		_ = binary.Write(&jpeg, binary.BigEndian, uint16(app1.Len()+2))
+		jpeg.Write(app1.Bytes())
+
+		if got, ok := extractExifJpegThumbnail(jpeg.Bytes()); ok || got != nil {
+			t.Fatalf("expected crafted offset 0x%x to fail safely, got ok=%v len=%d", offset, ok, len(got))
+		}
+	}
+}
+
+func TestValidateGoogleThumbnailURL_HostAndSchemeChecks(t *testing.T) {
+	if _, ok := validateGoogleThumbnailURL("https://lh3.googleusercontent.com/abc=s256"); !ok {
+		t.Fatal("expected https lh3.googleusercontent.com to be trusted")
+	}
+	if !isGoogleUserContentHost("lh3.googleusercontent.com:443") {
+		t.Fatal("expected lh3.googleusercontent.com to be detected as googleusercontent CDN")
+	}
+	if _, ok := validateGoogleThumbnailURL("http://lh3.googleusercontent.com/abc=s256"); ok {
+		t.Fatal("expected plaintext http googleusercontent URL to be rejected")
+	}
+	if _, ok := validateGoogleThumbnailURL("https://evil.example.com/thumb=s256"); ok {
+		t.Fatal("expected untrusted non-Google host to be rejected")
+	}
+	if _, ok := validateGoogleThumbnailURL("file:///etc/passwd"); ok {
+		t.Fatal("expected file:// scheme to be rejected")
+	}
+}
+
+func TestBuildNextcloudPreviewURL_StripsEmbeddedUserInfo(t *testing.T) {
+	got, ok := buildNextcloudPreviewURL("https://alice:s3cr3t@cloud.example.com/remote.php/dav/files/alice/Docs", "photo.jpg", 256)
+	if !ok {
+		t.Fatal("expected Nextcloud preview URL to build")
+	}
+	if strings.Contains(got, "alice") || strings.Contains(got, "s3cr3t") {
+		t.Fatalf("expected embedded URL userinfo to be stripped, got: %s", got)
+	}
+}
+
+func TestOAuthClientCache_ReusesAndInvalidatesOnConfigChange(t *testing.T) {
+	mem := ensureMemStorageInstalled()
+	const remote = "test_oauth_cache_drv"
+	mem.ReplaceSection(remote, map[string]string{
+		"type":  "drive",
+		"token": validTestOAuthTokenJSON(),
+	})
+	defer mem.DeleteSection(remote)
+
+	c1, err := buildOAuthRemoteClient(context.Background(), remote, mem, "drive", 5*time.Second)
+	if err != nil {
+		t.Fatalf("first buildOAuthRemoteClient failed: %v", err)
+	}
+	c2, err := buildOAuthRemoteClient(context.Background(), remote, mem, "drive", 15*time.Second)
+	if err != nil {
+		t.Fatalf("second buildOAuthRemoteClient failed: %v", err)
+	}
+	if c1.Transport != c2.Transport {
+		t.Fatal("expected cached OAuth RoundTripper to be reused across calls")
+	}
+	if c1.Timeout != 5*time.Second || c2.Timeout != 15*time.Second {
+		t.Fatalf("expected independent per-caller timeouts, got %v and %v", c1.Timeout, c2.Timeout)
+	}
+
+	// Mutating remote config must invalidate the cached transport.
+	mem.ReplaceSection(remote, map[string]string{
+		"type":  "drive",
+		"token": validTestOAuthTokenJSON(),
+	})
+	c3, err := buildOAuthRemoteClient(context.Background(), remote, mem, "drive", 5*time.Second)
+	if err != nil {
+		t.Fatalf("third buildOAuthRemoteClient failed: %v", err)
+	}
+	if c3.Transport == c1.Transport {
+		t.Fatal("expected ReplaceSection to invalidate cached OAuth RoundTripper")
+	}
+}
+
+

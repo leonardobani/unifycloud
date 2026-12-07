@@ -295,21 +295,26 @@ if [[ "$DRY_RUN" == true ]]; then
     exit 0
 fi
 
-# Resolve GitLab token securely when uploading
+# Resolve GitLab token securely when uploading. Keep it unexported so build
+# tools (flutter, gradle, go, flatpak-builder) never inherit the token.
 if [[ "$BUILD_ONLY" == false ]]; then
     if [[ -z "$GITLAB_TOKEN" && -f "$TOKEN_FILE" ]]; then
+        token_mode="$(stat -c '%a' "$TOKEN_FILE" 2>/dev/null || stat -f '%Lp' "$TOKEN_FILE" 2>/dev/null || true)"
+        if [[ -n "$token_mode" && "$token_mode" != "600" && "$token_mode" != "400" ]]; then
+            fail "Refusing to read ${TOKEN_FILE} with unsafe permissions (${token_mode}). Run: chmod 600 ${TOKEN_FILE}"
+        fi
         GITLAB_TOKEN="$(tr -d '[:space:]' < "$TOKEN_FILE")"
-        export GITLAB_TOKEN
         ok "Loaded GitLab token from ${TOKEN_FILE}"
     fi
     if [[ -z "$GITLAB_TOKEN" && -t 0 ]]; then
         read -r -s -p "GitLab Personal Access Token (api scope): " GITLAB_TOKEN
         echo ""
-        export GITLAB_TOKEN
     fi
     if [[ -z "$GITLAB_TOKEN" ]]; then
         fail "GITLAB_TOKEN is required to upload to GitLab. Set \$GITLAB_TOKEN, save it to ${TOKEN_FILE} (chmod 600), or run interactively."
     fi
+    # Unexport in case GITLAB_TOKEN was passed in via the caller's environment.
+    export -n GITLAB_TOKEN
     require_cmd curl
 fi
 
@@ -618,7 +623,7 @@ PY
     EXISTING_LINKS="$(gitlab_curl --fail --silent --show-error \
         "${API_BASE}/releases/${ENCODED_TAG}/assets/links")"
 
-    python3 - "$EXISTING_LINKS" "$UPLOADED_SPECS_JSON" "$API_BASE" "$ENCODED_TAG" <<'PY'
+    GITLAB_TOKEN="$GITLAB_TOKEN" python3 - "$EXISTING_LINKS" "$UPLOADED_SPECS_JSON" "$API_BASE" "$ENCODED_TAG" <<'PY'
 import json, os, sys, urllib.request
 
 existing = json.loads(sys.argv[1])
@@ -635,7 +640,7 @@ for spec in specs:
                 method="DELETE",
                 headers={"PRIVATE-TOKEN": token},
             )
-            urllib.request.urlopen(req).read()
+            urllib.request.urlopen(req, timeout=60).read()
 
     data = json.dumps(spec).encode("utf-8")
     req = urllib.request.Request(
@@ -647,7 +652,7 @@ for spec in specs:
             "Content-Type": "application/json",
         },
     )
-    urllib.request.urlopen(req).read()
+    urllib.request.urlopen(req, timeout=60).read()
     print(f"  [OK]   Attached asset link: {spec['filepath']}")
 PY
 fi
