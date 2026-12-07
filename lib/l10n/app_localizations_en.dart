@@ -2809,4 +2809,68 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get thumbnailModeAlwaysDesc =>
       'Loads lightweight previews (~15–30 KB) for photos, PDFs, and media on all connections, including mobile data.';
+
+  @override
+  String get sharedWithMe => 'Shared with me';
+
+  @override
+  String get sharedWithMeSection => 'Shared with me';
+
+  @override
+  String sharedRemoteTitle(String remote) {
+    return '$remote · Shared';
+  }
+
+  @override
+  String sharedByUser(String owner) {
+    return 'Shared by $owner';
+  }
+
+  @override
+  String get sharedViewerBadge => 'Viewer';
+
+  @override
+  String get sharedEditorBadge => 'Editor';
+
+  @override
+  String get sharedEmptyFolder => 'No files or folders shared with you here';
+
+  @override
+  String get copyToMyCloud => 'Copy to My Cloud';
+
+  @override
+  String get copyToMyCloudDestinationLabel => 'Destination Cloud';
+
+  @override
+  String get copyToMyCloudFolderHint =>
+      'Optional subfolder (leave empty for root)';
+
+  @override
+  String copyToMyCloudStarted(String item, String remote) {
+    return 'Copying \"$item\" to $remote';
+  }
+
+  @override
+  String get openInWebApp => 'Open in web app';
+
+  @override
+  String get openInBrowser => 'Open in browser';
+
+  @override
+  String get downloadAndOpenLocally => 'Download & open locally';
+
+  @override
+  String get openInNativeWebAppsTitle => 'Open in native web apps';
+
+  @override
+  String get openInNativeWebAppsDesc =>
+      'Open Google Docs, Sheets, Slides, and Microsoft Office files directly in Google Workspace or Microsoft 365 web apps across your clouds and Shared with me. Turn off to download or export locally.';
+
+  @override
+  String get sharedDownloadNotSupported =>
+      'Direct download is not available for this shared item. Opening in browser instead.';
+
+  @override
+  String get noDestinationCloudAvailable =>
+      'Connect a cloud account first to copy shared files.';
 }

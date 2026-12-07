@@ -8,18 +8,23 @@ import '../../../l10n/l10n_extension.dart';
 import '../../models/cloud_models.dart';
 import '../../models/device_mount.dart';
 import '../../models/search_models.dart';
+import '../../models/shared_models.dart';
 import '../../providers/clipboard_provider.dart';
 import '../../providers/cloud_accounts_provider.dart';
 import '../../providers/device_mounts_provider.dart';
+import '../../providers/favorites_provider.dart';
 import '../../providers/file_explorer_provider.dart';
 import '../../providers/search_provider.dart';
 import '../../providers/settings_provider.dart';
+import '../../providers/transfer_provider.dart';
 import '../../services/directory_cache_service.dart';
 import '../../services/file_opener_service.dart';
 import '../../services/rclone_service.dart';
+import '../../utils/url_utils.dart';
 import '../theme/app_theme.dart';
 import 'expandable_error_box.dart';
 import 'file_thumbnail.dart';
+import 'shared_copy_to_cloud_dialog.dart';
 
 /// Displays global cross-cloud search filters, live scanning progress,
 /// and matched result rows with navigation and file actions.
@@ -41,7 +46,14 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
   static final RegExp _extSplitRegex = RegExp(r'[\s,;]+');
   String? _openingItemKey;
 
-  String _displayRemoteLabel(String remoteName, List<DeviceMount> mounts) {
+  String _displayRemoteLabel(
+    String remoteName,
+    List<DeviceMount> mounts,
+    AppLocalizations l10n,
+  ) {
+    if (SharedRemoteKey.isSharedRemote(remoteName)) {
+      return l10n.sharedRemoteTitle(SharedRemoteKey.baseRemote(remoteName));
+    }
     for (final m in mounts) {
       if (m.remoteName == remoteName) return m.label;
     }
@@ -128,6 +140,44 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
                             },
                           ),
                         ),
+                      ],
+                      if (remotes.any((r) => r.supportsShared)) ...[
+                        const Divider(height: 12),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Text(
+                            l10n.sharedWithMeSection,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: colorScheme.primary,
+                            ),
+                          ),
+                        ),
+                        ...remotes.where((r) => r.supportsShared).map((r) {
+                          final sharedKey = SharedRemoteKey.forRemote(r.name);
+                          return CheckboxListTile(
+                            key: ValueKey('global_search_scope_shared_${r.name}'),
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            secondary: Icon(
+                              Icons.people_outline,
+                              size: 20,
+                              color: AppTheme.getProviderColor(r.type),
+                            ),
+                            title: Text(l10n.sharedRemoteTitle(r.name)),
+                            value: draft.contains(sharedKey),
+                            onChanged: (checked) {
+                              setDialogState(() {
+                                if (checked == true) {
+                                  draft.add(sharedKey);
+                                } else {
+                                  draft.remove(sharedKey);
+                                }
+                              });
+                            },
+                          );
+                        }),
                       ],
                       if (mounts.isNotEmpty) ...[
                         const Divider(height: 12),
@@ -312,6 +362,12 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
     final remote = item.remote ?? '';
     if (remote.isEmpty) return;
 
+    if (SharedRemoteKey.isSharedRemote(remote)) {
+      widget.onCloseSearch();
+      await ref.read(widget.targetProvider.notifier).openRemote(remote);
+      return;
+    }
+
     final dir = p.posix.dirname(item.path);
     final parentPath = (dir == '.' || dir == '/') ? '' : dir;
     widget.onCloseSearch();
@@ -321,13 +377,25 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
   Future<void> _openItem(
     BuildContext context,
     WidgetRef ref,
-    CloudItem item,
-  ) async {
+    CloudItem item, {
+    bool forceLocal = false,
+  }) async {
     final remote = item.remote ?? '';
     if (item.isDir) {
       if (remote.isEmpty) return;
       widget.onCloseSearch();
-      await ref.read(widget.targetProvider.notifier).openRemote(remote, path: item.path);
+      if (SharedRemoteKey.isSharedRemote(remote)) {
+        final baseRemote = SharedRemoteKey.baseRemote(remote);
+        await ref.read(widget.targetProvider.notifier).openSharedFolderDirect(
+              remote: baseRemote,
+              folderId: item.id ?? '',
+              remoteDriveId: item.remoteDriveId ?? '',
+              folderPath: item.path,
+              label: item.name,
+            );
+      } else {
+        await ref.read(widget.targetProvider.notifier).openRemote(remote, path: item.path);
+      }
       return;
     }
 
@@ -342,6 +410,7 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
       item: item,
       remote: remote,
       currentPath: '',
+      forceLocal: forceLocal,
       onSettled: () {
         if (mounted) {
           setState(() => _openingItemKey = null);
@@ -428,7 +497,7 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
     final scopeLabel = selectedCount == 0
         ? l10n.allDrives
         : (selectedCount == 1
-            ? _displayRemoteLabel(searchState.selectedRemotes.first, mounts)
+            ? _displayRemoteLabel(searchState.selectedRemotes.first, mounts, l10n)
             : l10n.selectedDrivesCount(selectedCount));
 
     return Column(
@@ -607,7 +676,11 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
                   child: Text(
                     searchState.currentRemote.isNotEmpty
                         ? l10n.scanningProgress(
-                            _displayRemoteLabel(searchState.currentRemote, mounts),
+                            _displayRemoteLabel(
+                              searchState.currentRemote,
+                              mounts,
+                              l10n,
+                            ),
                             searchState.scannedFiles,
                             searchState.scannedDirs,
                           )
@@ -827,21 +900,41 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
       itemBuilder: (context, index) {
         final item = results[index];
         final remoteName = item.remote ?? '';
-        final remoteObj = remoteByName[remoteName];
-        final mountObj = mountByName[remoteName];
-        final displaySource = mountObj?.label ?? remoteName;
+        final isSharedResult = SharedRemoteKey.isSharedRemote(remoteName);
+        final baseRemoteName = SharedRemoteKey.baseRemote(remoteName);
+        final remoteObj = remoteByName[baseRemoteName];
+        final mountObj = isSharedResult ? null : mountByName[remoteName];
+        final displaySource = isSharedResult
+            ? l10n.sharedRemoteTitle(baseRemoteName)
+            : (mountObj?.label ?? remoteName);
         final badgeColor = mountObj != null
             ? AppTheme.getMountColor(mountObj.kind)
             : (remoteObj != null
                 ? AppTheme.getProviderColor(remoteObj.type)
                 : colorScheme.primary);
-        final isCrypt = remoteObj?.isCrypt ?? false;
+        final isCrypt = !isSharedResult && (remoteObj?.isCrypt ?? false);
+        final sharedItem = isSharedResult
+            ? SharedItem.fromCloudItem(
+                item,
+                remoteType: remoteObj?.type ?? '',
+              )
+            : null;
+        final webAppEligible = FileOpenerService.isNativeWebAppEligible(
+          remoteType: mountObj != null ? 'local' : remoteObj?.type,
+          item: item,
+        );
+        final openInWebApps = ref.watch(
+          settingsProvider.select((s) => s.openInNativeWebApps),
+        );
+        ref.watch(favoritesProvider);
+        final isPinnedShared = sharedItem != null &&
+            ref.read(favoritesProvider.notifier).isSharedPinned(sharedItem);
 
         return ListTile(
           leading: FileThumbnail(
             remote: remoteName,
             remoteType: mountObj != null ? 'local' : remoteObj?.type,
-            item: item,
+            item: sharedItem != null ? sharedItem.toCloudItem() : item,
           ),
           title: Text(
             item.name,
@@ -873,7 +966,14 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (isCrypt) ...[
+                          if (isSharedResult) ...[
+                            Icon(
+                              Icons.people_outline,
+                              size: 10,
+                              color: badgeColor,
+                            ),
+                            const SizedBox(width: 3),
+                          ] else if (isCrypt) ...[
                             const Icon(
                               Icons.lock_rounded,
                               size: 10,
@@ -906,7 +1006,10 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
                   ],
                   Expanded(
                     child: Text(
-                      item.path,
+                      isSharedResult &&
+                              (item.sharedBy?.trim().isNotEmpty ?? false)
+                          ? l10n.sharedByUser(item.sharedBy!.trim())
+                          : item.path,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -941,8 +1044,15 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
                 )
               else
                 IconButton(
-                  icon: const Icon(Icons.folder_open_outlined, size: 20),
-                  tooltip: l10n.openContainingFolder,
+                  icon: Icon(
+                    isSharedResult
+                        ? Icons.people_outline
+                        : Icons.folder_open_outlined,
+                    size: 20,
+                  ),
+                  tooltip: isSharedResult
+                      ? l10n.sharedRemoteTitle(baseRemoteName)
+                      : l10n.openContainingFolder,
                   onPressed: remoteName.isEmpty
                       ? null
                       : () => _openContainingFolder(context, ref, item),
@@ -956,8 +1066,94 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
                       unawaited(_openContainingFolder(context, ref, item));
                     case 'open':
                       unawaited(_openItem(context, ref, item));
+                    case 'open_web_app':
+                      unawaited(
+                        ref.read(fileOpenerServiceProvider).openInWebApp(
+                              context: context,
+                              remote: remoteName,
+                              item: item,
+                              directWebUrl: item.webUrl,
+                              showErrorSnackbar: true,
+                            ),
+                      );
+                    case 'open_local':
+                      unawaited(
+                        _openItem(context, ref, item, forceLocal: true),
+                      );
+                    case 'shared_download':
+                      if (sharedItem != null) {
+                        unawaited(
+                          ref
+                              .read(transferProvider.notifier)
+                              .downloadSharedItem(sharedItem)
+                              .then((job) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    l10n.downloadStartedSavedTo(job.dstPath),
+                                  ),
+                                ),
+                              );
+                            }
+                          }).catchError((Object e) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    l10n.errorStartingDownload(e.toString()),
+                                  ),
+                                ),
+                              );
+                            }
+                          }),
+                        );
+                      }
+                    case 'shared_copy_to_cloud':
+                      if (sharedItem != null) {
+                        unawaited(
+                          SharedCopyToCloudDialog.show(
+                            context,
+                            ref,
+                            item: sharedItem,
+                          ),
+                        );
+                      }
+                    case 'shared_pin':
+                      if (sharedItem != null) {
+                        unawaited(
+                          ref
+                              .read(favoritesProvider.notifier)
+                              .toggleSharedFavorite(sharedItem)
+                              .then((nowPinned) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    nowPinned
+                                        ? l10n.pinnedToHomeFeedback(
+                                            sharedItem.name,
+                                          )
+                                        : l10n.unpinnedFromHomeFeedback(
+                                            sharedItem.name,
+                                          ),
+                                  ),
+                                ),
+                              );
+                            }
+                          }),
+                        );
+                      }
+                    case 'open_browser':
+                      final rawUrl = item.webUrl?.trim() ?? '';
+                      if (rawUrl.isNotEmpty) {
+                        final uri = Uri.tryParse(rawUrl);
+                        if (uri != null && UrlUtils.isValidWebUrl(uri)) {
+                          unawaited(UrlUtils.openWebUrl(uri));
+                        }
+                      }
                     case 'copy':
-                      if (remoteName.isNotEmpty) {
+                      if (remoteName.isNotEmpty && !isSharedResult) {
                         ref.read(clipboardProvider.notifier).copy(item, remoteName);
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
@@ -966,7 +1162,7 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
                         );
                       }
                     case 'cut':
-                      if (remoteName.isNotEmpty) {
+                      if (remoteName.isNotEmpty && !isSharedResult) {
                         ref.read(clipboardProvider.notifier).cut(item, remoteName);
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
@@ -975,64 +1171,169 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
                         );
                       }
                     case 'delete':
-                      unawaited(_deleteItem(context, ref, item));
+                      if (!isSharedResult) {
+                        unawaited(_deleteItem(context, ref, item));
+                      }
                   }
                 },
-                itemBuilder: (ctx) => [
-                  PopupMenuItem(
-                    value: 'open_folder',
-                    enabled: remoteName.isNotEmpty,
-                    child: ListTile(
-                      leading: const Icon(Icons.folder_open_outlined),
-                      title: Text(l10n.openContainingFolder),
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: 'open',
-                    child: ListTile(
-                      leading: const Icon(Icons.open_in_new_rounded),
-                      title: Text(l10n.openAction),
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: 'copy',
-                    enabled: remoteName.isNotEmpty,
-                    child: ListTile(
-                      leading: const Icon(Icons.copy_rounded),
-                      title: Text(l10n.copy),
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: 'cut',
-                    enabled: remoteName.isNotEmpty,
-                    child: ListTile(
-                      leading: const Icon(Icons.cut_rounded),
-                      title: Text(l10n.cut),
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                    ),
-                  ),
-                  const PopupMenuDivider(),
-                  PopupMenuItem(
-                    value: 'delete',
-                    enabled: remoteName.isNotEmpty,
-                    child: ListTile(
-                      leading: const Icon(Icons.delete_outline, color: Colors.red),
-                      title: Text(
-                        l10n.delete,
-                        style: const TextStyle(color: Colors.red),
+                itemBuilder: (ctx) {
+                  if (isSharedResult && sharedItem != null) {
+                    return [
+                      PopupMenuItem(
+                        value: 'open',
+                        child: ListTile(
+                          leading: const Icon(Icons.open_in_new_rounded),
+                          title: Text(l10n.openAction),
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                        ),
                       ),
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
+                      if (webAppEligible && !openInWebApps)
+                        PopupMenuItem(
+                          value: 'open_web_app',
+                          child: ListTile(
+                            leading: const Icon(Icons.open_in_browser_outlined),
+                            title: Text(l10n.openInWebApp),
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                      if (webAppEligible &&
+                          openInWebApps &&
+                          sharedItem.supportsDirectDownload)
+                        PopupMenuItem(
+                          value: 'open_local',
+                          child: ListTile(
+                            leading: const Icon(Icons.file_open_outlined),
+                            title: Text(l10n.downloadAndOpenLocally),
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                      PopupMenuItem(
+                        value: 'shared_pin',
+                        child: ListTile(
+                          leading: Icon(
+                            isPinnedShared
+                                ? Icons.push_pin
+                                : Icons.push_pin_outlined,
+                          ),
+                          title: Text(
+                            isPinnedShared ? l10n.unpinFromHome : l10n.pinToHome,
+                          ),
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                      if (!item.isDir && sharedItem.supportsDirectDownload) ...[
+                        PopupMenuItem(
+                          value: 'shared_download',
+                          child: ListTile(
+                            leading: const Icon(Icons.download_outlined),
+                            title: Text(l10n.download),
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: 'shared_copy_to_cloud',
+                          child: ListTile(
+                            leading: const Icon(Icons.cloud_upload_outlined),
+                            title: Text(l10n.copyToMyCloud),
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                      ],
+                      if ((item.webUrl?.trim().isNotEmpty ?? false))
+                        PopupMenuItem(
+                          value: 'open_browser',
+                          child: ListTile(
+                            leading: const Icon(Icons.public_outlined),
+                            title: Text(l10n.openInBrowser),
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ),
+                    ];
+                  }
+
+                  return [
+                    PopupMenuItem(
+                      value: 'open_folder',
+                      enabled: remoteName.isNotEmpty,
+                      child: ListTile(
+                        leading: const Icon(Icons.folder_open_outlined),
+                        title: Text(l10n.openContainingFolder),
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                      ),
                     ),
-                  ),
-                ],
+                    PopupMenuItem(
+                      value: 'open',
+                      child: ListTile(
+                        leading: const Icon(Icons.open_in_new_rounded),
+                        title: Text(l10n.openAction),
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                    ),
+                    if (webAppEligible && !openInWebApps)
+                      PopupMenuItem(
+                        value: 'open_web_app',
+                        child: ListTile(
+                          leading: const Icon(Icons.open_in_browser_outlined),
+                          title: Text(l10n.openInWebApp),
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                    if (webAppEligible && openInWebApps)
+                      PopupMenuItem(
+                        value: 'open_local',
+                        child: ListTile(
+                          leading: const Icon(Icons.file_open_outlined),
+                          title: Text(l10n.downloadAndOpenLocally),
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
+                    PopupMenuItem(
+                      value: 'copy',
+                      enabled: remoteName.isNotEmpty,
+                      child: ListTile(
+                        leading: const Icon(Icons.copy_rounded),
+                        title: Text(l10n.copy),
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'cut',
+                      enabled: remoteName.isNotEmpty,
+                      child: ListTile(
+                        leading: const Icon(Icons.cut_rounded),
+                        title: Text(l10n.cut),
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                    ),
+                    const PopupMenuDivider(),
+                    PopupMenuItem(
+                      value: 'delete',
+                      enabled: remoteName.isNotEmpty,
+                      child: ListTile(
+                        leading: const Icon(Icons.delete_outline, color: Colors.red),
+                        title: Text(
+                          l10n.delete,
+                          style: const TextStyle(color: Colors.red),
+                        ),
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                    ),
+                  ];
+                },
               ),
             ],
           ),

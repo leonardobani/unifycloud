@@ -69,22 +69,28 @@ func ResponseSuccess(data interface{}) Response {
 
 // RemoteInfo describes a configured cloud remote.
 type RemoteInfo struct {
-	Name        string `json:"name"`
-	Type        string `json:"type"`
-	Description string `json:"description,omitempty"`
-	Remote      string `json:"remote,omitempty"`
+	Name           string `json:"name"`
+	Type           string `json:"type"`
+	Description    string `json:"description,omitempty"`
+	Remote         string `json:"remote,omitempty"`
+	SupportsShared bool   `json:"supports_shared,omitempty"`
 }
 
 // FileItem describes a file or directory item returned by ListDirectory or Search.
 type FileItem struct {
-	Name     string `json:"name"`
-	Path     string `json:"path"`
-	IsDir    bool   `json:"is_dir"`
-	Size     int64  `json:"size"`
-	ModTime  string `json:"mod_time"`
-	MimeType string `json:"mime_type,omitempty"`
-	ID       string `json:"id,omitempty"`
-	Remote   string `json:"remote,omitempty"`
+	Name          string `json:"name"`
+	Path          string `json:"path"`
+	IsDir         bool   `json:"is_dir"`
+	Size          int64  `json:"size"`
+	ModTime       string `json:"mod_time"`
+	MimeType      string `json:"mime_type,omitempty"`
+	ID            string `json:"id,omitempty"`
+	Remote        string `json:"remote,omitempty"`
+	RemoteDriveID string `json:"remote_drive_id,omitempty"`
+	WebURL        string `json:"web_url,omitempty"`
+	SharedBy      string `json:"shared_by,omitempty"`
+	CanWrite      bool   `json:"can_write,omitempty"`
+	IsMounted     *bool  `json:"is_mounted,omitempty"`
 }
 
 // MemoryStorage implements config.Storage entirely in RAM to avoid saving plaintext files on disk.
@@ -600,10 +606,11 @@ func ListRemotesInternal() Response {
 			}
 		}
 		list = append(list, RemoteInfo{
-			Name:        r.Name,
-			Type:        r.Type,
-			Description: r.Description,
-			Remote:      remoteTarget,
+			Name:           r.Name,
+			Type:           r.Type,
+			Description:    r.Description,
+			Remote:         remoteTarget,
+			SupportsShared: remoteSupportsSharedWithMe(mem, r.Name, r.Type),
 		})
 	}
 	return ResponseSuccess(list)
@@ -2065,6 +2072,10 @@ func compileSearchFilter(req SearchRequest) (*compiledSearchFilter, error) {
 }
 
 func (f *compiledSearchFilter) matches(item *operations.ListJSONItem, fullPath, rawRelPath string) bool {
+	return f.matchesMeta(item.Name, item.IsDir, item.Size, item.ModTime.When, fullPath, rawRelPath)
+}
+
+func (f *compiledSearchFilter) matchesMeta(name string, isDir bool, size int64, modTime time.Time, fullPath, rawRelPath string) bool {
 	if f.maxDepth > 0 {
 		trimmed := strings.Trim(rawRelPath, "/")
 		if strings.Count(trimmed, "/") > f.maxDepth {
@@ -2072,44 +2083,44 @@ func (f *compiledSearchFilter) matches(item *operations.ListJSONItem, fullPath, 
 		}
 	}
 
-	if item.IsDir && !f.includeDirs {
+	if isDir && !f.includeDirs {
 		return false
 	}
 
 	if len(f.extSet) > 0 {
-		if item.IsDir {
+		if isDir {
 			return false
 		}
-		ext := strings.ToLower(path.Ext(item.Name))
+		ext := strings.ToLower(path.Ext(name))
 		if _, ok := f.extSet[ext]; !ok {
 			return false
 		}
 	}
 
 	if f.minSize > 0 {
-		if item.IsDir || item.Size < f.minSize {
+		if isDir || size < f.minSize {
 			return false
 		}
 	} else if f.minSize == 0 {
-		if !item.IsDir && item.Size < 0 {
+		if !isDir && size < 0 {
 			return false
 		}
 	}
 
 	if f.maxSize >= 0 {
-		if item.IsDir || item.Size < 0 || item.Size > f.maxSize {
+		if isDir || size < 0 || size > f.maxSize {
 			return false
 		}
 	}
 
 	if f.hasModAfter || f.hasModBefore {
-		if item.ModTime.When.IsZero() {
+		if modTime.IsZero() {
 			return false
 		}
-		if f.hasModAfter && item.ModTime.When.Before(f.modAfter) {
+		if f.hasModAfter && modTime.Before(f.modAfter) {
 			return false
 		}
-		if f.hasModBefore && item.ModTime.When.After(f.modBefore) {
+		if f.hasModBefore && modTime.After(f.modBefore) {
 			return false
 		}
 	}
@@ -2130,7 +2141,7 @@ func (f *compiledSearchFilter) matches(item *operations.ListJSONItem, fullPath, 
 				return false
 			}
 		} else {
-			nameLower := strings.ToLower(item.Name)
+			nameLower := strings.ToLower(name)
 			if f.isGlob {
 				matchedName, errN := path.Match(f.queryLower, nameLower)
 				if errN != nil {
@@ -2278,6 +2289,18 @@ func StartSearchInternal(requestJson string) Response {
 					job.currentRemote = "local"
 				}
 				job.mu.Unlock()
+
+				if isSharedRemoteKey(rName) {
+					baseRemote := stripSharedRemotePrefix(rName)
+					searchErr := searchSharedRemote(ctx, job, baseRemote, rName, filter, cancel)
+					if searchErr != nil && !errors.Is(searchErr, errMaxResultsReached) && !errors.Is(searchErr, context.Canceled) && ctx.Err() == nil {
+						atomic.AddInt64(&failedCount, 1)
+						job.mu.Lock()
+						job.warnings = append(job.warnings, fmt.Sprintf("%s: %v", rName, searchErr))
+						job.mu.Unlock()
+					}
+					return
+				}
 
 				f, listDir, _, err := resolveRemoteFsAndRelPath(ctx, rName, effectiveBase)
 				if err != nil {
@@ -2805,6 +2828,63 @@ func GetThumbnail(remote *C.char, filePath *C.char, fileID *C.char, maxSize C.in
 	}
 	return safeCResponse(func() Response {
 		return GetThumbnailInternal(rem, fp, fid, int(maxSize), allowRangeFallback != 0)
+	})
+}
+
+//export ListSharedWithMe
+func ListSharedWithMe(remote *C.char, folderID *C.char, remoteDriveID *C.char, folderPath *C.char) *C.char {
+	rem := ""
+	if remote != nil {
+		rem = C.GoString(remote)
+	}
+	fid := ""
+	if folderID != nil {
+		fid = C.GoString(folderID)
+	}
+	did := ""
+	if remoteDriveID != nil {
+		did = C.GoString(remoteDriveID)
+	}
+	fp := ""
+	if folderPath != nil {
+		fp = C.GoString(folderPath)
+	}
+	return safeCResponse(func() Response {
+		return ListSharedWithMeInternal(rem, fid, did, fp)
+	})
+}
+
+//export StartSharedTransfer
+func StartSharedTransfer(requestJson *C.char) *C.char {
+	reqStr := ""
+	if requestJson != nil {
+		reqStr = C.GoString(requestJson)
+	}
+	return safeCResponse(func() Response {
+		return StartSharedTransferInternal(reqStr)
+	})
+}
+
+//export GetWebOpenURL
+func GetWebOpenURL(remote *C.char, filePath *C.char, fileID *C.char, remoteDriveID *C.char) *C.char {
+	rem := ""
+	if remote != nil {
+		rem = C.GoString(remote)
+	}
+	fp := ""
+	if filePath != nil {
+		fp = C.GoString(filePath)
+	}
+	fid := ""
+	if fileID != nil {
+		fid = C.GoString(fileID)
+	}
+	did := ""
+	if remoteDriveID != nil {
+		did = C.GoString(remoteDriveID)
+	}
+	return safeCResponse(func() Response {
+		return GetWebOpenURLInternal(rem, fp, fid, did)
 	})
 }
 

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../l10n/l10n_extension.dart';
 import '../../providers/file_explorer_provider.dart';
 
 /// An interactive horizontal breadcrumb bar allowing one-tap navigation to any parent directory.
@@ -44,9 +45,124 @@ class _BreadcrumbsBarState extends ConsumerState<BreadcrumbsBar> {
 
   @override
   Widget build(BuildContext context) {
-    final (currentRemote, currentPath, breadcrumbs) = ref.watch(
-      _provider.select((s) => (s.currentRemote, s.currentPath, s.breadcrumbs)),
+    final l10n = context.l10n;
+    final (
+      currentRemote,
+      currentPath,
+      breadcrumbs,
+      isSharedMode,
+      sharedBaseRemote,
+      sharedBreadcrumbs,
+    ) = ref.watch(
+      _provider.select(
+        (s) => (
+          s.currentRemote,
+          s.currentPath,
+          s.breadcrumbs,
+          s.isSharedMode,
+          s.sharedBaseRemote,
+          s.sharedBreadcrumbs,
+        ),
+      ),
     );
+
+    if (isSharedMode) {
+      if (currentRemote != _lastRemote || currentPath != _lastPath) {
+        _lastRemote = currentRemote;
+        _lastPath = currentPath;
+        _scheduleAutoScroll();
+      }
+      final theme = Theme.of(context);
+      final colorScheme = theme.colorScheme;
+      final totalSegments = 2 + sharedBreadcrumbs.length;
+
+      return Container(
+        height: 48,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: theme.cardTheme.color ?? colorScheme.surface,
+          border: Border(
+            bottom: BorderSide(
+              color: theme.dividerColor.withValues(alpha: 0.1),
+            ),
+          ),
+        ),
+        child: ListView.separated(
+          controller: _scrollController,
+          scrollDirection: Axis.horizontal,
+          itemCount: totalSegments,
+          separatorBuilder: (context, index) => Icon(
+            Icons.chevron_right,
+            size: 18,
+            color: colorScheme.outlineVariant,
+          ),
+          itemBuilder: (context, index) {
+            final isLast = index == totalSegments - 1;
+            final isHome = index == 0;
+            final isSharedRoot = index == 1;
+            final label = isHome
+                ? l10n.home
+                : isSharedRoot
+                    ? l10n.sharedRemoteTitle(sharedBaseRemote ?? '')
+                    : sharedBreadcrumbs[index - 2].label;
+
+            return Center(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(6),
+                onTap: () {
+                  if (isHome) {
+                    context.go('/');
+                  } else if (!isLast) {
+                    ref
+                        .read(_provider.notifier)
+                        .navigateSharedBreadcrumb(index - 2);
+                  }
+                },
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (isHome) ...[
+                        Icon(
+                          Icons.home_outlined,
+                          size: 18,
+                          color: isLast
+                              ? colorScheme.primary
+                              : colorScheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 4),
+                      ] else if (isSharedRoot) ...[
+                        Icon(
+                          Icons.people_outline,
+                          size: 16,
+                          color: isLast
+                              ? colorScheme.primary
+                              : colorScheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 4),
+                      ],
+                      Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight:
+                              isLast ? FontWeight.w600 : FontWeight.normal,
+                          color: isLast
+                              ? colorScheme.primary
+                              : colorScheme.onSurface,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      );
+    }
 
     if (breadcrumbs.isEmpty) {
       return const SizedBox.shrink();

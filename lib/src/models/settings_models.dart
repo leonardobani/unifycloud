@@ -100,6 +100,7 @@ class AppSettings {
     this.previewCacheEvictionMode = PreviewCacheEvictionMode.size,
     this.previewCacheMaxAgeHours = 24,
     this.previewCacheMaxSizeMb = 250,
+    this.openInNativeWebApps = true,
   });
 
   static const int minPreviewCacheAgeHours = 1;
@@ -218,6 +219,7 @@ class AppSettings {
       previewCacheEvictionMode: previewCacheMode,
       previewCacheMaxAgeHours: clampedAgeHours,
       previewCacheMaxSizeMb: clampedSizeMb,
+      openInNativeWebApps: json['open_in_native_web_apps'] as bool? ?? true,
     );
   }
   final ThemeMode themeMode;
@@ -244,6 +246,7 @@ class AppSettings {
   final PreviewCacheEvictionMode previewCacheEvictionMode;
   final int previewCacheMaxAgeHours;
   final int previewCacheMaxSizeMb;
+  final bool openInNativeWebApps;
 
   static const Set<String> supportedLanguageCodes = {
     'en',
@@ -296,6 +299,7 @@ class AppSettings {
     PreviewCacheEvictionMode? previewCacheEvictionMode,
     int? previewCacheMaxAgeHours,
     int? previewCacheMaxSizeMb,
+    bool? openInNativeWebApps,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
@@ -343,6 +347,7 @@ class AppSettings {
               maxPreviewCacheSizeMb,
             )
           : this.previewCacheMaxSizeMb,
+      openInNativeWebApps: openInNativeWebApps ?? this.openInNativeWebApps,
     );
   }
 
@@ -372,6 +377,7 @@ class AppSettings {
       'preview_cache_eviction_mode': previewCacheEvictionMode.name,
       'preview_cache_max_age_hours': previewCacheMaxAgeHours,
       'preview_cache_max_size_mb': previewCacheMaxSizeMb,
+      'open_in_native_web_apps': openInNativeWebApps,
     };
   }
 
@@ -402,7 +408,8 @@ class AppSettings {
         other.thumbnailMode == thumbnailMode &&
         other.previewCacheEvictionMode == previewCacheEvictionMode &&
         other.previewCacheMaxAgeHours == previewCacheMaxAgeHours &&
-        other.previewCacheMaxSizeMb == previewCacheMaxSizeMb;
+        other.previewCacheMaxSizeMb == previewCacheMaxSizeMb &&
+        other.openInNativeWebApps == openInNativeWebApps;
   }
 
   @override
@@ -431,5 +438,6 @@ class AppSettings {
         previewCacheEvictionMode,
         previewCacheMaxAgeHours,
         previewCacheMaxSizeMb,
+        openInNativeWebApps,
       ]);
 }

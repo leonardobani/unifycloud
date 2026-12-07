@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import '../../l10n/l10n_extension.dart';
 import '../models/cloud_error.dart';
 import '../models/cloud_models.dart';
+import '../models/shared_models.dart';
 import '../models/transfer_models.dart';
 import '../services/bug_report_service.dart';
 import '../services/directory_cache_service.dart';
@@ -58,6 +59,10 @@ class FileExplorerState {
     this.showHiddenFiles = false,
     this.selectedPaths = const {},
     this.selectionModeActive = false,
+    this.sharedItems = const [],
+    this.sharedBreadcrumbs = const [],
+    this.sharedWarning,
+    this.sharedWarningDismissed = false,
   });
   final String? currentRemote;
   final String currentPath;
@@ -72,6 +77,17 @@ class FileExplorerState {
   final bool showHiddenFiles;
   final Set<String> selectedPaths;
   final bool selectionModeActive;
+  final List<SharedItem> sharedItems;
+  final List<SharedBreadcrumb> sharedBreadcrumbs;
+  final String? sharedWarning;
+  final bool sharedWarningDismissed;
+
+  /// Whether this pane is currently browsing a standalone per-cloud "Shared with me" source.
+  bool get isSharedMode => SharedRemoteKey.isSharedRemote(currentRemote);
+
+  /// Underlying configured cloud remote name when [isSharedMode] is `true`.
+  String? get sharedBaseRemote =>
+      isSharedMode ? SharedRemoteKey.baseRemote(currentRemote!) : null;
 
   FileExplorerState copyWith({
     String? currentRemote,
@@ -87,6 +103,10 @@ class FileExplorerState {
     bool? showHiddenFiles,
     Set<String>? selectedPaths,
     bool? selectionModeActive,
+    List<SharedItem>? sharedItems,
+    List<SharedBreadcrumb>? sharedBreadcrumbs,
+    String? Function()? sharedWarning,
+    bool? sharedWarningDismissed,
   }) {
     return FileExplorerState(
       currentRemote: currentRemote ?? this.currentRemote,
@@ -102,6 +122,12 @@ class FileExplorerState {
       showHiddenFiles: showHiddenFiles ?? this.showHiddenFiles,
       selectedPaths: selectedPaths ?? this.selectedPaths,
       selectionModeActive: selectionModeActive ?? this.selectionModeActive,
+      sharedItems: sharedItems ?? this.sharedItems,
+      sharedBreadcrumbs: sharedBreadcrumbs ?? this.sharedBreadcrumbs,
+      sharedWarning:
+          sharedWarning != null ? sharedWarning() : this.sharedWarning,
+      sharedWarningDismissed:
+          sharedWarningDismissed ?? this.sharedWarningDismissed,
     );
   }
 
@@ -119,6 +145,8 @@ class FileExplorerState {
       Expando<List<BreadcrumbItem>>('FileExplorerState.breadcrumbs');
   static final Expando<List<CloudItem>> _displayItemsCache =
       Expando<List<CloudItem>>('FileExplorerState.displayItems');
+  static final Expando<List<SharedItem>> _displaySharedItemsCache =
+      Expando<List<SharedItem>>('FileExplorerState.displaySharedItems');
 
   /// Calculates the breadcrumbs trail from the current remote and path (memoized per state).
   List<BreadcrumbItem> get breadcrumbs {
@@ -201,6 +229,55 @@ class FileExplorerState {
     _displayItemsCache[this] = result;
     return result;
   }
+
+  /// Returns [sharedItems] filtered by hidden preferences & search query, sorted folders-first.
+  List<SharedItem> get displaySharedItems {
+    final cached = _displaySharedItemsCache[this];
+    if (cached != null) return cached;
+
+    final query = searchQuery.trim().toLowerCase();
+    final hasQuery = query.isNotEmpty;
+
+    final filtered = <({SharedItem item, String lowerName})>[];
+    for (final item in sharedItems) {
+      if (!showHiddenFiles && item.name.startsWith('.')) continue;
+      final lower = item.name.toLowerCase();
+      if (hasQuery && !lower.contains(query)) continue;
+      filtered.add((item: item, lowerName: lower));
+    }
+
+    filtered.sort((a, b) {
+      if (a.item.isDir && !b.item.isDir) return -1;
+      if (!a.item.isDir && b.item.isDir) return 1;
+
+      switch (sortMode) {
+        case FileSortMode.nameAsc:
+          return a.lowerName.compareTo(b.lowerName);
+        case FileSortMode.nameDesc:
+          return b.lowerName.compareTo(a.lowerName);
+        case FileSortMode.sizeAsc:
+          return a.item.size.compareTo(b.item.size);
+        case FileSortMode.sizeDesc:
+          return b.item.size.compareTo(a.item.size);
+        case FileSortMode.dateAsc:
+          final aDate = a.item.modTime ?? a.item.sharedTime;
+          final bDate = b.item.modTime ?? b.item.sharedTime;
+          if (aDate == null) return 1;
+          if (bDate == null) return -1;
+          return aDate.compareTo(bDate);
+        case FileSortMode.dateDesc:
+          final aDate = a.item.modTime ?? a.item.sharedTime;
+          final bDate = b.item.modTime ?? b.item.sharedTime;
+          if (aDate == null) return 1;
+          if (bDate == null) return -1;
+          return bDate.compareTo(aDate);
+      }
+    });
+
+    final result = List<SharedItem>.unmodifiable(filtered.map((e) => e.item));
+    _displaySharedItemsCache[this] = result;
+    return result;
+  }
 }
 
 /// State notifier for [FileExplorerState] in Riverpod 3.
@@ -208,9 +285,11 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
   RcloneService get _rcloneService => ref.read(rcloneServiceProvider);
   DirectoryCacheService get _cache => ref.read(directoryCacheServiceProvider);
   int _navRequestId = 0;
+  final Map<String, SharedListResult> _sharedFolderCache = {};
 
   @override
   FileExplorerState build() {
+    _sharedFolderCache.clear();
     ref.listen<bool>(
       settingsProvider.select((s) => s.showHiddenFiles),
       (previous, next) {
@@ -222,7 +301,17 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
   }
 
   /// Sets the active remote and loads its root (or specified) directory.
+  /// Supports standalone per-cloud "Shared with me" virtual remotes (`__uc_shared__:<remote>`).
   Future<void> openRemote(String remote, {String path = ''}) async {
+    if (SharedRemoteKey.isSharedRemote(remote)) {
+      await _loadSharedDirectory(
+        virtualRemote: remote,
+        breadcrumbs: const [],
+        forceRefresh: false,
+        resetViewFilters: true,
+      );
+      return;
+    }
     final normalizedPath = DirectoryCacheService.normalizePath(path);
     await _loadDirectory(
       remote: remote,
@@ -232,10 +321,98 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
     );
   }
 
+  /// Drills into a shared subfolder inside the current shared remote.
+  Future<void> openSharedFolder(SharedItem folder) async {
+    if (!folder.isDir) return;
+    final virtualRemote = state.isSharedMode
+        ? state.currentRemote!
+        : folder.virtualRemote;
+    final nextCrumbs = List<SharedBreadcrumb>.from(
+      state.currentRemote == virtualRemote
+          ? state.sharedBreadcrumbs
+          : const <SharedBreadcrumb>[],
+    )..add(
+        SharedBreadcrumb(
+          label: folder.name,
+          folderId: folder.id,
+          remoteDriveId: folder.remoteDriveId ?? '',
+          folderPath: folder.path,
+        ),
+      );
+    await _loadSharedDirectory(
+      virtualRemote: virtualRemote,
+      breadcrumbs: nextCrumbs,
+      forceRefresh: false,
+      resetViewFilters: true,
+    );
+  }
+
+  /// Opens a shared folder directly from an external entry point (such as a Home
+  /// pinned favorite or a Global Search folder hit).
+  Future<void> openSharedFolderDirect({
+    required String remote,
+    String folderId = '',
+    String remoteDriveId = '',
+    String folderPath = '',
+    required String label,
+  }) async {
+    final virtualRemote = SharedRemoteKey.forRemote(remote);
+    final hasSubfolder = folderId.trim().isNotEmpty ||
+        remoteDriveId.trim().isNotEmpty ||
+        folderPath.trim().isNotEmpty;
+    final crumbs = hasSubfolder
+        ? <SharedBreadcrumb>[
+            SharedBreadcrumb(
+              label: label.trim().isNotEmpty ? label.trim() : folderPath,
+              folderId: folderId.trim(),
+              remoteDriveId: remoteDriveId.trim(),
+              folderPath: folderPath.trim(),
+            ),
+          ]
+        : const <SharedBreadcrumb>[];
+    await _loadSharedDirectory(
+      virtualRemote: virtualRemote,
+      breadcrumbs: crumbs,
+      forceRefresh: false,
+      resetViewFilters: true,
+    );
+  }
+
+  /// Navigates to a specific shared breadcrumb index (`-1` returns to the shared root).
+  Future<void> navigateSharedBreadcrumb(int index) async {
+    final remote = state.currentRemote;
+    if (remote == null || !state.isSharedMode) return;
+    final nextCrumbs = index < 0
+        ? const <SharedBreadcrumb>[]
+        : state.sharedBreadcrumbs.sublist(
+            0,
+            (index + 1).clamp(0, state.sharedBreadcrumbs.length),
+          );
+    await _loadSharedDirectory(
+      virtualRemote: remote,
+      breadcrumbs: nextCrumbs,
+      forceRefresh: false,
+      resetViewFilters: true,
+    );
+  }
+
+  /// Dismisses the current non-fatal shared warning banner for this session.
+  void dismissSharedWarning() {
+    if (!state.sharedWarningDismissed) {
+      state = state.copyWith(sharedWarningDismissed: true);
+    }
+  }
+
   /// Navigates to a specific subfolder within the current remote.
   Future<void> navigateTo(String path) async {
     final remote = state.currentRemote;
     if (remote == null) return;
+    if (state.isSharedMode) {
+      if (path.isEmpty) {
+        await navigateSharedBreadcrumb(-1);
+      }
+      return;
+    }
     final normalizedPath = DirectoryCacheService.normalizePath(path);
     await _loadDirectory(
       remote: remote,
@@ -247,6 +424,11 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
 
   /// Navigates up one directory level.
   Future<void> navigateUp() async {
+    if (state.isSharedMode) {
+      if (state.sharedBreadcrumbs.isEmpty) return;
+      await navigateSharedBreadcrumb(state.sharedBreadcrumbs.length - 2);
+      return;
+    }
     if (state.currentPath.isEmpty) return;
     final parent = p.posix.dirname(state.currentPath);
     final nextPath = (parent == '.' || parent == '/') ? '' : parent;
@@ -256,6 +438,7 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
   /// Resets the explorer pane to an empty state (e.g. after Clear All Credentials).
   void reset() {
     _navRequestId++;
+    _sharedFolderCache.clear();
     state = FileExplorerState(
       showHiddenFiles: state.showHiddenFiles,
       viewMode: state.viewMode,
@@ -280,6 +463,16 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
   Future<void> refresh() async {
     final remote = state.currentRemote;
     if (remote == null) return;
+    if (state.isSharedMode) {
+      _sharedFolderCache.removeWhere((k, _) => k.startsWith('$remote::'));
+      await _loadSharedDirectory(
+        virtualRemote: remote,
+        breadcrumbs: state.sharedBreadcrumbs,
+        forceRefresh: true,
+        resetViewFilters: false,
+      );
+      return;
+    }
     final normalizedPath = DirectoryCacheService.normalizePath(state.currentPath);
     await _loadDirectory(
       remote: remote,
@@ -292,11 +485,103 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
   /// Speculatively prefetches a single hovered subfolder at elevated priority.
   void prefetchFolderOnHover(String folderPath) {
     final remote = state.currentRemote;
-    if (remote == null || remote.isEmpty) return;
+    if (remote == null || remote.isEmpty || state.isSharedMode) return;
     _cache.prefetchSingleFolder(
       remote: remote,
       path: folderPath,
     );
+  }
+
+  Future<void> _loadSharedDirectory({
+    required String virtualRemote,
+    required List<SharedBreadcrumb> breadcrumbs,
+    required bool forceRefresh,
+    required bool resetViewFilters,
+  }) async {
+    final requestId = ++_navRequestId;
+    final baseRemote = SharedRemoteKey.baseRemote(virtualRemote);
+    final activeCrumb = breadcrumbs.isNotEmpty ? breadcrumbs.last : null;
+    final folderId = activeCrumb?.folderId ?? '';
+    final remoteDriveId = activeCrumb?.remoteDriveId ?? '';
+    final folderPath = activeCrumb?.folderPath ?? '';
+    final cacheKey = '$virtualRemote::${activeCrumb?.cacheKey ?? 'ROOT'}';
+    final displayPath = breadcrumbs.map((b) => b.label).join('/');
+
+    if (!forceRefresh) {
+      final cached = _sharedFolderCache[cacheKey];
+      if (cached != null) {
+        state = state.copyWith(
+          currentRemote: virtualRemote,
+          currentPath: displayPath,
+          items: const [],
+          sharedItems: cached.items,
+          sharedBreadcrumbs: List<SharedBreadcrumb>.unmodifiable(breadcrumbs),
+          sharedWarning: () => cached.warning,
+          sharedWarningDismissed: false,
+          isLoading: false,
+          isRefreshing: false,
+          searchQuery: resetViewFilters ? '' : state.searchQuery,
+          isSearching: resetViewFilters ? false : state.isSearching,
+          selectedPaths: const {},
+          selectionModeActive: false,
+        );
+        return;
+      }
+    }
+
+    final isSameLocation =
+        state.currentRemote == virtualRemote && state.currentPath == displayPath;
+    final keepExisting =
+        forceRefresh && isSameLocation && state.sharedItems.isNotEmpty;
+
+    state = state.copyWith(
+      currentRemote: virtualRemote,
+      currentPath: displayPath,
+      items: const [],
+      sharedItems: keepExisting ? state.sharedItems : const [],
+      sharedBreadcrumbs: List<SharedBreadcrumb>.unmodifiable(breadcrumbs),
+      sharedWarning: () => keepExisting ? state.sharedWarning : null,
+      sharedWarningDismissed: keepExisting && state.sharedWarningDismissed,
+      isLoading: !keepExisting,
+      isRefreshing: keepExisting,
+      searchQuery: resetViewFilters ? '' : state.searchQuery,
+      isSearching: resetViewFilters ? false : state.isSearching,
+      selectedPaths: const {},
+      selectionModeActive: false,
+    );
+
+    try {
+      final result = await _rcloneService.listSharedWithMe(
+        remote: baseRemote,
+        folderId: folderId,
+        remoteDriveId: remoteDriveId,
+        folderPath: folderPath,
+      );
+      if (!ref.mounted ||
+          requestId != _navRequestId ||
+          state.currentRemote != virtualRemote) {
+        return;
+      }
+      _sharedFolderCache[cacheKey] = result;
+      state = state.copyWith(
+        sharedItems: result.items,
+        sharedWarning: () => result.warning,
+        sharedWarningDismissed: false,
+        isLoading: false,
+        isRefreshing: false,
+      );
+    } catch (e) {
+      if (!ref.mounted ||
+          requestId != _navRequestId ||
+          state.currentRemote != virtualRemote) {
+        return;
+      }
+      state = state.copyWith(
+        isLoading: false,
+        isRefreshing: false,
+        error: e.toString(),
+      );
+    }
   }
 
   bool _isActiveRequest(int requestId, String remote, String path) {
@@ -338,6 +623,10 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
         currentRemote: remote,
         currentPath: path,
         items: cachedItems,
+        sharedItems: const [],
+        sharedBreadcrumbs: const [],
+        sharedWarning: () => null,
+        sharedWarningDismissed: false,
         isLoading: false,
         isRefreshing: lookup.isStale,
         searchQuery: resetViewFilters ? '' : state.searchQuery,
@@ -369,6 +658,10 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
       currentRemote: remote,
       currentPath: path,
       items: keepExistingItems ? state.items : const [],
+      sharedItems: const [],
+      sharedBreadcrumbs: const [],
+      sharedWarning: () => null,
+      sharedWarningDismissed: false,
       isLoading: !keepExistingItems,
       isRefreshing: keepExistingItems,
       searchQuery: resetViewFilters ? '' : state.searchQuery,
@@ -488,7 +781,7 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
   /// Deletes all currently selected items in batch.
   Future<void> deleteSelected() async {
     final remote = state.currentRemote;
-    if (remote == null) return;
+    if (remote == null || state.isSharedMode) return;
 
     final itemsToDelete = state.selectedItems;
     if (itemsToDelete.isEmpty) return;
@@ -559,7 +852,7 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
   /// Creates a new directory in the current remote path.
   Future<void> createDirectory(String name) async {
     final remote = state.currentRemote;
-    if (remote == null) return;
+    if (remote == null || state.isSharedMode) return;
 
     final validatedName = _validateEntryName(name);
     final targetPath = state.currentPath.isEmpty
@@ -589,7 +882,7 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
   /// Deletes a file or directory.
   Future<void> deleteItem(CloudItem item) async {
     final remote = state.currentRemote;
-    if (remote == null) return;
+    if (remote == null || state.isSharedMode) return;
 
     state = state.copyWith(isLoading: true);
     try {
@@ -617,7 +910,7 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
   /// Atomically renames a file or directory using server-side `MoveItem`.
   Future<void> renameItem(CloudItem item, String newName) async {
     final remote = state.currentRemote;
-    if (remote == null) return;
+    if (remote == null || state.isSharedMode) return;
 
     final validatedName = _validateEntryName(newName);
     if (validatedName == item.name) {

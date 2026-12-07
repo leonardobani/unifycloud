@@ -39,7 +39,9 @@ class FileExplorerScreen extends ConsumerWidget {
       }
     }
 
-    if (primaryState.currentPath.isNotEmpty) {
+    if (primaryState.currentPath.isNotEmpty ||
+        (primaryState.isSharedMode &&
+            primaryState.sharedBreadcrumbs.length > 1)) {
       primaryNotifier.navigateUp();
     }
   }

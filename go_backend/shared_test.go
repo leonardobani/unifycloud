@@ -1,0 +1,608 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rclone/rclone/fs/config/obscure"
+)
+
+func waitForSharedTransferDone(t *testing.T, jobID string) *TransferJob {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		resp := GetTransferProgressInternal(jobID)
+		if !resp.Success {
+			t.Fatalf("GetTransferProgress failed: %s", resp.Error)
+		}
+		j := resp.Data.(*TransferJob)
+		if j.Status == "completed" || j.Status == "failed" || j.Status == "cancelled" {
+			return j
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	t.Fatalf("transfer job %s timed out", jobID)
+	return nil
+}
+
+func waitForSharedSearchDone(t *testing.T, jobID string) SearchJobSnapshot {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		resp := GetSearchStatusInternal(jobID)
+		if !resp.Success {
+			t.Fatalf("GetSearchStatus failed: %s", resp.Error)
+		}
+		snap := resp.Data.(SearchJobSnapshot)
+		if snap.Status == "completed" || snap.Status == "failed" || snap.Status == "cancelled" {
+			return snap
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	t.Fatalf("search job %s timed out", jobID)
+	return SearchJobSnapshot{}
+}
+
+func TestListSharedWithMe_GoogleDrive_RootSubfolderAndShortcut(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer test-access-token" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		q := r.URL.Query().Get("q")
+		switch {
+		case strings.Contains(q, "sharedWithMe=true"):
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"files": []map[string]interface{}{
+					{
+						"id":               "shortcut_1",
+						"name":             "Team Assets",
+						"mimeType":         "application/vnd.google-apps.shortcut",
+						"sharedWithMeTime": "2026-12-01T10:00:00Z",
+						"sharingUser":      map[string]string{"displayName": "Alice Smith", "emailAddress": "alice@example.com"},
+						"capabilities":     map[string]bool{"canEdit": true},
+						"shortcutDetails": map[string]string{
+							"targetId":       "real_folder_42",
+							"targetMimeType": "application/vnd.google-apps.folder",
+						},
+					},
+					{
+						"id":               "gdoc_1",
+						"name":             "Q4 Roadmap",
+						"mimeType":         "application/vnd.google-apps.document",
+						"sharedWithMeTime": "2026-12-02T12:00:00Z",
+						"webViewLink":      "https://docs.google.com/document/d/gdoc_1/edit",
+						"owners":           []map[string]string{{"displayName": "Bob"}},
+					},
+				},
+			})
+		case strings.Contains(q, "'real_folder_42' in parents"):
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"files": []map[string]interface{}{
+					{
+						"id":           "pdf_99",
+						"name":         "Proposal.pdf",
+						"mimeType":     "application/pdf",
+						"size":         "2048",
+						"modifiedTime": "2026-12-03T09:00:00Z",
+						"webViewLink":  "https://drive.google.com/file/d/pdf_99/view",
+					},
+				},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	prevBase := driveAPIBaseURL
+	driveAPIBaseURL = srv.URL
+	defer func() { driveAPIBaseURL = prevBase }()
+
+	mem := ensureMemStorageInstalled()
+	mem.ReplaceSection("test_gdrive_shared", map[string]string{
+		"type":  "drive",
+		"token": validTestOAuthTokenJSON(),
+	})
+	defer mem.DeleteSection("test_gdrive_shared")
+
+	// 1. Root shared listing resolves shortcut to folder & flags native Google Doc.
+	rootResp := ListSharedWithMeInternal(sharedRemotePrefix+"test_gdrive_shared", "", "", "")
+	if !rootResp.Success {
+		t.Fatalf("expected root shared list success, got: %s", rootResp.Error)
+	}
+	res := rootResp.Data.(SharedListResponse)
+	if len(res.Items) != 2 {
+		t.Fatalf("expected 2 root shared items, got %d", len(res.Items))
+	}
+	if !res.Items[0].IsDir || res.Items[0].ID != "real_folder_42" || res.Items[0].SharedBy != "Alice Smith" || !res.Items[0].CanWrite {
+		t.Fatalf("unexpected shortcut folder item: %+v", res.Items[0])
+	}
+	if !res.Items[1].IsGoogleNativeDoc || res.Items[1].WebURL != "https://docs.google.com/document/d/gdoc_1/edit" {
+		t.Fatalf("unexpected google doc item: %+v", res.Items[1])
+	}
+
+	// 2. Drill into resolved folder ID.
+	subResp := ListSharedWithMeInternal("test_gdrive_shared", "real_folder_42", "", "Team Assets")
+	if !subResp.Success {
+		t.Fatalf("expected subfolder shared list success, got: %s", subResp.Error)
+	}
+	sub := subResp.Data.(SharedListResponse)
+	if len(sub.Items) != 1 || sub.Items[0].Path != "Team Assets/Proposal.pdf" || sub.Items[0].Size != 2048 {
+		t.Fatalf("unexpected subfolder items: %+v", sub.Items)
+	}
+}
+
+func TestListSharedWithMe_OneDrive_RootSubfolderAndRemoteDrivePropagation(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer test-access-token" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/v1.0/me/drive/sharedWithMe":
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"value": []map[string]interface{}{
+					{
+						"id":   "local_wrapper_1",
+						"name": "Client Deliverables",
+						"remoteItem": map[string]interface{}{
+							"id":              "remote_folder_77",
+							"name":            "Client Deliverables",
+							"webUrl":          "https://onedrive.live.com/folder/77",
+							"folder":          map[string]int{"childCount": 3},
+							"parentReference": map[string]string{"driveId": "owner_drive_abc"},
+							"shared": map[string]interface{}{
+								"sharedDateTime": "2026-12-04T08:00:00Z",
+								"sharedBy": map[string]interface{}{
+									"user": map[string]string{"displayName": "Clara Rossi"},
+								},
+							},
+						},
+					},
+				},
+			})
+		case "/v1.0/drives/owner_drive_abc/items/remote_folder_77/children":
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"value": []map[string]interface{}{
+					{
+						"id":                   "child_docx_5",
+						"name":                 "Budget.docx",
+						"size":                 4096,
+						"lastModifiedDateTime": "2026-12-05T10:30:00Z",
+						"webUrl":               "https://onedrive.live.com/edit.aspx?resid=child_docx_5",
+						"file":                 map[string]string{"mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"},
+					},
+				},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	prevGlobal := oneDriveGraphBase["global"]
+	oneDriveGraphBase["global"] = srv.URL
+	defer func() { oneDriveGraphBase["global"] = prevGlobal }()
+
+	mem := ensureMemStorageInstalled()
+	mem.ReplaceSection("test_od_shared", map[string]string{
+		"type":  "onedrive",
+		"token": validTestOAuthTokenJSON(),
+	})
+	defer mem.DeleteSection("test_od_shared")
+
+	rootResp := ListSharedWithMeInternal("test_od_shared", "", "", "")
+	if !rootResp.Success {
+		t.Fatalf("onedrive shared root failed: %s", rootResp.Error)
+	}
+	root := rootResp.Data.(SharedListResponse)
+	if len(root.Items) != 1 || root.Items[0].RemoteDriveID != "owner_drive_abc" || root.Items[0].ID != "remote_folder_77" || root.Items[0].SharedBy != "Clara Rossi" {
+		t.Fatalf("unexpected OneDrive root item: %+v", root.Items)
+	}
+
+	subResp := ListSharedWithMeInternal("test_od_shared", "remote_folder_77", "owner_drive_abc", "Client Deliverables")
+	if !subResp.Success {
+		t.Fatalf("onedrive shared subfolder failed: %s", subResp.Error)
+	}
+	sub := subResp.Data.(SharedListResponse)
+	if len(sub.Items) != 1 || sub.Items[0].RemoteDriveID != "owner_drive_abc" || sub.Items[0].Name != "Budget.docx" {
+		t.Fatalf("unexpected OneDrive child item: %+v", sub.Items)
+	}
+}
+
+func TestListSharedWithMe_Dropbox_FoldersFilesAndMissingScope(t *testing.T) {
+	missingScope := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if missingScope {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error_summary":"missing_scope/..."}`))
+			return
+		}
+		switch r.URL.Path {
+		case "/2/sharing/list_folders":
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"entries": []map[string]interface{}{
+					{
+						"shared_folder_id": "sf_1",
+						"name":             "Design Shared",
+						"path_lower":       "/design shared",
+						"preview_url":      "https://www.dropbox.com/sh/1",
+						"access_type":      map[string]string{".tag": "editor"},
+					},
+				},
+			})
+		case "/2/sharing/list_received_files":
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"entries": []map[string]interface{}{
+					{
+						"id":                  "id:file_9",
+						"name":                "Deck.pdf",
+						"path_lower":          "",
+						"preview_url":         "https://www.dropbox.com/scl/fi/9",
+						"owner_display_names": []string{"Marco"},
+						"access_type":         map[string]string{".tag": "viewer"},
+					},
+				},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	prevBase := dropboxAPIBaseURL
+	dropboxAPIBaseURL = srv.URL
+	defer func() { dropboxAPIBaseURL = prevBase }()
+
+	mem := ensureMemStorageInstalled()
+	mem.ReplaceSection("test_dbx_shared", map[string]string{
+		"type":  "dropbox",
+		"token": validTestOAuthTokenJSON(),
+	})
+	defer mem.DeleteSection("test_dbx_shared")
+
+	resp := ListSharedWithMeInternal("test_dbx_shared", "", "", "")
+	if !resp.Success {
+		t.Fatalf("dropbox shared failed: %s", resp.Error)
+	}
+	res := resp.Data.(SharedListResponse)
+	if len(res.Items) != 2 {
+		t.Fatalf("expected 2 Dropbox shared entries, got %d", len(res.Items))
+	}
+	if !res.Items[0].IsMounted || res.Items[0].Path != "design shared" || !res.Items[0].CanWrite {
+		t.Fatalf("unexpected Dropbox folder: %+v", res.Items[0])
+	}
+	if res.Items[1].IsMounted || res.Items[1].SharedBy != "Marco" || res.Items[1].CanWrite {
+		t.Fatalf("unexpected Dropbox file: %+v", res.Items[1])
+	}
+
+	// Missing sharing.read scope produces clean non-fatal warning.
+	missingScope = true
+	warnResp := ListSharedWithMeInternal("test_dbx_shared", "", "", "")
+	if !warnResp.Success {
+		t.Fatalf("expected non-fatal warning on missing_scope, got error: %s", warnResp.Error)
+	}
+	warnRes := warnResp.Data.(SharedListResponse)
+	if !strings.Contains(warnRes.Warning, "sharing.read") {
+		t.Fatalf("expected sharing.read warning, got %+v", warnRes)
+	}
+}
+
+func TestListSharedWithMe_NextcloudOCSAndSupportsSharedFlag(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, pass, ok := r.BasicAuth()
+		if !ok || user != "alice" || pass != "pw123" || r.Header.Get("OCS-APIRequest") != "true" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if r.URL.Path != "/nextcloud/ocs/v2.php/apps/files_sharing/api/v1/shares" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"ocs": map[string]interface{}{
+				"data": []map[string]interface{}{
+					{
+						"id":                101,
+						"item_type":         "folder",
+						"path":              "/Shared/Invoices",
+						"displayname_owner": "Elena",
+						"stime":             1733000000,
+						"permissions":       19,
+					},
+				},
+			},
+		})
+	}))
+	defer srv.Close()
+
+	obPass, err := obscure.Obscure("pw123")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mem := ensureMemStorageInstalled()
+	mem.ReplaceSection("test_nc_shared", map[string]string{
+		"type":   "webdav",
+		"vendor": "nextcloud",
+		"url":    srv.URL + "/nextcloud/remote.php/dav/files/alice/",
+		"user":   "alice",
+		"pass":   obPass,
+	})
+	mem.ReplaceSection("test_s3_noshare", map[string]string{
+		"type": "s3",
+	})
+	defer mem.DeleteSection("test_nc_shared")
+	defer mem.DeleteSection("test_s3_noshare")
+
+	// Check ListRemotesInternal sets SupportsShared accurately.
+	remotesResp := ListRemotesInternal()
+	if !remotesResp.Success {
+		t.Fatalf("ListRemotesInternal failed: %s", remotesResp.Error)
+	}
+	var ncFound, s3Found bool
+	for _, r := range remotesResp.Data.([]RemoteInfo) {
+		if r.Name == "test_nc_shared" {
+			ncFound = true
+			if !r.SupportsShared {
+				t.Fatal("expected Nextcloud webdav remote to report SupportsShared=true")
+			}
+		}
+		if r.Name == "test_s3_noshare" {
+			s3Found = true
+			if r.SupportsShared {
+				t.Fatal("expected S3 remote to report SupportsShared=false")
+			}
+		}
+	}
+	if !ncFound || !s3Found {
+		t.Fatalf("missing test remotes in ListRemotesInternal (nc=%v, s3=%v)", ncFound, s3Found)
+	}
+
+	resp := ListSharedWithMeInternal("test_nc_shared", "", "", "")
+	if !resp.Success {
+		t.Fatalf("nextcloud shared failed: %s", resp.Error)
+	}
+	res := resp.Data.(SharedListResponse)
+	if len(res.Items) != 1 || res.Items[0].Path != "Shared/Invoices" || res.Items[0].SharedBy != "Elena" || !res.Items[0].CanWrite {
+		t.Fatalf("unexpected Nextcloud shared items: %+v", res.Items)
+	}
+}
+
+func TestGetWebOpenURL_GoogleDriveAndOneDrive(t *testing.T) {
+	driveSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/drive/v3/files/doc_abc" {
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"webViewLink": "https://docs.google.com/document/d/doc_abc/edit",
+				"mimeType":    "application/vnd.google-apps.document",
+			})
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer driveSrv.Close()
+
+	odSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1.0/drives/drv_9/items/item_5" {
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"webUrl": "https://onedrive.live.com/edit?id=item_5",
+				"file":   map[string]string{"mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"},
+			})
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer odSrv.Close()
+
+	prevDrive := driveAPIBaseURL
+	driveAPIBaseURL = driveSrv.URL
+	defer func() { driveAPIBaseURL = prevDrive }()
+
+	prevOD := oneDriveGraphBase["global"]
+	oneDriveGraphBase["global"] = odSrv.URL
+	defer func() { oneDriveGraphBase["global"] = prevOD }()
+
+	mem := ensureMemStorageInstalled()
+	mem.ReplaceSection("test_web_drive", map[string]string{
+		"type":  "drive",
+		"token": validTestOAuthTokenJSON(),
+	})
+	mem.ReplaceSection("test_web_od", map[string]string{
+		"type":     "onedrive",
+		"drive_id": "drv_9",
+		"token":    validTestOAuthTokenJSON(),
+	})
+	defer mem.DeleteSection("test_web_drive")
+	defer mem.DeleteSection("test_web_od")
+
+	dResp := GetWebOpenURLInternal("test_web_drive", "Specs.gdoc", "doc_abc", "")
+	if !dResp.Success || dResp.Data.(WebOpenURLResult).URL != "https://docs.google.com/document/d/doc_abc/edit" {
+		t.Fatalf("unexpected Drive web URL response: %+v", dResp)
+	}
+
+	oResp := GetWebOpenURLInternal("test_web_od", "Budget.docx", "item_5", "")
+	if !oResp.Success || oResp.Data.(WebOpenURLResult).URL != "https://onedrive.live.com/edit?id=item_5" {
+		t.Fatalf("unexpected OneDrive web URL response: %+v", oResp)
+	}
+}
+
+func TestStartSharedTransfer_DriveExportAndOneDriveRedirectStrip(t *testing.T) {
+	var cdnSawAuth string
+	cdnSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cdnSawAuth = r.Header.Get("Authorization")
+		_, _ = w.Write([]byte("ONEDRIVE-DOCX-CONTENT"))
+	}))
+	defer cdnSrv.Close()
+
+	driveSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/drive/v3/files/gdoc_export_1/export" {
+			_, _ = w.Write([]byte("EXPORTED-DOCX-BYTES"))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer driveSrv.Close()
+
+	odSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1.0/drives/owner_drv/items/od_item_1/content" {
+			http.Redirect(w, r, cdnSrv.URL+"/file.docx", http.StatusFound)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer odSrv.Close()
+
+	prevDrive := driveAPIBaseURL
+	driveAPIBaseURL = driveSrv.URL
+	defer func() { driveAPIBaseURL = prevDrive }()
+
+	prevOD := oneDriveGraphBase["global"]
+	oneDriveGraphBase["global"] = odSrv.URL
+	defer func() { oneDriveGraphBase["global"] = prevOD }()
+
+	tmpDir := t.TempDir()
+	mem := ensureMemStorageInstalled()
+	mem.ReplaceSection("test_dl_drive", map[string]string{
+		"type":  "drive",
+		"token": validTestOAuthTokenJSON(),
+	})
+	mem.ReplaceSection("test_dl_od", map[string]string{
+		"type":  "onedrive",
+		"token": validTestOAuthTokenJSON(),
+	})
+	mem.ReplaceSection("test_dst_local", map[string]string{
+		"type": "local",
+		"root": tmpDir,
+	})
+	defer mem.DeleteSection("test_dl_drive")
+	defer mem.DeleteSection("test_dl_od")
+	defer mem.DeleteSection("test_dst_local")
+
+	// 1. Export Google Doc to local file.
+	localOut := filepath.Join(tmpDir, "Roadmap.docx")
+	req1, _ := json.Marshal(SharedTransferRequest{
+		Remote:     sharedRemotePrefix + "test_dl_drive",
+		RemoteType: "drive",
+		ItemID:     "gdoc_export_1",
+		ItemName:   "Roadmap.docx",
+		MimeType:   "application/vnd.google-apps.document",
+		DstRemote:  "",
+		DstPath:    localOut,
+	})
+	start1 := StartSharedTransferInternal(string(req1))
+	if !start1.Success {
+		t.Fatalf("start drive export failed: %s", start1.Error)
+	}
+	done1 := waitForSharedTransferDone(t, start1.Data.(*TransferJob).ID)
+	if done1.Status != "completed" {
+		t.Fatalf("expected completed drive export, got %+v", done1)
+	}
+	got1, err := os.ReadFile(localOut)
+	if err != nil || string(got1) != "EXPORTED-DOCX-BYTES" {
+		t.Fatalf("unexpected exported file content: %q (err=%v)", string(got1), err)
+	}
+
+	// 2. Copy OneDrive shared file to another rclone remote (local remote) verifying CDN Auth strip.
+	req2, _ := json.Marshal(SharedTransferRequest{
+		Remote:        sharedRemotePrefix + "test_dl_od",
+		RemoteType:    "onedrive",
+		ItemID:        "od_item_1",
+		RemoteDriveID: "owner_drv",
+		ItemName:      "Report.docx",
+		DstRemote:     "test_dst_local",
+		DstPath:       "Copied/Report.docx",
+	})
+	start2 := StartSharedTransferInternal(string(req2))
+	if !start2.Success {
+		t.Fatalf("start onedrive copy failed: %s", start2.Error)
+	}
+	done2 := waitForSharedTransferDone(t, start2.Data.(*TransferJob).ID)
+	if done2.Status != "completed" {
+		t.Fatalf("expected completed onedrive copy, got %+v", done2)
+	}
+	if cdnSawAuth != "" {
+		t.Fatalf("expected Authorization header stripped on CDN redirect, got %q", cdnSawAuth)
+	}
+	got2, err := os.ReadFile(filepath.Join(tmpDir, "Copied", "Report.docx"))
+	if err != nil || string(got2) != "ONEDRIVE-DOCX-CONTENT" {
+		t.Fatalf("unexpected copied remote file content: %q (err=%v)", string(got2), err)
+	}
+}
+
+func TestGlobalSearch_SharedVirtualRemotesOnly(t *testing.T) {
+	driveSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query().Get("q")
+		if strings.Contains(q, "sharedWithMe=true") {
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"files": []map[string]interface{}{
+					{
+						"id":       "fld_1",
+						"name":     "Taxes",
+						"mimeType": "application/vnd.google-apps.folder",
+					},
+				},
+			})
+			return
+		}
+		if strings.Contains(q, "'fld_1' in parents") {
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"files": []map[string]interface{}{
+					{
+						"id":          "inv_1",
+						"name":        "Invoice_2026.pdf",
+						"mimeType":    "application/pdf",
+						"size":        "1500",
+						"webViewLink": "https://drive.google.com/file/d/inv_1/view",
+						"owners":      []map[string]string{{"displayName": "Accountant"}},
+					},
+				},
+			})
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer driveSrv.Close()
+
+	prevDrive := driveAPIBaseURL
+	driveAPIBaseURL = driveSrv.URL
+	defer func() { driveAPIBaseURL = prevDrive }()
+
+	mem := ensureMemStorageInstalled()
+	mem.ReplaceSection("test_search_gdrive", map[string]string{
+		"type":  "drive",
+		"token": validTestOAuthTokenJSON(),
+	})
+	defer mem.DeleteSection("test_search_gdrive")
+
+	reqJSON, _ := json.Marshal(SearchRequest{
+		Remotes:     []string{sharedRemotePrefix + "test_search_gdrive"},
+		Query:       "invoice",
+		Extensions:  []string{"pdf"},
+		MinSize:     -1,
+		MaxSize:     -1,
+		IncludeDirs: false,
+	})
+	startResp := StartSearchInternal(string(reqJSON))
+	if !startResp.Success {
+		t.Fatalf("StartSearchInternal failed: %s", startResp.Error)
+	}
+	jobID := startResp.Data.(SearchStartResponse).JobID
+	snap := waitForSharedSearchDone(t, jobID)
+	if snap.Status != "completed" {
+		t.Fatalf("expected completed search, got %+v", snap)
+	}
+	if len(snap.Results) != 1 {
+		t.Fatalf("expected 1 matching shared PDF, got %d (%+v)", len(snap.Results), snap.Results)
+	}
+	hit := snap.Results[0]
+	if hit.Remote != sharedRemotePrefix+"test_search_gdrive" || hit.Path != "Taxes/Invoice_2026.pdf" || hit.ID != "inv_1" || hit.SharedBy != "Accountant" {
+		t.Fatalf("unexpected shared search hit: %+v", hit)
+	}
+}

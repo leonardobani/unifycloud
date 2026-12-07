@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 
 import '../models/cloud_models.dart';
 import '../models/settings_models.dart';
+import '../models/shared_models.dart';
 import '../providers/cloud_accounts_provider.dart';
 import '../providers/settings_provider.dart';
 import 'file_opener_service.dart';
@@ -330,10 +331,11 @@ class ThumbnailService {
     final trimmed = remote.trim();
     if (trimmed.isEmpty) return 'local';
     if (fileOpenerService.isLocalRemote(trimmed)) return 'local';
+    final baseName = SharedRemoteKey.baseRemote(trimmed);
     if (ref != null) {
       try {
         final remotes = ref!.read(cloudAccountsProvider).remotes;
-        final match = remotes.where((r) => r.name == trimmed).firstOrNull;
+        final match = remotes.where((r) => r.name == baseName).firstOrNull;
         if (match != null) {
           return match.type.trim().toLowerCase();
         }
@@ -635,10 +637,19 @@ class ThumbnailService {
 
     // Step F: Zero-full-download Go FFI thumbnail fetch (Priority 3 - lowest).
     try {
+      final apiRemote = SharedRemoteKey.baseRemote(remote);
+      String? effectiveFileId = item.id;
+      final remoteDriveId = item.remoteDriveId?.trim() ?? '';
+      if (remoteDriveId.isNotEmpty &&
+          effectiveFileId != null &&
+          effectiveFileId.isNotEmpty &&
+          !effectiveFileId.contains('#')) {
+        effectiveFileId = '$remoteDriveId#$effectiveFileId';
+      }
       final fetched = await rcloneService.getThumbnail(
-        remote: remote,
+        remote: apiRemote,
         filePath: canonicalPath,
-        fileId: item.id,
+        fileId: effectiveFileId,
         maxSize: maxSize,
       );
       if (fetched.hasBytes) {
@@ -997,11 +1008,15 @@ class ThumbnailService {
     } catch (_) {}
   }
 
-  /// Removes all cached RAM and disk thumbnails belonging to [remote].
+  /// Removes all cached RAM and disk thumbnails belonging to [remote]
+  /// (and its virtual `__uc_shared__:` companion if present).
   Future<void> invalidateRemote(String remote) async {
     final target = remote.trim();
+    final sharedTarget = SharedRemoteKey.forRemote(target);
+    bool matchesTarget(String r) => r == target || r == sharedTarget;
+
     final memKeys = _memoryCache.entries
-        .where((e) => e.value.remote == target)
+        .where((e) => matchesTarget(e.value.remote))
         .map((e) => e.key)
         .toList();
     for (final k in memKeys) {
@@ -1011,7 +1026,7 @@ class ThumbnailService {
       }
     }
     final negKeys = _negativeCache.entries
-        .where((e) => e.value.remote == target)
+        .where((e) => matchesTarget(e.value.remote))
         .map((e) => e.key)
         .toList();
     for (final k in negKeys) {
@@ -1020,10 +1035,12 @@ class ThumbnailService {
 
     try {
       final root = await _getThumbnailCacheRoot();
-      final remoteDir =
-          Directory(p.join(root.path, _sanitizedRemoteFolder(target)));
-      if (await remoteDir.exists()) {
-        await remoteDir.delete(recursive: true);
+      for (final folderRemote in {target, sharedTarget}) {
+        final remoteDir =
+            Directory(p.join(root.path, _sanitizedRemoteFolder(folderRemote)));
+        if (await remoteDir.exists()) {
+          await remoteDir.delete(recursive: true);
+        }
       }
     } catch (_) {}
   }

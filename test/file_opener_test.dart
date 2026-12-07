@@ -134,6 +134,7 @@ class FakeFileOpenerService extends FileOpenerService {
     required CloudItem item,
     String? remote,
     String? currentPath,
+    bool forceLocal = false,
   }) async {
     recordedOpens.add(
       RecordedOpenCall(
@@ -172,6 +173,7 @@ class _CancelableSlowFileOpenerService extends FileOpenerService {
     required CloudItem item,
     String? remote,
     String? currentPath,
+    bool forceLocal = false,
   }) =>
       completer.future;
 

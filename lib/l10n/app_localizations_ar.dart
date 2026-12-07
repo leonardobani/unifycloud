@@ -2812,4 +2812,68 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get thumbnailModeAlwaysDesc =>
       'يحمّل معاينات خفيفة (~15–30 كيلوبايت) للصور وملفات PDF والوسائط عبر جميع الشبكات، بما فيها بيانات الجوال.';
+
+  @override
+  String get sharedWithMe => 'تمت مشاركتها معي';
+
+  @override
+  String get sharedWithMeSection => 'تمت مشاركتها معي';
+
+  @override
+  String sharedRemoteTitle(String remote) {
+    return '$remote · مشتركة';
+  }
+
+  @override
+  String sharedByUser(String owner) {
+    return 'مشتركة بواسطة $owner';
+  }
+
+  @override
+  String get sharedViewerBadge => 'عارض';
+
+  @override
+  String get sharedEditorBadge => 'محرر';
+
+  @override
+  String get sharedEmptyFolder => 'لا توجد ملفات أو مجلدات مشتركة معك هنا';
+
+  @override
+  String get copyToMyCloud => 'نسخ إلى سحابتي';
+
+  @override
+  String get copyToMyCloudDestinationLabel => 'السحابة الوجهة';
+
+  @override
+  String get copyToMyCloudFolderHint =>
+      'مجلد فرعي اختياري (اتركه فارغاً للجذر)';
+
+  @override
+  String copyToMyCloudStarted(String item, String remote) {
+    return 'جارٍ نسخ \"$item\" إلى $remote';
+  }
+
+  @override
+  String get openInWebApp => 'فتح في تطبيق الويب';
+
+  @override
+  String get openInBrowser => 'فتح في المتصفح';
+
+  @override
+  String get downloadAndOpenLocally => 'تنزيل وفتح محلياً';
+
+  @override
+  String get openInNativeWebAppsTitle => 'الفتح في تطبيقات الويب الأصلية';
+
+  @override
+  String get openInNativeWebAppsDesc =>
+      'افتح مستندات وجداول وعروض Google وملفات Microsoft Office مباشرة في تطبيقات الويب لـ Google Workspace أو Microsoft 365 عبر سحاباتك والملفات المشتركة معك. أوقف التشغيل للتنزيل أو التصدير محلياً.';
+
+  @override
+  String get sharedDownloadNotSupported =>
+      'التنزيل المباشر غير متاح لهذا العنصر المشترك. سيتم فتحه في المتصفح بدلاً من ذلك.';
+
+  @override
+  String get noDestinationCloudAvailable =>
+      'اربط حساباً سحابياً أولاً لنسخ الملفات المشتركة.';
 }

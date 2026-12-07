@@ -112,14 +112,18 @@ func stripAuthOnCrossHostRedirect(req *http.Request, via []*http.Request) error 
 	return nil
 }
 
-func newPlainThumbnailHTTPClient() *http.Client {
+func newPlainHTTPClient(timeout time.Duration) *http.Client {
 	return &http.Client{
-		Timeout:       thumbnailRequestTimeout,
+		Timeout:       timeout,
 		CheckRedirect: stripAuthOnCrossHostRedirect,
 	}
 }
 
-func buildOAuthThumbnailClient(ctx context.Context, remote string, mem *MemoryStorage, remoteType string) (*http.Client, error) {
+func newPlainThumbnailHTTPClient() *http.Client {
+	return newPlainHTTPClient(thumbnailRequestTimeout)
+}
+
+func buildOAuthRemoteClient(ctx context.Context, remote string, mem *MemoryStorage, remoteType string, timeout time.Duration) (*http.Client, error) {
 	mapper := &memoryConfigMapper{mem: mem, remote: remote}
 	var oauthCfg *oauthutil.Config
 
@@ -151,18 +155,22 @@ func buildOAuthThumbnailClient(ctx context.Context, remote string, mem *MemorySt
 		return nil, fmt.Errorf("unsupported oauth remote type %q", remoteType)
 	}
 
-	baseClient := newPlainThumbnailHTTPClient()
+	baseClient := newPlainHTTPClient(timeout)
 	client, _, err := oauthutil.NewClientWithBaseClient(ctx, remote, mapper, oauthCfg, baseClient)
 	if err != nil {
 		return nil, err
 	}
-	client.Timeout = thumbnailRequestTimeout
+	client.Timeout = timeout
 	// Do not auto-follow redirects inside oauth2.Transport, because oauth2.Transport
 	// re-attaches Authorization: Bearer on every hop (even cross-host CDN redirects).
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		return http.ErrUseLastResponse
 	}
 	return client, nil
+}
+
+func buildOAuthThumbnailClient(ctx context.Context, remote string, mem *MemoryStorage, remoteType string) (*http.Client, error) {
+	return buildOAuthRemoteClient(ctx, remote, mem, remoteType, thumbnailRequestTimeout)
 }
 
 // detectImageMimeType validates magic bytes so non-image error bodies (HTML/JSON) are never returned.
@@ -228,7 +236,10 @@ func resolveObjectID(ctx context.Context, remote, filePath string) string {
 
 // GetThumbnailInternal fetches a lightweight thumbnail without ever downloading a full-size file.
 func GetThumbnailInternal(remote, filePath, fileID string, maxSize int, allowRangeFallback bool) Response {
-	trimmedRemote := strings.TrimSpace(remote)
+	trimmedRemote := stripSharedRemotePrefix(remote)
+	if idx := strings.Index(trimmedRemote, ","); idx > 0 {
+		trimmedRemote = strings.TrimSpace(trimmedRemote[:idx])
+	}
 	trimmedPath := strings.TrimSpace(filePath)
 	trimmedID := strings.TrimSpace(fileID)
 	size := clampThumbnailSize(maxSize)

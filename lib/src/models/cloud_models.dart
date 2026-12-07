@@ -80,6 +80,7 @@ class CloudRemote {
     this.description,
     this.remote,
     this.quota,
+    this.supportsShared = false,
   });
 
   factory CloudRemote.fromJson(Map<String, dynamic> json) {
@@ -91,6 +92,7 @@ class CloudRemote {
       quota: json['quota'] != null
           ? StorageQuota.fromJson(json['quota'] as Map<String, dynamic>)
           : null,
+      supportsShared: json['supports_shared'] as bool? ?? false,
     );
   }
   final String name;
@@ -98,6 +100,7 @@ class CloudRemote {
   final String? description;
   final String? remote;
   final StorageQuota? quota;
+  final bool supportsShared;
 
   bool get isCrypt => type.toLowerCase() == 'crypt';
 
@@ -107,6 +110,7 @@ class CloudRemote {
     String? description,
     String? remote,
     StorageQuota? quota,
+    bool? supportsShared,
   }) {
     return CloudRemote(
       name: name ?? this.name,
@@ -114,6 +118,7 @@ class CloudRemote {
       description: description ?? this.description,
       remote: remote ?? this.remote,
       quota: quota ?? this.quota,
+      supportsShared: supportsShared ?? this.supportsShared,
     );
   }
 
@@ -123,6 +128,7 @@ class CloudRemote {
     if (description != null) 'description': description,
     if (remote != null) 'remote': remote,
     if (quota != null) 'quota': quota!.toJson(),
+    if (supportsShared) 'supports_shared': supportsShared,
   };
 
   @override
@@ -143,6 +149,11 @@ class CloudItem {
     this.mimeType,
     this.id,
     this.remote,
+    this.remoteDriveId,
+    this.webUrl,
+    this.sharedBy,
+    this.canWrite,
+    this.isMounted,
   });
 
   factory CloudItem.fromJson(Map<String, dynamic> json) {
@@ -161,6 +172,11 @@ class CloudItem {
       mimeType: json['mime_type'] as String?,
       id: json['id'] as String?,
       remote: json['remote'] as String?,
+      remoteDriveId: json['remote_drive_id'] as String?,
+      webUrl: json['web_url'] as String?,
+      sharedBy: json['shared_by'] as String?,
+      canWrite: json['can_write'] as bool?,
+      isMounted: json['is_mounted'] as bool?,
     );
   }
   final String name;
@@ -171,6 +187,11 @@ class CloudItem {
   final String? mimeType;
   final String? id;
   final String? remote;
+  final String? remoteDriveId;
+  final String? webUrl;
+  final String? sharedBy;
+  final bool? canWrite;
+  final bool? isMounted;
 
   Map<String, dynamic> toJson() => {
     'name': name,
@@ -181,6 +202,11 @@ class CloudItem {
     if (mimeType != null) 'mime_type': mimeType,
     if (id != null) 'id': id,
     if (remote != null) 'remote': remote,
+    if (remoteDriveId != null) 'remote_drive_id': remoteDriveId,
+    if (webUrl != null) 'web_url': webUrl,
+    if (sharedBy != null) 'shared_by': sharedBy,
+    if (canWrite != null) 'can_write': canWrite,
+    if (isMounted != null) 'is_mounted': isMounted,
   };
 
   @override

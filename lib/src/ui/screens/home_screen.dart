@@ -7,6 +7,7 @@ import '../../../l10n/l10n_extension.dart';
 import '../../models/cloud_models.dart';
 import '../../models/device_mount.dart';
 import '../../models/favorite_item.dart';
+import '../../models/shared_models.dart';
 import '../../providers/cloud_accounts_provider.dart';
 import '../../providers/device_mounts_provider.dart';
 import '../../providers/favorites_provider.dart';
@@ -295,14 +296,16 @@ class HomeScreen extends ConsumerWidget {
               // Grid of configured remotes
               LayoutBuilder(
                 builder: (context, constraints) {
+                  final anySupportsShared =
+                      state.remotes.any((r) => r.supportsShared);
                   return GridView.builder(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
                       maxCrossAxisExtent: 400,
                       crossAxisSpacing: 16,
                       mainAxisSpacing: 16,
-                      mainAxisExtent: 225,
+                      mainAxisExtent: anySupportsShared ? 276 : 225,
                     ),
                     itemCount: state.remotes.length,
                     itemBuilder: (context, index) {
@@ -549,18 +552,52 @@ class HomeScreen extends ConsumerWidget {
                                   ],
                                 ],
                               ),
-                              SizedBox(
-                                width: double.infinity,
-                                child: FilledButton.tonalIcon(
-                                  onPressed: () {
-                                    ref
-                                        .read(fileExplorerProvider.notifier)
-                                        .openRemote(remote.name);
-                                    context.go('/explorer');
-                                  },
-                                  icon: const Icon(Icons.folder_open, size: 18),
-                                  label: Text(l10n.exploreFiles),
-                                ),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  SizedBox(
+                                    width: double.infinity,
+                                    child: FilledButton.tonalIcon(
+                                      onPressed: () {
+                                        ref
+                                            .read(fileExplorerProvider.notifier)
+                                            .openRemote(remote.name);
+                                        context.go('/explorer');
+                                      },
+                                      icon: const Icon(Icons.folder_open, size: 18),
+                                      label: Text(l10n.exploreFiles),
+                                    ),
+                                  ),
+                                  if (remote.supportsShared) ...[
+                                    const SizedBox(height: 8),
+                                    SizedBox(
+                                      width: double.infinity,
+                                      child: OutlinedButton.icon(
+                                        key: ValueKey(
+                                          'home_shared_with_me_${remote.name}',
+                                        ),
+                                        onPressed: () {
+                                          ref
+                                              .read(
+                                                fileExplorerProvider.notifier,
+                                              )
+                                              .openRemote(
+                                                SharedRemoteKey.forRemote(
+                                                  remote.name,
+                                                ),
+                                              );
+                                          context.go('/explorer');
+                                        },
+                                        icon: const Icon(
+                                          Icons.people_outline,
+                                          size: 18,
+                                        ),
+                                        label: Text(l10n.sharedWithMe),
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
                             ],
                           ),
@@ -829,6 +866,25 @@ class _PinnedFavoritesCard extends ConsumerWidget {
   final bool isLoadingRemotes;
 
   void _openInExplorer(BuildContext context, WidgetRef ref, FavoriteItem fav) {
+    if (fav.isShared) {
+      final baseRemote = fav.baseRemote;
+      if (fav.isDir) {
+        ref.read(fileExplorerProvider.notifier).openSharedFolderDirect(
+              remote: baseRemote,
+              folderId: fav.itemId ?? '',
+              remoteDriveId: fav.remoteDriveId ?? '',
+              folderPath: fav.path,
+              label: fav.name,
+            );
+      } else {
+        ref
+            .read(fileExplorerProvider.notifier)
+            .openRemote(SharedRemoteKey.forRemote(baseRemote));
+      }
+      context.go('/explorer');
+      return;
+    }
+
     final targetPath = fav.isDir
         ? fav.path
         : (() {
@@ -841,17 +897,30 @@ class _PinnedFavoritesCard extends ConsumerWidget {
 
   void _handleTap(BuildContext context, WidgetRef ref, FavoriteItem fav) {
     final l10n = context.l10n;
-    final remoteExists = remotes.any((r) => r.name == fav.remote) ||
-        ref.read(deviceMountsProvider).findByRemoteName(fav.remote) != null;
+    final targetRemote = fav.baseRemote;
+    final remoteObj = remotes
+        .where((r) => r.name == targetRemote)
+        .firstOrNull;
+    final remoteExists = remoteObj != null ||
+        ref.read(deviceMountsProvider).findByRemoteName(targetRemote) != null;
     if (!isLoadingRemotes && !remoteExists) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.remoteNotConnected(fav.remote))),
+        SnackBar(content: Text(l10n.remoteNotConnected(targetRemote))),
       );
       return;
     }
 
     if (fav.isDir) {
       _openInExplorer(context, ref, fav);
+    } else if (fav.isShared) {
+      final sharedItem = fav.toSharedItem(
+        fallbackRemoteType: remoteObj?.type ?? '',
+      );
+      FileOpenerService.openSharedItemWithProgressDialog(
+        context: context,
+        opener: ref.read(fileOpenerServiceProvider),
+        item: sharedItem,
+      );
     } else {
       FileOpenerService.openCloudItemWithProgressDialog(
         context: context,
@@ -911,9 +980,11 @@ class _PinnedFavoritesCard extends ConsumerWidget {
                       onTap: () => _handleTap(context, ref, favorites[i]),
                       onLongPress: () => _openInExplorer(context, ref, favorites[i]),
                       onUnpin: () {
-                        ref
-                            .read(favoritesProvider.notifier)
-                            .removeFavorite(favorites[i].remote, favorites[i].path);
+                        ref.read(favoritesProvider.notifier).removeFavorite(
+                              favorites[i].remote,
+                              favorites[i].path,
+                              storageId: favorites[i].storageId,
+                            );
                       },
                     ),
                   ],
@@ -970,8 +1041,18 @@ class _FavoriteRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
+            if (item.isShared) ...[
+              Icon(
+                Icons.people_outline,
+                size: 13,
+                color: colorScheme.primary,
+              ),
+              const SizedBox(width: 4),
+            ],
             Text(
-              item.remote,
+              item.isShared
+                  ? l10n.sharedRemoteTitle(item.baseRemote)
+                  : item.remote,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(

@@ -2858,4 +2858,69 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get thumbnailModeAlwaysDesc =>
       'Charge des aperçus légers (~15–30 Ko) pour photos, PDF et médias sur toutes les connexions, y compris les données mobiles.';
+
+  @override
+  String get sharedWithMe => 'Partagés avec moi';
+
+  @override
+  String get sharedWithMeSection => 'Partagés avec moi';
+
+  @override
+  String sharedRemoteTitle(String remote) {
+    return '$remote · Partagés';
+  }
+
+  @override
+  String sharedByUser(String owner) {
+    return 'Partagé par $owner';
+  }
+
+  @override
+  String get sharedViewerBadge => 'Lecteur';
+
+  @override
+  String get sharedEditorBadge => 'Éditeur';
+
+  @override
+  String get sharedEmptyFolder =>
+      'Aucun fichier ou dossier partagé avec vous ici';
+
+  @override
+  String get copyToMyCloud => 'Copier vers Mon Cloud';
+
+  @override
+  String get copyToMyCloudDestinationLabel => 'Cloud de destination';
+
+  @override
+  String get copyToMyCloudFolderHint =>
+      'Sous-dossier facultatif (laisser vide pour la racine)';
+
+  @override
+  String copyToMyCloudStarted(String item, String remote) {
+    return 'Copie de « $item » vers $remote';
+  }
+
+  @override
+  String get openInWebApp => 'Ouvrir dans l\'app web';
+
+  @override
+  String get openInBrowser => 'Ouvrir dans le navigateur';
+
+  @override
+  String get downloadAndOpenLocally => 'Télécharger et ouvrir localement';
+
+  @override
+  String get openInNativeWebAppsTitle => 'Ouvrir dans les apps web natives';
+
+  @override
+  String get openInNativeWebAppsDesc =>
+      'Ouvre Google Docs, Sheets, Slides et les fichiers Microsoft Office directement dans Google Workspace ou Microsoft 365 sur vos clouds et dans Partagés avec moi. Désactivez pour télécharger ou exporter localement.';
+
+  @override
+  String get sharedDownloadNotSupported =>
+      'Le téléchargement direct n\'est pas disponible pour cet élément partagé. Ouverture dans le navigateur.';
+
+  @override
+  String get noDestinationCloudAvailable =>
+      'Connectez d\'abord un compte cloud pour copier des fichiers partagés.';
 }

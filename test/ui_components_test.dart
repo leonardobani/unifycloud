@@ -82,6 +82,7 @@ class _FakeFileOpener extends Fake implements FileOpenerService {
     required CloudItem item,
     String? remote,
     String? currentPath,
+    bool forceLocal = false,
   }) async {
     openCalls.add((remote: remote, itemPath: item.path));
   }

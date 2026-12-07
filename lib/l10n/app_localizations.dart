@@ -4833,6 +4833,114 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Loads lightweight previews (~15–30 KB) for photos, PDFs, and media on all connections, including mobile data.'**
   String get thumbnailModeAlwaysDesc;
+
+  /// Label for per-cloud Shared with me virtual source and Home card button.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared with me'**
+  String get sharedWithMe;
+
+  /// Section heading for Shared with me entries in dropdowns and Global Search scope picker.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared with me'**
+  String get sharedWithMeSection;
+
+  /// Display title for a cloud account's Shared with me source.
+  ///
+  /// In en, this message translates to:
+  /// **'{remote} · Shared'**
+  String sharedRemoteTitle(String remote);
+
+  /// Metadata label indicating who shared a file or folder.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared by {owner}'**
+  String sharedByUser(String owner);
+
+  /// Read-only permission badge for a shared item.
+  ///
+  /// In en, this message translates to:
+  /// **'Viewer'**
+  String get sharedViewerBadge;
+
+  /// Write permission badge for a shared item.
+  ///
+  /// In en, this message translates to:
+  /// **'Editor'**
+  String get sharedEditorBadge;
+
+  /// Empty state shown when a Shared with me folder has no items.
+  ///
+  /// In en, this message translates to:
+  /// **'No files or folders shared with you here'**
+  String get sharedEmptyFolder;
+
+  /// Action to copy a shared file into one of the user's own connected clouds.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy to My Cloud'**
+  String get copyToMyCloud;
+
+  /// Dropdown label for choosing the destination cloud when copying a shared file.
+  ///
+  /// In en, this message translates to:
+  /// **'Destination Cloud'**
+  String get copyToMyCloudDestinationLabel;
+
+  /// Hint text for the optional destination subfolder path when copying a shared file.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional subfolder (leave empty for root)'**
+  String get copyToMyCloudFolderHint;
+
+  /// Feedback snackbar when copying a shared file to a user's own cloud starts.
+  ///
+  /// In en, this message translates to:
+  /// **'Copying \"{item}\" to {remote}'**
+  String copyToMyCloudStarted(String item, String remote);
+
+  /// Action to open a Google Workspace or Microsoft Office document in its native web app.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in web app'**
+  String get openInWebApp;
+
+  /// Action to open a shared item's web URL in the default browser.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in browser'**
+  String get openInBrowser;
+
+  /// Override action to download/export a cloud document and open it in a local app.
+  ///
+  /// In en, this message translates to:
+  /// **'Download & open locally'**
+  String get downloadAndOpenLocally;
+
+  /// Settings switch title controlling whether Google Workspace and Microsoft Office files open in their native web apps by default.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in native web apps'**
+  String get openInNativeWebAppsTitle;
+
+  /// Settings switch description explaining native web app opening behavior.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Google Docs, Sheets, Slides, and Microsoft Office files directly in Google Workspace or Microsoft 365 web apps across your clouds and Shared with me. Turn off to download or export locally.'**
+  String get openInNativeWebAppsDesc;
+
+  /// Fallback message when a link-only shared item cannot be downloaded directly.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct download is not available for this shared item. Opening in browser instead.'**
+  String get sharedDownloadNotSupported;
+
+  /// Shown when trying to copy a shared file to a cloud but no writable destination cloud is configured.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect a cloud account first to copy shared files.'**
+  String get noDestinationCloudAvailable;
 }
 
 class _AppLocalizationsDelegate

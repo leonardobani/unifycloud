@@ -46,6 +46,15 @@ class FilesSettingsSection extends ConsumerWidget {
           ),
           const Divider(height: 1),
           SwitchListTile(
+            key: const ValueKey('settings_open_in_web_apps_switch'),
+            title: Text(l10n.openInNativeWebAppsTitle),
+            subtitle: Text(l10n.openInNativeWebAppsDesc),
+            secondary: const Icon(Icons.open_in_browser_outlined),
+            value: settings.openInNativeWebApps,
+            onChanged: notifier.setOpenInNativeWebApps,
+          ),
+          const Divider(height: 1),
+          SwitchListTile(
             title: Text(l10n.dualPaneMode),
             subtitle: Text(l10n.dualPaneModeSubtitle),
             secondary: const Icon(Icons.splitscreen),

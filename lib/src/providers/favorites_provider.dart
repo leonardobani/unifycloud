@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../models/cloud_models.dart';
 import '../models/favorite_item.dart';
+import '../models/shared_models.dart';
 import '../services/file_opener_service.dart';
 import 'settings_provider.dart';
 
@@ -69,7 +70,44 @@ class FavoritesNotifier extends Notifier<List<FavoriteItem>> {
   /// Returns whether the given remote + canonical path is currently pinned.
   bool isPinned(String remote, String path, {String? currentPath}) {
     final resolved = canonicalPath(path, currentPath);
-    return state.any((fav) => fav.remote == remote && fav.path == resolved);
+    return state.any(
+      (fav) => !fav.isShared && fav.remote == remote && fav.path == resolved,
+    );
+  }
+
+  bool _matchesSharedFavorite(FavoriteItem fav, SharedItem item) {
+    if (!fav.isShared) return false;
+    if (fav.baseRemote != SharedRemoteKey.baseRemote(item.remote)) {
+      return false;
+    }
+    if (item.id.isNotEmpty && (fav.itemId ?? '').isNotEmpty) {
+      return fav.itemId == item.id &&
+          (fav.remoteDriveId ?? '') == (item.remoteDriveId ?? '');
+    }
+    return fav.path == item.effectiveStoragePath;
+  }
+
+  /// Returns whether a [SharedItem] is currently pinned to Home.
+  bool isSharedPinned(SharedItem item) {
+    return state.any((fav) => _matchesSharedFavorite(fav, item));
+  }
+
+  /// Pins or unpins a [SharedItem] to Home. Returns `true` if now pinned, `false` if unpinned.
+  Future<bool> toggleSharedFavorite(SharedItem item) async {
+    final cleanRemote = SharedRemoteKey.baseRemote(item.remote);
+    if (cleanRemote.isEmpty) return false;
+
+    final existingIndex =
+        state.indexWhere((fav) => _matchesSharedFavorite(fav, item));
+    if (existingIndex >= 0) {
+      final updated = List<FavoriteItem>.from(state)..removeAt(existingIndex);
+      await _persist(updated);
+      return false;
+    }
+
+    final favorite = FavoriteItem.fromSharedItem(item);
+    await _persist([...state, favorite]);
+    return true;
   }
 
   /// Pins or unpins [item] on [remote]. Returns `true` if now pinned, `false` if unpinned.
@@ -81,9 +119,16 @@ class FavoritesNotifier extends Notifier<List<FavoriteItem>> {
     final cleanRemote = remote.trim();
     if (cleanRemote.isEmpty) return false;
 
+    if (SharedRemoteKey.isSharedRemote(cleanRemote)) {
+      return toggleSharedFavorite(
+        SharedItem.fromCloudItem(item, remote: cleanRemote),
+      );
+    }
+
     final resolvedPath = canonicalPath(item.path, currentPath);
     final existingIndex = state.indexWhere(
-      (fav) => fav.remote == cleanRemote && fav.path == resolvedPath,
+      (fav) =>
+          !fav.isShared && fav.remote == cleanRemote && fav.path == resolvedPath,
     );
 
     if (existingIndex >= 0) {
@@ -105,19 +150,29 @@ class FavoritesNotifier extends Notifier<List<FavoriteItem>> {
     return true;
   }
 
-  /// Removes a pinned item matching [remote] and [path].
-  Future<void> removeFavorite(String remote, String path) async {
-    final updated = state
-        .where((fav) => !(fav.remote == remote && fav.path == path))
-        .toList();
+  /// Removes a pinned item matching [remote] and [path] (or by [storageId]).
+  Future<void> removeFavorite(
+    String remote,
+    String path, {
+    String? storageId,
+  }) async {
+    final updated = state.where((fav) {
+      if (storageId != null && storageId.isNotEmpty) {
+        return fav.storageId != storageId;
+      }
+      return !(fav.remote == remote && fav.path == path);
+    }).toList();
     if (updated.length != state.length) {
       await _persist(updated);
     }
   }
 
-  /// Removes all pinned items belonging to a disconnected [remote].
+  /// Removes all pinned items belonging to a disconnected [remote] (including shared pins).
   Future<void> removeByRemote(String remote) async {
-    final updated = state.where((fav) => fav.remote != remote).toList();
+    final base = SharedRemoteKey.baseRemote(remote);
+    final updated = state
+        .where((fav) => fav.remote != remote && fav.baseRemote != base)
+        .toList();
     if (updated.length != state.length) {
       await _persist(updated);
     }

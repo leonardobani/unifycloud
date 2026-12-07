@@ -11,6 +11,7 @@ import '../../models/cloud_models.dart';
 import '../../models/device_mount.dart';
 import '../../models/pane_drag_data.dart';
 import '../../models/settings_models.dart';
+import '../../models/shared_models.dart';
 import '../../providers/clipboard_provider.dart';
 import '../../providers/cloud_accounts_provider.dart';
 import '../../providers/device_mounts_provider.dart';
@@ -23,6 +24,7 @@ import '../../services/file_opener_service.dart';
 import '../../services/rclone_service.dart';
 import '../../services/storage_permission_service.dart';
 import '../../services/thumbnail_service.dart';
+import '../../utils/url_utils.dart';
 import '../theme/app_theme.dart';
 import 'adaptive_draggable.dart';
 import 'breadcrumbs_bar.dart';
@@ -32,6 +34,7 @@ import 'file_thumbnail.dart';
 import 'file_type_icon.dart';
 import 'global_search_view.dart';
 import 'share_link_dialog.dart';
+import 'shared_copy_to_cloud_dialog.dart';
 
 /// Reusable explorer pane view supporting independent navigation, selection,
 /// drag-and-drop file transfer, and direct cross-pane actions.
@@ -629,18 +632,25 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
         ? ref.watch(widget.oppositeProvider!)
         : null;
     final hasOppositeRemote = oppositeState?.currentRemote != null &&
-        oppositeState!.currentRemote!.trim().isNotEmpty;
+        oppositeState!.currentRemote!.trim().isNotEmpty &&
+        !oppositeState.isSharedMode;
+    final isSharedMode = state.isSharedMode;
+    final sharedBaseRemote = state.sharedBaseRemote;
+    final sharedRemotes =
+        remotesState.remotes.where((r) => r.supportsShared).toList();
     final currentRemoteObj = remotesState.remotes
-        .where((r) => r.name == state.currentRemote)
+        .where((r) => r.name == (sharedBaseRemote ?? state.currentRemote))
         .firstOrNull;
-    final currentMountObj = mountsState.findByRemoteName(state.currentRemote);
-    final isCurrentCrypt = currentRemoteObj?.isCrypt ?? false;
-    final isLocalBacked = _isLocalBackedRemote(
-      currentRemoteObj,
-      state.currentRemote,
-      remotesState.remotes,
-      mountsState.mounts,
-    );
+    final currentMountObj =
+        isSharedMode ? null : mountsState.findByRemoteName(state.currentRemote);
+    final isCurrentCrypt = !isSharedMode && (currentRemoteObj?.isCrypt ?? false);
+    final isLocalBacked = !isSharedMode &&
+        _isLocalBackedRemote(
+          currentRemoteObj,
+          state.currentRemote,
+          remotesState.remotes,
+          mountsState.mounts,
+        );
     final hasStorageAccess = ref.watch(storageAccessProvider);
 
     ref.listen<bool>(
@@ -923,7 +933,8 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                               itemBuilder: (ctx) {
                                 final entries = <PopupMenuEntry<String>>[];
                                 if (remotesState.remotes.isNotEmpty) {
-                                  if (mountsState.mounts.isNotEmpty) {
+                                  if (mountsState.mounts.isNotEmpty ||
+                                      sharedRemotes.isNotEmpty) {
                                     entries.add(
                                       PopupMenuItem<String>(
                                         enabled: false,
@@ -964,6 +975,69 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                                             Flexible(
                                               child: Text(
                                                 r.name,
+                                                style: TextStyle(
+                                                  fontWeight: isSelected
+                                                      ? FontWeight.bold
+                                                      : FontWeight.normal,
+                                                ),
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                }
+                                if (sharedRemotes.isNotEmpty) {
+                                  if (entries.isNotEmpty) {
+                                    entries.add(const PopupMenuDivider());
+                                  }
+                                  entries.add(
+                                    PopupMenuItem<String>(
+                                      enabled: false,
+                                      height: 28,
+                                      child: Text(
+                                        l10n.sharedWithMeSection,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: Theme.of(ctx).colorScheme.primary,
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                  for (final r in sharedRemotes) {
+                                    final sharedKey =
+                                        SharedRemoteKey.forRemote(r.name);
+                                    final isSelected =
+                                        sharedKey == state.currentRemote;
+                                    entries.add(
+                                      PopupMenuItem<String>(
+                                        key: ValueKey(
+                                          'disk_chooser_shared_${r.name}',
+                                        ),
+                                        value: sharedKey,
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              isSelected
+                                                  ? Icons.check
+                                                  : Icons.people_outline,
+                                              size: 18,
+                                              color: isSelected
+                                                  ? Theme.of(ctx)
+                                                      .colorScheme
+                                                      .primary
+                                                  : AppTheme.getProviderColor(
+                                                      r.type,
+                                                    ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Flexible(
+                                              child: Text(
+                                                l10n.sharedRemoteTitle(r.name),
                                                 style: TextStyle(
                                                   fontWeight: isSelected
                                                       ? FontWeight.bold
@@ -1060,7 +1134,16 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    if (isCurrentCrypt) ...[
+                                    if (isSharedMode) ...[
+                                      Icon(
+                                        Icons.people_outline,
+                                        size: 16,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .primary,
+                                      ),
+                                      const SizedBox(width: 4),
+                                    ] else if (isCurrentCrypt) ...[
                                       const Icon(
                                         Icons.lock_rounded,
                                         size: 14,
@@ -1080,9 +1163,13 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                                     ],
                                     Flexible(
                                       child: Text(
-                                        currentMountObj?.label ??
-                                            state.currentRemote ??
-                                            l10n.selectCloud,
+                                        isSharedMode
+                                            ? l10n.sharedRemoteTitle(
+                                                sharedBaseRemote ?? '',
+                                              )
+                                            : currentMountObj?.label ??
+                                                state.currentRemote ??
+                                                l10n.selectCloud,
                                         style: const TextStyle(
                                           fontWeight: FontWeight.bold,
                                           fontSize: 14,
@@ -1172,7 +1259,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                   ),
                   if (!state.isSearching) ...[
                     if (compactActions) ...[
-                      _buildUploadButton(state),
+                      if (!isSharedMode) _buildUploadButton(state),
                       PopupMenuButton<String>(
                         key: const ValueKey('explorer_overflow_menu'),
                         icon: const Icon(Icons.more_vert, size: 20),
@@ -1218,22 +1305,23 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                               ],
                             ),
                           ),
-                          PopupMenuItem(
-                            value: 'select',
-                            enabled: displayItems.isNotEmpty,
-                            child: Row(
-                              children: [
-                                const Icon(Icons.checklist_rounded, size: 20),
-                                const SizedBox(width: 8),
-                                Flexible(
-                                  child: Text(
-                                    l10n.multiSelection,
-                                    overflow: TextOverflow.ellipsis,
+                          if (!isSharedMode)
+                            PopupMenuItem(
+                              value: 'select',
+                              enabled: displayItems.isNotEmpty,
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.checklist_rounded, size: 20),
+                                  const SizedBox(width: 8),
+                                  Flexible(
+                                    child: Text(
+                                      l10n.multiSelection,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
-                          ),
                           PopupMenuItem(
                             value: 'toggle_view',
                             child: Row(
@@ -1256,25 +1344,26 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                               ],
                             ),
                           ),
-                          PopupMenuItem(
-                            value: 'new_folder',
-                            enabled: state.currentRemote != null,
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.create_new_folder_outlined,
-                                  size: 20,
-                                ),
-                                const SizedBox(width: 8),
-                                Flexible(
-                                  child: Text(
-                                    l10n.newFolder,
-                                    overflow: TextOverflow.ellipsis,
+                          if (!isSharedMode)
+                            PopupMenuItem(
+                              value: 'new_folder',
+                              enabled: state.currentRemote != null,
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.create_new_folder_outlined,
+                                    size: 20,
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(width: 8),
+                                  Flexible(
+                                    child: Text(
+                                      l10n.newFolder,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
                           if (widget.showDualPaneToggle)
                             PopupMenuItem(
                               value: 'toggle_dual',
@@ -1324,7 +1413,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                         ],
                       ),
                     ] else ...[
-                      if (!widget.isDualPane)
+                      if (!widget.isDualPane || isSharedMode)
                         IconButton(
                           icon: const Icon(Icons.refresh, size: 20),
                           tooltip: l10n.refreshCurrentFolder,
@@ -1332,17 +1421,18 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                               ? null
                               : () => ref.read(widget.provider.notifier).refresh(),
                         ),
-                      IconButton(
-                        icon: const Icon(Icons.checklist_rounded, size: 20),
-                        tooltip: l10n.multiSelection,
-                        onPressed: displayItems.isEmpty
-                            ? null
-                            : () {
-                                ref
-                                    .read(widget.provider.notifier)
-                                    .enterSelectionMode();
-                              },
-                      ),
+                      if (!isSharedMode)
+                        IconButton(
+                          icon: const Icon(Icons.checklist_rounded, size: 20),
+                          tooltip: l10n.multiSelection,
+                          onPressed: displayItems.isEmpty
+                              ? null
+                              : () {
+                                  ref
+                                      .read(widget.provider.notifier)
+                                      .enterSelectionMode();
+                                },
+                        ),
                       PopupMenuButton<FileSortMode>(
                         icon: const Icon(Icons.sort, size: 20),
                         tooltip: l10n.sortByTooltip,
@@ -1374,13 +1464,15 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                           ref.read(widget.provider.notifier).setViewMode(next);
                         },
                       ),
-                      _buildUploadButton(state),
-                      IconButton(
-                        icon: const Icon(Icons.create_new_folder_outlined, size: 20),
-                        tooltip: l10n.newFolder,
-                        onPressed:
-                            state.currentRemote == null ? null : _showNewFolderDialog,
-                      ),
+                      if (!isSharedMode) ...[
+                        _buildUploadButton(state),
+                        IconButton(
+                          icon: const Icon(Icons.create_new_folder_outlined, size: 20),
+                          tooltip: l10n.newFolder,
+                          onPressed:
+                              state.currentRemote == null ? null : _showNewFolderDialog,
+                        ),
+                      ],
                       if (widget.showDualPaneToggle)
                         IconButton(
                           icon: Icon(
@@ -1410,8 +1502,8 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
           ),
           body: DragTarget<PaneDragData>(
             onWillAcceptWithDetails: (details) {
-              // Accept drops from any other pane or remote
-              return state.currentRemote != null;
+              // Accept drops from any other pane or remote (except into read-only Shared sources)
+              return state.currentRemote != null && !isSharedMode;
             },
             onAcceptWithDetails: (details) {
               _handleDroppedData(details.data);
@@ -1479,11 +1571,21 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                         )
                       else ...[
                         BreadcrumbsBar(provider: widget.provider),
+                        if (isSharedMode &&
+                            state.sharedWarning != null &&
+                            !state.sharedWarningDismissed)
+                          _buildSharedWarningBanner(
+                            context,
+                            state.sharedWarning!,
+                          ),
                         if (isLocalBacked && !hasStorageAccess)
                           _buildStoragePermissionBanner(context, ref, l10n),
-                        _buildClipboardBanner(context, ref, state),
+                        if (!isSharedMode)
+                          _buildClipboardBanner(context, ref, state),
                         if ((state.isLoading || state.isRefreshing) &&
-                            state.items.isNotEmpty)
+                            (isSharedMode
+                                ? state.sharedItems.isNotEmpty
+                                : state.items.isNotEmpty))
                           const LinearProgressIndicator(minHeight: 3),
                         Expanded(
                           child: _buildContent(context, state, longPressAction),
@@ -1681,11 +1783,35 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
     );
   }
 
+  Widget _buildSharedWarningBanner(BuildContext context, String warning) {
+    final l10n = context.l10n;
+    return MaterialBanner(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      backgroundColor: Colors.amber.withValues(alpha: 0.14),
+      leading: const Icon(Icons.info_outline, color: Colors.amber),
+      content: Text(
+        warning,
+        style: const TextStyle(fontSize: 12),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            ref.read(widget.provider.notifier).dismissSharedWarning();
+          },
+          child: Text(l10n.close),
+        ),
+      ],
+    );
+  }
+
   Widget _buildContent(
     BuildContext context,
     FileExplorerState state,
     LongPressAction longPressAction,
   ) {
+    if (state.isSharedMode) {
+      return _buildSharedContent(context, state);
+    }
     final l10n = context.l10n;
     final colorScheme = Theme.of(context).colorScheme;
 
@@ -2236,7 +2362,16 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
         ? ref.read(widget.oppositeProvider!)
         : null;
     final hasOppositeRemote = oppositeState?.currentRemote != null &&
-        oppositeState!.currentRemote!.trim().isNotEmpty;
+        oppositeState!.currentRemote!.trim().isNotEmpty &&
+        !oppositeState.isSharedMode;
+    final opener = ref.read(fileOpenerServiceProvider);
+    final openInNativeWebApps = ref.read(settingsProvider).openInNativeWebApps;
+    final currentRemoteType = opener.resolveRemoteType(currentRemote);
+    final isWebAppEligible = !item.isDir &&
+        FileOpenerService.isNativeWebAppEligible(
+          remoteType: currentRemoteType,
+          item: item,
+        );
 
     return PopupMenuButton<String>(
       icon: const Icon(Icons.more_vert, size: 18),
@@ -2254,15 +2389,46 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
           ),
         ),
         if (!item.isDir) ...[
-          PopupMenuItem(
-            value: 'open_with',
-            child: ListTile(
-              leading: const Icon(Icons.open_in_new_rounded),
-              title: Text(l10n.openWithSystemApp),
-              dense: true,
-              contentPadding: EdgeInsets.zero,
+          if (isWebAppEligible && openInNativeWebApps) ...[
+            PopupMenuItem(
+              value: 'open_web',
+              child: ListTile(
+                leading: const Icon(Icons.open_in_browser_rounded),
+                title: Text(l10n.openInWebApp),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+              ),
             ),
-          ),
+            PopupMenuItem(
+              value: 'open_local',
+              child: ListTile(
+                leading: const Icon(Icons.open_in_new_rounded),
+                title: Text(l10n.downloadAndOpenLocally),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+          ] else ...[
+            PopupMenuItem(
+              value: 'open_with',
+              child: ListTile(
+                leading: const Icon(Icons.open_in_new_rounded),
+                title: Text(l10n.openWithSystemApp),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+            if (isWebAppEligible)
+              PopupMenuItem(
+                value: 'open_web',
+                child: ListTile(
+                  leading: const Icon(Icons.open_in_browser_rounded),
+                  title: Text(l10n.openInWebApp),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+          ],
           PopupMenuItem(
             value: 'download',
             child: ListTile(
@@ -2396,6 +2562,23 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
           remote: state.currentRemote,
           currentPath: state.currentPath,
         );
+      case 'open_local':
+        await FileOpenerService.openCloudItemWithProgressDialog(
+          context: context,
+          opener: ref.read(fileOpenerServiceProvider),
+          item: item,
+          remote: state.currentRemote,
+          currentPath: state.currentPath,
+          forceLocal: true,
+        );
+      case 'open_web':
+        await ref.read(fileOpenerServiceProvider).openInWebApp(
+              context: context,
+              remote: currentRemote,
+              item: item,
+              currentPath: state.currentPath,
+              showErrorSnackbar: true,
+            );
       case 'download':
         _handleBatchDownload(state.copyWith(selectedPaths: {item.path}));
       case 'toggle_favorite':
@@ -2530,6 +2713,688 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
       case 'delete':
         _handleBatchDelete(state.copyWith(selectedPaths: {item.path}));
     }
+  }
+
+  Widget _buildSharedContent(BuildContext context, FileExplorerState state) {
+    final l10n = context.l10n;
+    final colorScheme = Theme.of(context).colorScheme;
+    final baseRemote = state.sharedBaseRemote ?? '';
+    final sharedTitle = l10n.sharedRemoteTitle(baseRemote);
+
+    if (state.isLoading && state.sharedItems.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const CircularProgressIndicator(),
+            const SizedBox(height: 16),
+            Text(
+              state.sharedBreadcrumbs.isEmpty
+                  ? l10n.loadingFilesFromRemote(sharedTitle)
+                  : l10n.loadingFolder(state.sharedBreadcrumbs.last.label),
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                color: colorScheme.onSurface,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              l10n.readingDirectory,
+              style: TextStyle(
+                fontSize: 12,
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (state.error != null) {
+      final errorType = CloudErrorType.fromError(state.error);
+      final isAuth = errorType == CloudErrorType.authExpired;
+      final accentColor = isAuth ? Colors.orange : Colors.red;
+
+      return Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24.0),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: accentColor.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(errorType.icon, size: 32, color: accentColor),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                errorType.localizedMessage(l10n),
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 12),
+              ExpandableErrorBox(
+                error: state.error.toString(),
+                accentColor: accentColor,
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: () =>
+                    ref.read(widget.provider.notifier).refresh(),
+                icon: const Icon(Icons.refresh, size: 18),
+                label: Text(l10n.retry),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final items = state.displaySharedItems;
+    if (items.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.people_outline,
+              size: 56,
+              color: colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              state.searchQuery.isNotEmpty
+                  ? l10n.noMatchingResults(state.searchQuery)
+                  : l10n.sharedEmptyFolder,
+              style: TextStyle(
+                fontSize: 15,
+                color: colorScheme.onSurfaceVariant,
+              ),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      );
+    }
+
+    final virtualRemote = state.currentRemote ?? SharedRemoteKey.forRemote(baseRemote);
+    final accounts = ref.watch(cloudAccountsProvider).remotes;
+    final baseRemoteType = accounts
+        .where((r) => r.name == baseRemote)
+        .firstOrNull
+        ?.type
+        .toLowerCase();
+
+    void handleTap(SharedItem item) {
+      if (item.isDir) {
+        if (item.remoteType == 'dropbox' && !item.isMounted && item.webUrl != null) {
+          final uri = Uri.tryParse(item.webUrl!);
+          if (uri != null) {
+            unawaited(UrlUtils.openWebUrl(uri));
+            return;
+          }
+        }
+        unawaited(ref.read(widget.provider.notifier).openSharedFolder(item));
+      } else {
+        unawaited(
+          FileOpenerService.openSharedItemWithProgressDialog(
+            context: context,
+            opener: ref.read(fileOpenerServiceProvider),
+            item: item,
+          ),
+        );
+      }
+    }
+
+    if (state.viewMode == FileViewMode.list) {
+      return ListView.separated(
+        itemCount: items.length,
+        separatorBuilder: (context, index) => const Divider(height: 1),
+        itemBuilder: (context, index) {
+          final item = items[index];
+          final cloudView = item.toCloudItem();
+          final subtitleParts = <String>[
+            if (item.sharedBy != null && item.sharedBy!.isNotEmpty)
+              l10n.sharedByUser(item.sharedBy!),
+            item.isDir ? l10n.folder : _formatBytes(item.size),
+            _formatDate(item.modTime ?? item.sharedTime),
+          ];
+
+          return GestureDetector(
+            onSecondaryTapDown: (details) {
+              _showSharedContextMenu(context, item, details.globalPosition);
+            },
+            child: ListTile(
+              leading: FileThumbnail(
+                remote: virtualRemote,
+                remoteType: item.remoteType.isNotEmpty
+                    ? item.remoteType
+                    : baseRemoteType,
+                item: cloudView,
+              ),
+              title: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      item.name,
+                      style: TextStyle(
+                        fontWeight:
+                            item.isDir ? FontWeight.bold : FontWeight.normal,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  _buildSharedRoleChip(context, item.canWrite),
+                ],
+              ),
+              subtitle: Text(
+                subtitleParts.join(' • '),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: colorScheme.onSurfaceVariant,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: _buildSharedItemMenu(context, item),
+              onTap: () => handleTap(item),
+            ),
+          );
+        },
+      );
+    }
+
+    final thumbnailMode = ref.watch(
+      settingsProvider.select((s) => s.thumbnailMode),
+    );
+
+    return GridView.builder(
+      padding: const EdgeInsets.all(12),
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 170,
+        crossAxisSpacing: 10,
+        mainAxisSpacing: 10,
+        childAspectRatio: 0.90,
+      ),
+      itemCount: items.length,
+      itemBuilder: (context, index) {
+        final item = items[index];
+        final cloudView = item.toCloudItem();
+        final resolvedType =
+            item.remoteType.isNotEmpty ? item.remoteType : baseRemoteType;
+        final showThumbnailCard = !item.isDir &&
+            thumbnailMode != ThumbnailMode.off &&
+            ThumbnailService.classifyFile(cloudView) !=
+                ThumbnailFileKind.unsupported;
+
+        return GestureDetector(
+          onSecondaryTapDown: (details) {
+            _showSharedContextMenu(context, item, details.globalPosition);
+          },
+          child: Card(
+            clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => handleTap(item),
+              child: Stack(
+                children: [
+                  if (showThumbnailCard)
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: ColoredBox(
+                            color: colorScheme.surfaceContainerHighest
+                                .withValues(alpha: 0.35),
+                            child: FileThumbnail(
+                              remote: virtualRemote,
+                              remoteType: resolvedType,
+                              item: cloudView,
+                              style: FileThumbnailStyle.grid,
+                              fallbackIconSize: 42,
+                              borderRadius: 12,
+                            ),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                item.name,
+                                style: const TextStyle(fontSize: 12),
+                                maxLines: 2,
+                                textAlign: TextAlign.center,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                item.sharedBy ?? _formatBytes(item.size),
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    )
+                  else
+                    Padding(
+                      padding: const EdgeInsets.all(12.0),
+                      child: Center(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            FileTypeIcon(
+                              fileName: item.name,
+                              isDir: item.isDir,
+                              size: 42,
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              item.name,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: item.isDir
+                                    ? FontWeight.bold
+                                    : FontWeight.normal,
+                              ),
+                              maxLines: 2,
+                              textAlign: TextAlign.center,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              item.sharedBy ??
+                                  (item.isDir
+                                      ? l10n.folder
+                                      : _formatBytes(item.size)),
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  Positioned(
+                    top: 4,
+                    right: 4,
+                    child: showThumbnailCard
+                        ? DecoratedBox(
+                            decoration: BoxDecoration(
+                              color:
+                                  colorScheme.surface.withValues(alpha: 0.78),
+                              shape: BoxShape.circle,
+                            ),
+                            child: _buildSharedItemMenu(context, item),
+                          )
+                        : _buildSharedItemMenu(context, item),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildSharedRoleChip(BuildContext context, bool canWrite) {
+    final l10n = context.l10n;
+    final colorScheme = Theme.of(context).colorScheme;
+    final color = canWrite ? colorScheme.primary : colorScheme.onSurfaceVariant;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        canWrite ? l10n.sharedEditorBadge : l10n.sharedViewerBadge,
+        style: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w600,
+          color: color,
+        ),
+      ),
+    );
+  }
+
+  List<PopupMenuEntry<String>> _buildSharedMenuItems(
+    BuildContext context,
+    SharedItem item,
+  ) {
+    final l10n = context.l10n;
+    final isPinned = ref.read(favoritesProvider.notifier).isSharedPinned(item);
+    final openInNativeWebApps = ref.read(settingsProvider).openInNativeWebApps;
+    final opener = ref.read(fileOpenerServiceProvider);
+    final resolvedType = item.remoteType.isNotEmpty
+        ? item.remoteType
+        : opener.resolveRemoteType(item.remote);
+    final isWebAppEligible = !item.isDir &&
+        FileOpenerService.isNativeWebAppEligible(
+          remoteType: resolvedType,
+          item: item.toCloudItem(),
+        );
+    final oppositeState = widget.oppositeProvider != null
+        ? ref.read(widget.oppositeProvider!)
+        : null;
+    final hasWritableOpposite = oppositeState?.currentRemote != null &&
+        oppositeState!.currentRemote!.trim().isNotEmpty &&
+        !oppositeState.isSharedMode;
+
+    return [
+      if (!item.isDir) ...[
+        if (isWebAppEligible && openInNativeWebApps) ...[
+          PopupMenuItem(
+            value: 'open_web',
+            child: ListTile(
+              leading: const Icon(Icons.open_in_browser_rounded),
+              title: Text(l10n.openInWebApp),
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+            ),
+          ),
+          if (item.supportsDirectDownload)
+            PopupMenuItem(
+              value: 'open_local',
+              child: ListTile(
+                leading: const Icon(Icons.open_in_new_rounded),
+                title: Text(l10n.downloadAndOpenLocally),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+        ] else ...[
+          if (item.supportsDirectDownload)
+            PopupMenuItem(
+              value: 'open_local',
+              child: ListTile(
+                leading: const Icon(Icons.open_in_new_rounded),
+                title: Text(l10n.openWithSystemApp),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+          if (isWebAppEligible)
+            PopupMenuItem(
+              value: 'open_web',
+              child: ListTile(
+                leading: const Icon(Icons.open_in_browser_rounded),
+                title: Text(l10n.openInWebApp),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+        ],
+        if (item.supportsDirectDownload) ...[
+          PopupMenuItem(
+            value: 'download',
+            child: ListTile(
+              leading: const Icon(Icons.download_outlined),
+              title: Text(l10n.downloadToLocal),
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+            ),
+          ),
+          PopupMenuItem(
+            value: 'copy_to_cloud',
+            child: ListTile(
+              leading: const Icon(Icons.cloud_upload_outlined),
+              title: Text(l10n.copyToMyCloud),
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+            ),
+          ),
+          if (hasWritableOpposite)
+            PopupMenuItem(
+              value: 'copy_to_opposite',
+              child: ListTile(
+                leading: const Icon(Icons.drive_file_move_rtl_outlined),
+                title: Text(l10n.copyToRemote(oppositeState.currentRemote!)),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+        ],
+      ],
+      PopupMenuItem(
+        value: 'toggle_favorite',
+        child: ListTile(
+          leading: Icon(
+            isPinned ? Icons.push_pin : Icons.push_pin_outlined,
+          ),
+          title: Text(isPinned ? l10n.unpinFromHome : l10n.pinToHome),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+        ),
+      ),
+      if (item.webUrl != null && item.webUrl!.isNotEmpty)
+        PopupMenuItem(
+          value: 'open_browser',
+          child: ListTile(
+            leading: const Icon(Icons.public_rounded),
+            title: Text(l10n.openInBrowser),
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+          ),
+        ),
+      PopupMenuItem(
+        value: 'info',
+        child: ListTile(
+          leading: const Icon(Icons.info_outline),
+          title: Text(l10n.info),
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+        ),
+      ),
+    ];
+  }
+
+  Widget _buildSharedItemMenu(BuildContext context, SharedItem item) {
+    final l10n = context.l10n;
+    return PopupMenuButton<String>(
+      icon: const Icon(Icons.more_vert, size: 18),
+      tooltip: l10n.optionsForItem(item.name),
+      onSelected: (action) => _handleSharedItemAction(context, item, action),
+      itemBuilder: (ctx) => _buildSharedMenuItems(ctx, item),
+    );
+  }
+
+  void _showSharedContextMenu(
+    BuildContext context,
+    SharedItem item,
+    Offset globalPosition,
+  ) async {
+    final overlay =
+        Overlay.of(context).context.findRenderObject() as RenderBox?;
+    if (overlay == null) return;
+    final action = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(
+        globalPosition & const Size(40, 40),
+        Offset.zero & overlay.size,
+      ),
+      items: _buildSharedMenuItems(context, item),
+    );
+    if (action != null && context.mounted) {
+      await _handleSharedItemAction(context, item, action);
+    }
+  }
+
+  Future<void> _handleSharedItemAction(
+    BuildContext context,
+    SharedItem item,
+    String action,
+  ) async {
+    final l10n = context.l10n;
+    final messenger = ScaffoldMessenger.of(context);
+    switch (action) {
+      case 'open_web':
+        await ref.read(fileOpenerServiceProvider).openInWebApp(
+              context: context,
+              remote: item.virtualRemote,
+              item: item.toCloudItem(),
+              directWebUrl: item.webUrl,
+              showErrorSnackbar: true,
+            );
+      case 'open_local':
+        await FileOpenerService.openSharedItemWithProgressDialog(
+          context: context,
+          opener: ref.read(fileOpenerServiceProvider),
+          item: item,
+          forceLocal: true,
+        );
+      case 'open_browser':
+        final uri = item.webUrl != null ? Uri.tryParse(item.webUrl!) : null;
+        if (uri != null) {
+          await UrlUtils.openWebUrl(uri);
+        }
+      case 'download':
+        try {
+          final job = await ref
+              .read(transferProvider.notifier)
+              .downloadSharedItem(item);
+          if (context.mounted) {
+            messenger.showSnackBar(
+              SnackBar(content: Text(l10n.downloadStartedSavedTo(job.dstPath))),
+            );
+          }
+        } catch (e) {
+          if (context.mounted) {
+            messenger.showSnackBar(
+              SnackBar(content: Text(l10n.errorStartingDownload(e.toString()))),
+            );
+          }
+        }
+      case 'copy_to_cloud':
+        await SharedCopyToCloudDialog.show(context, ref, item: item);
+      case 'copy_to_opposite':
+        final opp = widget.oppositeProvider != null
+            ? ref.read(widget.oppositeProvider!)
+            : null;
+        if (opp?.currentRemote != null && !opp!.isSharedMode) {
+          try {
+            await ref.read(transferProvider.notifier).copySharedItemToCloud(
+                  item: item,
+                  dstRemote: opp.currentRemote!,
+                  dstPath: opp.currentPath,
+                );
+            if (context.mounted) {
+              messenger.showSnackBar(
+                SnackBar(
+                  content: Text(
+                    l10n.copyToMyCloudStarted(
+                      item.effectiveDownloadName,
+                      opp.currentRemote!,
+                    ),
+                  ),
+                ),
+              );
+            }
+          } catch (e) {
+            if (context.mounted) {
+              messenger.showSnackBar(
+                SnackBar(content: Text(l10n.errorTransferring(e.toString()))),
+              );
+            }
+          }
+        }
+      case 'toggle_favorite':
+        final pinned = await ref
+            .read(favoritesProvider.notifier)
+            .toggleSharedFavorite(item);
+        if (context.mounted) {
+          messenger.showSnackBar(
+            SnackBar(
+              content: Text(
+                pinned
+                    ? l10n.pinnedToHomeFeedback(item.name)
+                    : l10n.unpinnedFromHomeFeedback(item.name),
+              ),
+            ),
+          );
+        }
+      case 'info':
+        _showSharedItemInfoDialog(context, item);
+    }
+  }
+
+  void _showSharedItemInfoDialog(BuildContext context, SharedItem item) {
+    final l10n = context.l10n;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(item.isDir ? Icons.folder : Icons.insert_drive_file),
+            const SizedBox(width: 8),
+            Expanded(child: Text(item.name, overflow: TextOverflow.ellipsis)),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (item.sharedBy != null && item.sharedBy!.isNotEmpty) ...[
+              Text(
+                item.sharedByEmail != null && item.sharedByEmail!.isNotEmpty
+                    ? '${l10n.sharedByUser(item.sharedBy!)} (${item.sharedByEmail})'
+                    : l10n.sharedByUser(item.sharedBy!),
+              ),
+              const SizedBox(height: 8),
+            ],
+            Text(
+              l10n.itemDetailsType(
+                item.isDir ? l10n.folder : (item.mimeType ?? l10n.file),
+              ),
+            ),
+            const SizedBox(height: 8),
+            _buildSharedRoleChip(ctx, item.canWrite),
+            if (!item.isDir && item.size > 0) ...[
+              const SizedBox(height: 8),
+              Text(l10n.itemDetailsSize(_formatBytes(item.size))),
+            ],
+            if (item.modTime != null || item.sharedTime != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                l10n.itemDetailsModified(
+                  _formatDate(item.modTime ?? item.sharedTime),
+                ),
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(l10n.close),
+          ),
+        ],
+      ),
+    );
   }
 
   void _showItemInfoDialog(BuildContext context, CloudItem item) {

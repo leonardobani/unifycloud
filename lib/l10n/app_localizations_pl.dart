@@ -2824,4 +2824,70 @@ class AppLocalizationsPl extends AppLocalizations {
   @override
   String get thumbnailModeAlwaysDesc =>
       'Ładuje lekkie podglądy (~15–30 KB) zdjęć, plików PDF i multimediów na wszystkich połączeniach, również w sieci komórkowej.';
+
+  @override
+  String get sharedWithMe => 'Udostępnione dla mnie';
+
+  @override
+  String get sharedWithMeSection => 'Udostępnione dla mnie';
+
+  @override
+  String sharedRemoteTitle(String remote) {
+    return '$remote · Udostępnione';
+  }
+
+  @override
+  String sharedByUser(String owner) {
+    return 'Udostępnione przez $owner';
+  }
+
+  @override
+  String get sharedViewerBadge => 'Przeglądający';
+
+  @override
+  String get sharedEditorBadge => 'Edytor';
+
+  @override
+  String get sharedEmptyFolder =>
+      'Brak udostępnionych plików ani folderów w tym miejscu';
+
+  @override
+  String get copyToMyCloud => 'Kopiuj do Mojej Chmury';
+
+  @override
+  String get copyToMyCloudDestinationLabel => 'Docelowa chmura';
+
+  @override
+  String get copyToMyCloudFolderHint =>
+      'Opcjonalny podfolder (zostaw puste dla katalogu głównego)';
+
+  @override
+  String copyToMyCloudStarted(String item, String remote) {
+    return 'Kopiowanie „$item” do $remote';
+  }
+
+  @override
+  String get openInWebApp => 'Otwórz w aplikacji webowej';
+
+  @override
+  String get openInBrowser => 'Otwórz w przeglądarce';
+
+  @override
+  String get downloadAndOpenLocally => 'Pobierz i otwórz lokalnie';
+
+  @override
+  String get openInNativeWebAppsTitle =>
+      'Otwieraj w natywnych aplikacjach webowych';
+
+  @override
+  String get openInNativeWebAppsDesc =>
+      'Otwiera dokumenty Google (Docs, Sheets, Slides) oraz pliki Microsoft Office bezpośrednio w aplikacjach webowych Google Workspace lub Microsoft 365 na Twoich dyskach i w Udostępnionych. Wyłącz, aby pobierać lub eksportować lokalnie.';
+
+  @override
+  String get sharedDownloadNotSupported =>
+      'Bezpośrednie pobieranie nie jest dostępne dla tego udostępnionego elementu. Otwieranie w przeglądarce.';
+
+  @override
+  String get noDestinationCloudAvailable =>
+      'Najpierw połącz konto w chmurze, aby kopiować udostępnione pliki.';
 }

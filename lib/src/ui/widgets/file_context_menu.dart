@@ -60,7 +60,22 @@ class FileContextMenuRegion extends ConsumerWidget {
 
     final oppositeState = oppositeProvider != null ? ref.read(oppositeProvider!) : null;
     final hasOppositeRemote = oppositeState?.currentRemote != null &&
-        oppositeState!.currentRemote!.trim().isNotEmpty;
+        oppositeState!.currentRemote!.trim().isNotEmpty &&
+        !oppositeState.isSharedMode;
+
+    final opener = ref.read(fileOpenerServiceProvider);
+    final openInNativeWebApps = ref.read(settingsProvider).openInNativeWebApps;
+    String? currentRemoteType;
+    try {
+      currentRemoteType = opener.resolveRemoteType(currentRemoteForMenu);
+    } catch (_) {
+      currentRemoteType = null;
+    }
+    final isWebAppEligible = !item.isDir &&
+        FileOpenerService.isNativeWebAppEligible(
+          remoteType: currentRemoteType,
+          item: item,
+        );
 
     final result = await showMenu<String>(
       context: context,
@@ -79,15 +94,46 @@ class FileContextMenuRegion extends ConsumerWidget {
           ),
         ),
         if (!item.isDir) ...[
-          PopupMenuItem(
-            value: 'open_with',
-            child: ListTile(
-              leading: const Icon(Icons.open_in_new_rounded),
-              title: Text(l10n.openWithSystemApp),
-              dense: true,
-              contentPadding: EdgeInsets.zero,
+          if (isWebAppEligible && openInNativeWebApps) ...[
+            PopupMenuItem(
+              value: 'open_web',
+              child: ListTile(
+                leading: const Icon(Icons.open_in_browser_rounded),
+                title: Text(l10n.openInWebApp),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+              ),
             ),
-          ),
+            PopupMenuItem(
+              value: 'open_local',
+              child: ListTile(
+                leading: const Icon(Icons.open_in_new_rounded),
+                title: Text(l10n.downloadAndOpenLocally),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+          ] else ...[
+            PopupMenuItem(
+              value: 'open_with',
+              child: ListTile(
+                leading: const Icon(Icons.open_in_new_rounded),
+                title: Text(l10n.openWithSystemApp),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+            if (isWebAppEligible)
+              PopupMenuItem(
+                value: 'open_web',
+                child: ListTile(
+                  leading: const Icon(Icons.open_in_browser_rounded),
+                  title: Text(l10n.openInWebApp),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+          ],
           PopupMenuItem(
             value: 'download',
             child: ListTile(
@@ -212,6 +258,23 @@ class FileContextMenuRegion extends ConsumerWidget {
           remote: ref.read(_provider).currentRemote,
           currentPath: ref.read(_provider).currentPath,
         );
+      case 'open_local':
+        await FileOpenerService.openCloudItemWithProgressDialog(
+          context: context,
+          opener: ref.read(fileOpenerServiceProvider),
+          item: item,
+          remote: ref.read(_provider).currentRemote,
+          currentPath: ref.read(_provider).currentPath,
+          forceLocal: true,
+        );
+      case 'open_web':
+        await ref.read(fileOpenerServiceProvider).openInWebApp(
+              context: context,
+              remote: currentRemote,
+              item: item,
+              currentPath: ref.read(_provider).currentPath,
+              showErrorSnackbar: true,
+            );
       case 'copy_to_opposite':
         _handleDirectTransfer(context, ref, isMove: false);
       case 'move_to_opposite':

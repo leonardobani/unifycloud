@@ -114,6 +114,7 @@ class _SpyOpener extends Fake implements FileOpenerService {
     required CloudItem item,
     String? remote,
     String? currentPath,
+    bool forceLocal = false,
   }) async {
     openCalls.add((remote: remote, currentPath: currentPath, path: item.path));
   }

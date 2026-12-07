@@ -14,11 +14,13 @@ import '../../l10n/l10n_extension.dart';
 import '../models/cloud_models.dart';
 import '../models/device_mount.dart';
 import '../models/settings_models.dart';
+import '../models/shared_models.dart';
 import '../models/transfer_models.dart';
 import '../providers/cloud_accounts_provider.dart';
 import '../providers/device_mounts_provider.dart';
 import '../providers/file_explorer_provider.dart';
 import '../providers/settings_provider.dart';
+import '../utils/url_utils.dart';
 import 'rclone_service.dart';
 
 /// Riverpod provider for [FileOpenerService].
@@ -92,10 +94,12 @@ class FileOpenerService {
     Future<Directory> Function()? getTempDir,
     Future<Directory> Function()? getVaultTempDir,
     Future<OpenResult> Function(String filePath)? openFile,
+    Future<bool> Function(Uri url)? openWebUrl,
     DateTime Function()? clock,
   })  : _getTempDir = getTempDir ?? _defaultCacheDir,
         _getVaultTempDir = getVaultTempDir ?? _defaultVaultTempDir,
         _openFile = openFile ?? openSystemFile,
+        _openWebUrl = openWebUrl ?? UrlUtils.openWebUrl,
         _clock = clock ?? DateTime.now;
 
   static const String regularCacheFolderName = 'unifycloud_previews';
@@ -103,11 +107,43 @@ class FileOpenerService {
   static const String vaultCacheFolderName = 'unifycloud_vault_previews';
   static const int maxThumbnailDiskCacheBytes = 50 * 1024 * 1024; // 50 MB cap
 
+  static const Set<String> _googleWebAppExts = {
+    '.gdoc',
+    '.gsheet',
+    '.gslides',
+    '.gdraw',
+    '.gform',
+    '.docx',
+    '.doc',
+    '.xlsx',
+    '.xls',
+    '.pptx',
+    '.ppt',
+    '.odt',
+    '.ods',
+    '.odp',
+  };
+
+  static const Set<String> _oneDriveWebAppExts = {
+    '.docx',
+    '.doc',
+    '.xlsx',
+    '.xls',
+    '.pptx',
+    '.ppt',
+    '.odt',
+    '.ods',
+    '.odp',
+    '.one',
+    '.onetoc2',
+  };
+
   final RcloneService rcloneService;
   final Ref? ref;
   final Future<Directory> Function() _getTempDir;
   final Future<Directory> Function() _getVaultTempDir;
   final Future<OpenResult> Function(String filePath) _openFile;
+  final Future<bool> Function(Uri url) _openWebUrl;
   final DateTime Function() _clock;
 
   _OpenOperationToken? _currentOperation;
@@ -160,6 +196,46 @@ class FileOpenerService {
     return ext == '.pdf' ||
         name.endsWith('.pdf') ||
         item.mimeType?.toLowerCase() == 'application/pdf';
+  }
+
+  /// Whether [item] on [remoteType] is eligible to open directly in its native
+  /// Google Workspace or Microsoft 365 web app when "Open in native web apps" is enabled.
+  static bool isNativeWebAppEligible({
+    required String? remoteType,
+    required CloudItem item,
+  }) {
+    if (item.isDir) return false;
+    final type = (remoteType ?? '').trim().toLowerCase();
+    final ext = p.extension(item.name).toLowerCase();
+    final mime = (item.mimeType ?? '').trim().toLowerCase();
+
+    if (type == 'drive') {
+      if (SharedItem.isGoogleNativeMime(mime)) return true;
+      if (_googleWebAppExts.contains(ext)) return true;
+      if (mime.contains('officedocument') ||
+          mime.contains('msword') ||
+          mime.contains('ms-excel') ||
+          mime.contains('ms-powerpoint') ||
+          mime.contains('opendocument')) {
+        return true;
+      }
+      return false;
+    }
+
+    if (type == 'onedrive') {
+      if (_oneDriveWebAppExts.contains(ext)) return true;
+      if (mime.contains('officedocument') ||
+          mime.contains('msword') ||
+          mime.contains('ms-excel') ||
+          mime.contains('ms-powerpoint') ||
+          mime.contains('opendocument') ||
+          mime.contains('onenote')) {
+        return true;
+      }
+      return false;
+    }
+
+    return false;
   }
 
   static Future<bool> _executableExists(String executable) async {
@@ -297,16 +373,25 @@ class FileOpenerService {
     }
   }
 
-  bool _isCryptRemote(String remote) {
+  /// Resolves the configured backend type (`drive`, `onedrive`, `dropbox`, `webdav`,
+  /// `crypt`, `local`, etc.) for [remote], transparently stripping `__uc_shared__:`.
+  String? resolveRemoteType(String remote) {
     final trimmed = remote.trim();
-    if (trimmed.isEmpty || ref == null) return false;
+    if (trimmed.isEmpty) return 'local';
+    if (_isLocalRemote(trimmed)) return 'local';
+    final base = SharedRemoteKey.baseRemote(trimmed);
+    if (ref == null) return null;
     try {
       final remotes = ref!.read(cloudAccountsProvider).remotes;
-      final match = remotes.where((r) => r.name == trimmed).firstOrNull;
-      return match != null && match.type.toLowerCase() == 'crypt';
+      final match = remotes.where((r) => r.name == base).firstOrNull;
+      return match?.type.trim().toLowerCase();
     } catch (_) {
-      return false;
+      return null;
     }
+  }
+
+  bool _isCryptRemote(String remote) {
+    return resolveRemoteType(remote) == 'crypt';
   }
 
   /// Returns the target cached file for a given remote and item.
@@ -747,6 +832,7 @@ class FileOpenerService {
     required CloudItem item,
     String? remote,
     String? currentPath,
+    bool forceLocal = false,
     VoidCallback? onSettled,
   }) async {
     if (item.isDir) {
@@ -817,6 +903,96 @@ class FileOpenerService {
         item: item,
         remote: remote,
         currentPath: currentPath,
+        forceLocal: forceLocal,
+      );
+    } finally {
+      indicatorTimer.cancel();
+      if (dialogOpen && dialogContext != null && dialogContext!.mounted) {
+        Navigator.of(dialogContext!).pop();
+        dialogOpen = false;
+      }
+      if (!cancelled) {
+        onSettled?.call();
+      }
+    }
+  }
+
+  /// Opens a [SharedItem] using [opener] with a deferred, cancellable progress dialog
+  /// whenever downloading or exporting takes longer than 150ms.
+  static Future<void> openSharedItemWithProgressDialog({
+    required BuildContext context,
+    required FileOpenerService opener,
+    required SharedItem item,
+    bool forceLocal = false,
+    VoidCallback? onSettled,
+  }) async {
+    if (item.isDir) {
+      onSettled?.call();
+      return;
+    }
+
+    BuildContext? dialogContext;
+    var dialogOpen = false;
+    var cancelled = false;
+
+    void handleCancelPressed() {
+      if (cancelled) return;
+      cancelled = true;
+      try {
+        unawaited(opener.cancelCurrentOpen());
+      } catch (_) {}
+      if (dialogOpen && dialogContext != null && dialogContext!.mounted) {
+        Navigator.of(dialogContext!).pop();
+        dialogOpen = false;
+      }
+      onSettled?.call();
+    }
+
+    final indicatorTimer = Timer(const Duration(milliseconds: 150), () {
+      if (cancelled || !context.mounted) return;
+      dialogOpen = true;
+      unawaited(
+        showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) {
+            dialogContext = ctx;
+            return PopScope(
+              canPop: false,
+              child: AlertDialog(
+                content: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const CircularProgressIndicator(),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Text(
+                        ctx.l10n.downloadingForExternalOpen(item.name),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+                actions: [
+                  TextButton(
+                    key: const ValueKey('file_open_cancel_button'),
+                    onPressed: handleCancelPressed,
+                    child: Text(ctx.l10n.cancel),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      );
+    });
+
+    try {
+      await opener.openSharedItem(
+        context: context,
+        item: item,
+        forceLocal: forceLocal,
       );
     } finally {
       indicatorTimer.cancel();
@@ -836,16 +1012,46 @@ class FileOpenerService {
     required String fullSrcPath,
     required File cachedFile,
   }) async {
-    token.partialFile = cachedFile;
-    token.jobId = null;
-
-    try {
-      final job = await rcloneService.startTransfer(
+    return _pollPreviewTransfer(
+      token: token,
+      cachedFile: cachedFile,
+      startJob: () => rcloneService.startTransfer(
         srcRemote: remote,
         srcPath: fullSrcPath,
         dstRemote: '',
         dstPath: cachedFile.path,
-      );
+      ),
+    );
+  }
+
+  Future<bool> _downloadSharedToPreviewCache({
+    required _OpenOperationToken token,
+    required SharedItem item,
+    required File cachedFile,
+  }) async {
+    return _pollPreviewTransfer(
+      token: token,
+      cachedFile: cachedFile,
+      startJob: () => rcloneService.startSharedTransfer(
+        SharedTransferRequest.fromSharedItem(
+          item: item,
+          dstRemote: '',
+          dstPath: cachedFile.path,
+        ),
+      ),
+    );
+  }
+
+  Future<bool> _pollPreviewTransfer({
+    required _OpenOperationToken token,
+    required File cachedFile,
+    required Future<TransferJob> Function() startJob,
+  }) async {
+    token.partialFile = cachedFile;
+    token.jobId = null;
+
+    try {
+      final job = await startJob();
       token.jobId = job.id;
 
       if (token.cancelled) {
@@ -887,11 +1093,17 @@ class FileOpenerService {
     }
   }
 
-  bool _isCacheValid(File cachedFile, CloudItem item) {
+  bool _isCacheValid(
+    File cachedFile,
+    CloudItem item, {
+    bool allowZeroRemoteSize = false,
+  }) {
     if (!cachedFile.existsSync()) return false;
     try {
       final stat = cachedFile.statSync();
-      if (item.size >= 0 && stat.size != item.size) {
+      if (allowZeroRemoteSize && item.size <= 0) {
+        if (stat.size <= 0) return false;
+      } else if (item.size >= 0 && stat.size != item.size) {
         return false;
       }
       final remoteModTime = item.modTime;
@@ -909,23 +1121,214 @@ class FileOpenerService {
     }
   }
 
-  /// Opens [item] using the system's preferred app.
-  /// If the item is already on local disk, it opens it directly without copying.
-  /// If the item is on a remote cloud, it downloads it to the preview cache first.
-  /// Files inside a `crypt` vault are isolated in an ephemeral `0700` temp directory.
-  Future<void> openCloudItem({
+  /// Resolves and opens [item] in its native web app (Google Workspace / Microsoft 365)
+  /// or directly via [directWebUrl] / `item.webUrl`. Returns `true` if launched.
+  Future<bool> openInWebApp({
     BuildContext? context,
+    required String remote,
     required CloudItem item,
-    String? remote,
     String? currentPath,
+    String? directWebUrl,
+    bool showErrorSnackbar = false,
+  }) async {
+    final candidateUrl = (directWebUrl != null && directWebUrl.trim().isNotEmpty)
+        ? directWebUrl.trim()
+        : (item.webUrl?.trim() ?? '');
+
+    String? resolvedUrl = candidateUrl.isNotEmpty ? candidateUrl : null;
+    if (resolvedUrl == null) {
+      final baseRemote = SharedRemoteKey.baseRemote(remote);
+      final fullSrcPath = resolveRemoteItemPath(item.path, currentPath);
+      try {
+        final lookup = await rcloneService.getWebOpenUrl(
+          remote: baseRemote,
+          filePath: fullSrcPath,
+          fileId: item.id ?? '',
+          remoteDriveId: item.remoteDriveId ?? '',
+        );
+        resolvedUrl = lookup.url;
+      } catch (_) {
+        resolvedUrl = null;
+      }
+    }
+
+    if (resolvedUrl != null && resolvedUrl.isNotEmpty) {
+      final uri = Uri.tryParse(resolvedUrl);
+      if (uri != null && UrlUtils.isValidWebUrl(uri)) {
+        final launched = await _openWebUrl(uri);
+        if (launched) return true;
+      }
+    }
+
+    if (showErrorSnackbar && context != null && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(context.l10n.unableToOpenFile(item.name)),
+        ),
+      );
+    }
+    return false;
+  }
+
+  /// Opens a [SharedItem] in its native web app (when enabled & eligible) or
+  /// downloads/exports it to the regular preview cache and opens it locally.
+  Future<void> openSharedItem({
+    BuildContext? context,
+    required SharedItem item,
+    bool forceLocal = false,
   }) async {
     if (item.isDir) return;
 
     final token = _OpenOperationToken();
     _currentOperation = token;
 
+    final resolvedType = item.remoteType.isNotEmpty
+        ? item.remoteType.toLowerCase()
+        : (resolveRemoteType(item.remote) ?? '');
+    final effectiveItem = item.remoteType.isEmpty && resolvedType.isNotEmpty
+        ? SharedItem(
+            remote: item.remote,
+            remoteType: resolvedType,
+            id: item.id,
+            remoteDriveId: item.remoteDriveId,
+            name: item.name,
+            path: item.path,
+            isDir: item.isDir,
+            size: item.size,
+            modTime: item.modTime,
+            sharedTime: item.sharedTime,
+            mimeType: item.mimeType,
+            sharedBy: item.sharedBy,
+            sharedByEmail: item.sharedByEmail,
+            webUrl: item.webUrl,
+            canWrite: item.canWrite,
+            isMounted: item.isMounted,
+            isGoogleNativeDoc: item.isGoogleNativeDoc,
+          )
+        : item;
+
+    final cloudView = effectiveItem.toCloudItem();
+    final settings = _safeReadSettings();
+    final webAppEligible = isNativeWebAppEligible(
+      remoteType: resolvedType,
+      item: cloudView,
+    );
+
+    try {
+      // 1. Open directly in native web app when enabled (or when item is link-only).
+      if ((!forceLocal && settings.openInNativeWebApps && webAppEligible) ||
+          !effectiveItem.supportsDirectDownload) {
+        final opened = await openInWebApp(
+          context: context,
+          remote: effectiveItem.virtualRemote,
+          item: cloudView,
+          directWebUrl: effectiveItem.webUrl,
+          showErrorSnackbar: !effectiveItem.supportsDirectDownload,
+        );
+        if (opened || !effectiveItem.supportsDirectDownload) {
+          return;
+        }
+        // If web-app launch failed for a downloadable file, gracefully fall back to local download.
+      }
+
+      if (token.cancelled) return;
+
+      // 2. Download/export to the regular preview cache and open locally.
+      final downloadItem = CloudItem(
+        name: effectiveItem.effectiveDownloadName,
+        path: effectiveItem.effectiveStoragePath,
+        isDir: false,
+        size: effectiveItem.isGoogleNativeDoc ? 0 : effectiveItem.size,
+        modTime: effectiveItem.modTime ?? effectiveItem.sharedTime,
+        mimeType: effectiveItem.mimeType,
+        id: effectiveItem.id,
+        remote: effectiveItem.virtualRemote,
+      );
+
+      final cachedFile = await getCachedFile(
+        remote: effectiveItem.virtualRemote,
+        item: downloadItem,
+        fullSrcPath: effectiveItem.effectiveStoragePath,
+        isCryptVaultOverride: false,
+      );
+
+      final isCached = _isCacheValid(
+        cachedFile,
+        downloadItem,
+        allowZeroRemoteSize: true,
+      );
+      if (!isCached) {
+        final completed = await _downloadSharedToPreviewCache(
+          token: token,
+          item: effectiveItem,
+          cachedFile: cachedFile,
+        );
+        if (!completed || token.cancelled) {
+          return;
+        }
+      }
+
+      if (token.cancelled) return;
+
+      try {
+        await cachedFile.setLastModified(_clock());
+      } catch (_) {}
+      unawaited(enforcePreviewCachePolicy());
+
+      final result = await _openFile(cachedFile.path);
+      if (context != null && context.mounted) {
+        _handleOpenResult(context, downloadItem, result);
+      }
+    } catch (e) {
+      if (token.cancelled) return;
+      if (context != null && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(context.l10n.errorOpeningFile(e.toString())),
+          ),
+        );
+      }
+    } finally {
+      if (identical(_currentOperation, token)) {
+        _currentOperation = null;
+      }
+    }
+  }
+
+  /// Opens [item] using the system's preferred app or its native web app.
+  /// If the item is already on local disk, it opens it directly without copying.
+  /// If "Open in native web apps" is enabled and [item] is an eligible Google Workspace
+  /// or Microsoft Office document on Google Drive / OneDrive (unless [forceLocal] is true),
+  /// opens it directly in the native web app before falling back to local preview download.
+  /// Files inside a `crypt` vault are isolated in an ephemeral `0700` temp directory.
+  Future<void> openCloudItem({
+    BuildContext? context,
+    required CloudItem item,
+    String? remote,
+    String? currentPath,
+    bool forceLocal = false,
+  }) async {
+    if (item.isDir) return;
+
     final effectiveRemote =
-        remote ?? ref?.read(fileExplorerProvider).currentRemote ?? '';
+        remote ?? item.remote ?? ref?.read(fileExplorerProvider).currentRemote ?? '';
+
+    if (SharedRemoteKey.isSharedRemote(effectiveRemote)) {
+      await openSharedItem(
+        context: context,
+        item: SharedItem.fromCloudItem(
+          item,
+          remote: effectiveRemote,
+          remoteType: resolveRemoteType(effectiveRemote),
+        ),
+        forceLocal: forceLocal,
+      );
+      return;
+    }
+
+    final token = _OpenOperationToken();
+    _currentOperation = token;
+
     final localPath = resolveLocalFilePath(
       remote: effectiveRemote,
       item: item,
@@ -953,9 +1356,28 @@ class FileOpenerService {
     final activePath =
         currentPath ?? ref?.read(fileExplorerProvider).currentPath ?? '';
     final fullSrcPath = resolveRemoteItemPath(item.path, activePath);
-    final isVault = _isCryptRemote(effectiveRemote);
+    final remoteType = resolveRemoteType(effectiveRemote);
+    final isVault = remoteType == 'crypt';
 
     try {
+      // Open Google Workspace & Microsoft Office docs directly in native web apps when enabled.
+      if (!forceLocal &&
+          !isVault &&
+          _safeReadSettings().openInNativeWebApps &&
+          isNativeWebAppEligible(remoteType: remoteType, item: item)) {
+        final openedInWeb = await openInWebApp(
+          context: context,
+          remote: effectiveRemote,
+          item: item,
+          currentPath: activePath,
+        );
+        if (openedInWeb) {
+          return;
+        }
+      }
+
+      if (token.cancelled) return;
+
       final cachedFile = await getCachedFile(
         remote: effectiveRemote,
         item: item,
@@ -963,7 +1385,11 @@ class FileOpenerService {
         isCryptVaultOverride: isVault,
       );
 
-      final isCached = _isCacheValid(cachedFile, item);
+      final isCached = _isCacheValid(
+        cachedFile,
+        item,
+        allowZeroRemoteSize: SharedItem.isGoogleNativeMime(item.mimeType),
+      );
       if (!isCached) {
         final completed = await _downloadToPreviewCache(
           token: token,

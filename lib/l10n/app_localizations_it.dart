@@ -2837,4 +2837,68 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get thumbnailModeAlwaysDesc =>
       'Carica anteprime leggere (~15–30 KB) per foto, PDF e media su tutte le connessioni, inclusa la rete mobile.';
+
+  @override
+  String get sharedWithMe => 'Condivisi con me';
+
+  @override
+  String get sharedWithMeSection => 'Condivisi con me';
+
+  @override
+  String sharedRemoteTitle(String remote) {
+    return '$remote · Condivisi';
+  }
+
+  @override
+  String sharedByUser(String owner) {
+    return 'Condiviso da $owner';
+  }
+
+  @override
+  String get sharedViewerBadge => 'Lettore';
+
+  @override
+  String get sharedEditorBadge => 'Editor';
+
+  @override
+  String get sharedEmptyFolder => 'Nessun file o cartella condiviso con te qui';
+
+  @override
+  String get copyToMyCloud => 'Copia nel mio Cloud';
+
+  @override
+  String get copyToMyCloudDestinationLabel => 'Cloud di destinazione';
+
+  @override
+  String get copyToMyCloudFolderHint =>
+      'Sottocartella opzionale (lascia vuoto per la radice)';
+
+  @override
+  String copyToMyCloudStarted(String item, String remote) {
+    return 'Copia di \"$item\" su $remote avviata';
+  }
+
+  @override
+  String get openInWebApp => 'Apri nell\'app web';
+
+  @override
+  String get openInBrowser => 'Apri nel browser';
+
+  @override
+  String get downloadAndOpenLocally => 'Scarica e apri in locale';
+
+  @override
+  String get openInNativeWebAppsTitle => 'Apri nelle app web native';
+
+  @override
+  String get openInNativeWebAppsDesc =>
+      'Apri Documenti, Fogli, Presentazioni Google e file Microsoft Office direttamente in Google Workspace o Microsoft 365 sui tuoi cloud e in Condivisi con me. Disattiva per scaricare o esportare in locale.';
+
+  @override
+  String get sharedDownloadNotSupported =>
+      'Il download diretto non è disponibile per questo elemento condiviso. Apertura nel browser.';
+
+  @override
+  String get noDestinationCloudAvailable =>
+      'Collega prima un account cloud per copiare i file condivisi.';
 }

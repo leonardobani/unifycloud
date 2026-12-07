@@ -254,6 +254,12 @@ class SettingsNotifier extends Notifier<AppSettings> {
     await _persist(state.copyWith(language: lang));
   }
 
+  /// Updates whether supported Google Workspace & Microsoft Office documents
+  /// open in their native web apps by default across both normal and shared clouds.
+  Future<void> setOpenInNativeWebApps(bool enabled) async {
+    await _persist(state.copyWith(openInNativeWebApps: enabled));
+  }
+
   /// Updates the action performed when long-pressing an item in Explorer.
   Future<void> setLongPressAction(LongPressAction action) async {
     await _persist(state.copyWith(longPressAction: action));

@@ -3877,5 +3877,95 @@
   "thumbnailModeAlwaysDesc": "Loads lightweight previews (~15–30 KB) for photos, PDFs, and media on all connections, including mobile data.",
   "@thumbnailModeAlwaysDesc": {
     "description": "Subtitle when file thumbnails are always enabled."
+  },
+  "sharedWithMe": "Shared with me",
+  "@sharedWithMe": {
+    "description": "Label for per-cloud Shared with me virtual source and Home card button."
+  },
+  "sharedWithMeSection": "Shared with me",
+  "@sharedWithMeSection": {
+    "description": "Section heading for Shared with me entries in dropdowns and Global Search scope picker."
+  },
+  "sharedRemoteTitle": "{remote} · Shared",
+  "@sharedRemoteTitle": {
+    "description": "Display title for a cloud account's Shared with me source.",
+    "placeholders": {
+      "remote": {
+        "type": "String"
+      }
+    }
+  },
+  "sharedByUser": "Shared by {owner}",
+  "@sharedByUser": {
+    "description": "Metadata label indicating who shared a file or folder.",
+    "placeholders": {
+      "owner": {
+        "type": "String"
+      }
+    }
+  },
+  "sharedViewerBadge": "Viewer",
+  "@sharedViewerBadge": {
+    "description": "Read-only permission badge for a shared item."
+  },
+  "sharedEditorBadge": "Editor",
+  "@sharedEditorBadge": {
+    "description": "Write permission badge for a shared item."
+  },
+  "sharedEmptyFolder": "No files or folders shared with you here",
+  "@sharedEmptyFolder": {
+    "description": "Empty state shown when a Shared with me folder has no items."
+  },
+  "copyToMyCloud": "Copy to My Cloud",
+  "@copyToMyCloud": {
+    "description": "Action to copy a shared file into one of the user's own connected clouds."
+  },
+  "copyToMyCloudDestinationLabel": "Destination Cloud",
+  "@copyToMyCloudDestinationLabel": {
+    "description": "Dropdown label for choosing the destination cloud when copying a shared file."
+  },
+  "copyToMyCloudFolderHint": "Optional subfolder (leave empty for root)",
+  "@copyToMyCloudFolderHint": {
+    "description": "Hint text for the optional destination subfolder path when copying a shared file."
+  },
+  "copyToMyCloudStarted": "Copying \"{item}\" to {remote}",
+  "@copyToMyCloudStarted": {
+    "description": "Feedback snackbar when copying a shared file to a user's own cloud starts.",
+    "placeholders": {
+      "item": {
+        "type": "String"
+      },
+      "remote": {
+        "type": "String"
+      }
+    }
+  },
+  "openInWebApp": "Open in web app",
+  "@openInWebApp": {
+    "description": "Action to open a Google Workspace or Microsoft Office document in its native web app."
+  },
+  "openInBrowser": "Open in browser",
+  "@openInBrowser": {
+    "description": "Action to open a shared item's web URL in the default browser."
+  },
+  "downloadAndOpenLocally": "Download & open locally",
+  "@downloadAndOpenLocally": {
+    "description": "Override action to download/export a cloud document and open it in a local app."
+  },
+  "openInNativeWebAppsTitle": "Open in native web apps",
+  "@openInNativeWebAppsTitle": {
+    "description": "Settings switch title controlling whether Google Workspace and Microsoft Office files open in their native web apps by default."
+  },
+  "openInNativeWebAppsDesc": "Open Google Docs, Sheets, Slides, and Microsoft Office files directly in Google Workspace or Microsoft 365 web apps across your clouds and Shared with me. Turn off to download or export locally.",
+  "@openInNativeWebAppsDesc": {
+    "description": "Settings switch description explaining native web app opening behavior."
+  },
+  "sharedDownloadNotSupported": "Direct download is not available for this shared item. Opening in browser instead.",
+  "@sharedDownloadNotSupported": {
+    "description": "Fallback message when a link-only shared item cannot be downloaded directly."
+  },
+  "noDestinationCloudAvailable": "Connect a cloud account first to copy shared files.",
+  "@noDestinationCloudAvailable": {
+    "description": "Shown when trying to copy a shared file to a cloud but no writable destination cloud is configured."
   }
 }

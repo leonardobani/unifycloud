@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../ffi/rclone_bindings.dart';
 import '../models/cloud_models.dart';
 import '../models/search_models.dart';
+import '../models/shared_models.dart';
 import '../models/transfer_models.dart';
 
 /// Priority levels for directory listing & FFI RPC requests on the background worker pool.
@@ -34,6 +35,8 @@ const String _opGetSearchStatusSince = 'getSearchStatusSince';
 const String _opCancelSearch = 'cancelSearch';
 const String _opClearSearch = 'clearSearch';
 const String _opGetThumbnail = 'getThumbnail';
+const String _opListSharedWithMe = 'listSharedWithMe';
+const String _opGetWebOpenUrl = 'getWebOpenUrl';
 
 void _ffiWorkerMain(SendPort mainPort) {
   final receivePort = ReceivePort();
@@ -116,6 +119,18 @@ void _ffiWorkerMain(SendPort mainPort) {
             fileId: args[2] as String?,
             maxSize: args[3]! as int,
             allowRangeFallback: args[4]! as bool,
+          ),
+        _opListSharedWithMe => worker._listSharedWithMeInternal(
+            remote: args[0]! as String,
+            folderId: args[1]! as String,
+            remoteDriveId: args[2]! as String,
+            folderPath: args[3]! as String,
+          ),
+        _opGetWebOpenUrl => worker._getWebOpenUrlInternal(
+            remote: args[0]! as String,
+            filePath: args[1]! as String,
+            fileId: args[2]! as String,
+            remoteDriveId: args[3]! as String,
           ),
         _ => throw UnsupportedError('Unknown FFI worker op: $op'),
       };
@@ -1269,6 +1284,139 @@ class RcloneService {
         throw Exception('GetThumbnail failed: ${response.error}');
       }
       return response.data ?? const ThumbnailFetchResult();
+    });
+  }
+
+  /// Lists root "Shared with me" items or subfolder children on a supported cloud [remote].
+  Future<SharedListResult> listSharedWithMe({
+    required String remote,
+    String folderId = '',
+    String remoteDriveId = '',
+    String folderPath = '',
+    int priority = ListDirectoryPriority.foreground,
+  }) async {
+    if (_isCustomDylib) {
+      return _listSharedWithMeInternal(
+        remote: remote,
+        folderId: folderId,
+        remoteDriveId: remoteDriveId,
+        folderPath: folderPath,
+      );
+    }
+    return _pool.enqueue<SharedListResult>(
+      op: _opListSharedWithMe,
+      args: [remote, folderId, remoteDriveId, folderPath],
+      priority: priority,
+    );
+  }
+
+  SharedListResult _listSharedWithMeInternal({
+    required String remote,
+    String folderId = '',
+    String remoteDriveId = '',
+    String folderPath = '',
+  }) {
+    return using((Arena arena) {
+      final cRemote = remote.toNativeUtf8(allocator: arena).cast<ffi.Char>();
+      final cFolderId =
+          folderId.toNativeUtf8(allocator: arena).cast<ffi.Char>();
+      final cDriveId =
+          remoteDriveId.toNativeUtf8(allocator: arena).cast<ffi.Char>();
+      final cFolderPath =
+          folderPath.toNativeUtf8(allocator: arena).cast<ffi.Char>();
+
+      final raw = _invokeAndFree(
+        () => _bindings.ListSharedWithMe(
+          cRemote,
+          cFolderId,
+          cDriveId,
+          cFolderPath,
+        ),
+      );
+
+      final response = RcloneResponse.fromJson(
+        raw,
+        (data) => SharedListResult.fromJson(data as Map<String, dynamic>),
+      );
+
+      if (!response.success) {
+        throw Exception('ListSharedWithMe failed: ${response.error}');
+      }
+      return response.data ?? const SharedListResult();
+    });
+  }
+
+  /// Starts an asynchronous streaming download or cloud-to-cloud copy of a shared file
+  /// registered in Go's live `globalTransferManager`.
+  Future<TransferJob> startSharedTransfer(SharedTransferRequest request) async {
+    return using((Arena arena) {
+      final cReq = jsonEncode(request.toJson())
+          .toNativeUtf8(allocator: arena)
+          .cast<ffi.Char>();
+
+      final raw = _invokeAndFree(() => _bindings.StartSharedTransfer(cReq));
+
+      final response = RcloneResponse.fromJson(
+        raw,
+        (data) => TransferJob.fromJson(data as Map<String, dynamic>),
+      );
+
+      if (!response.success || response.data == null) {
+        throw Exception('StartSharedTransfer failed: ${response.error}');
+      }
+      return response.data!;
+    });
+  }
+
+  /// Lightweight metadata lookup returning the native web-app URL (`webViewLink` on
+  /// Google Drive or `webUrl` on Microsoft OneDrive) for both normal and shared items.
+  Future<WebOpenUrlResult> getWebOpenUrl({
+    required String remote,
+    String filePath = '',
+    String fileId = '',
+    String remoteDriveId = '',
+  }) async {
+    if (_isCustomDylib) {
+      return _getWebOpenUrlInternal(
+        remote: remote,
+        filePath: filePath,
+        fileId: fileId,
+        remoteDriveId: remoteDriveId,
+      );
+    }
+    return _pool.enqueue<WebOpenUrlResult>(
+      op: _opGetWebOpenUrl,
+      args: [remote, filePath, fileId, remoteDriveId],
+    );
+  }
+
+  WebOpenUrlResult _getWebOpenUrlInternal({
+    required String remote,
+    String filePath = '',
+    String fileId = '',
+    String remoteDriveId = '',
+  }) {
+    return using((Arena arena) {
+      final cRemote = remote.toNativeUtf8(allocator: arena).cast<ffi.Char>();
+      final cFilePath =
+          filePath.toNativeUtf8(allocator: arena).cast<ffi.Char>();
+      final cFileId = fileId.toNativeUtf8(allocator: arena).cast<ffi.Char>();
+      final cDriveId =
+          remoteDriveId.toNativeUtf8(allocator: arena).cast<ffi.Char>();
+
+      final raw = _invokeAndFree(
+        () => _bindings.GetWebOpenURL(cRemote, cFilePath, cFileId, cDriveId),
+      );
+
+      final response = RcloneResponse.fromJson(
+        raw,
+        (data) => WebOpenUrlResult.fromJson(data as Map<String, dynamic>),
+      );
+
+      if (!response.success) {
+        throw Exception('GetWebOpenURL failed: ${response.error}');
+      }
+      return response.data ?? const WebOpenUrlResult();
     });
   }
 }

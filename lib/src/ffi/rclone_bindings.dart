@@ -523,6 +523,83 @@ class RcloneBindings {
           int,
         )
       >();
+
+  ffi.Pointer<ffi.Char> ListSharedWithMe(
+    ffi.Pointer<ffi.Char> remote,
+    ffi.Pointer<ffi.Char> folderID,
+    ffi.Pointer<ffi.Char> remoteDriveID,
+    ffi.Pointer<ffi.Char> folderPath,
+  ) {
+    return _ListSharedWithMe(remote, folderID, remoteDriveID, folderPath);
+  }
+
+  late final _ListSharedWithMePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+          )
+        >
+      >('ListSharedWithMe');
+  late final _ListSharedWithMe =
+      _ListSharedWithMePtr.asFunction<
+        ffi.Pointer<ffi.Char> Function(
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+        )
+      >();
+
+  ffi.Pointer<ffi.Char> StartSharedTransfer(
+    ffi.Pointer<ffi.Char> requestJson,
+  ) {
+    return _StartSharedTransfer(requestJson);
+  }
+
+  late final _StartSharedTransferPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)
+        >
+      >('StartSharedTransfer');
+  late final _StartSharedTransfer =
+      _StartSharedTransferPtr.asFunction<
+        ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)
+      >();
+
+  ffi.Pointer<ffi.Char> GetWebOpenURL(
+    ffi.Pointer<ffi.Char> remote,
+    ffi.Pointer<ffi.Char> filePath,
+    ffi.Pointer<ffi.Char> fileID,
+    ffi.Pointer<ffi.Char> remoteDriveID,
+  ) {
+    return _GetWebOpenURL(remote, filePath, fileID, remoteDriveID);
+  }
+
+  late final _GetWebOpenURLPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+          )
+        >
+      >('GetWebOpenURL');
+  late final _GetWebOpenURL =
+      _GetWebOpenURLPtr.asFunction<
+        ffi.Pointer<ffi.Char> Function(
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+        )
+      >();
 }
 
 typedef GoChan = ffi.Pointer<ffi.Void>;

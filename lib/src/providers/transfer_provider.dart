@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../l10n/l10n_extension.dart';
 import '../models/cloud_error.dart';
+import '../models/shared_models.dart';
 import '../models/transfer_models.dart';
 import '../services/background_service.dart';
 import '../services/directory_cache_service.dart';
@@ -484,12 +485,7 @@ class TransferNotifier extends Notifier<TransferState> {
     );
   }
 
-  /// Downloads a cloud file to the local system downloads or documents directory (or user-defined custom directory).
-  Future<TransferJob> downloadFile({
-    required String srcRemote,
-    required String srcPath,
-    String? customTargetDir,
-  }) async {
+  Future<Directory> _resolveDownloadDirectory(String? customTargetDir) async {
     final customPath =
         customTargetDir ?? ref.read(settingsProvider).customDownloadPath;
     Directory targetDir;
@@ -508,8 +504,87 @@ class TransferNotifier extends Notifier<TransferState> {
         targetDir = Directory.systemTemp;
       }
     }
-
     await targetDir.create(recursive: true);
+    return targetDir;
+  }
+
+  /// Starts a streaming transfer for a Shared with me item and registers it
+  /// in the live transfer bar / notification watcher.
+  Future<TransferJob> startSharedTransfer(SharedTransferRequest request) async {
+    try {
+      unawaited(
+        ref.read(appNotificationServiceProvider).requestPermissionsIfNeeded(),
+      );
+    } catch (_) {}
+
+    final job = await _rclone.startSharedTransfer(request);
+    if (!ref.mounted) return job;
+
+    _lastKnownStatuses[job.id] = job.status;
+    state = state.copyWith(
+      transfers: [job, ...state.transfers.where((t) => t.id != job.id)],
+    );
+
+    _startPolling();
+    return job;
+  }
+
+  /// Downloads (or exports, for native Google Docs) a [SharedItem] into the user's
+  /// downloads directory with live Transfer Bar progress tracking.
+  Future<TransferJob> downloadSharedItem(
+    SharedItem item, {
+    String? customTargetDir,
+  }) async {
+    final targetDir = await _resolveDownloadDirectory(customTargetDir);
+    final fileName = sanitizeLocalFileName(
+      item.effectiveDownloadName,
+      fallback: 'shared_file',
+    );
+    final localDestination = p.normalize(p.join(targetDir.path, fileName));
+    if (!p.isWithin(targetDir.path, localDestination)) {
+      throw ArgumentError(
+        'Invalid destination filename derived from: ${item.name}',
+      );
+    }
+
+    return startSharedTransfer(
+      SharedTransferRequest.fromSharedItem(
+        item: item,
+        dstRemote: '',
+        dstPath: localDestination,
+      ),
+    );
+  }
+
+  /// Streams a [SharedItem] directly into one of the user's own connected clouds.
+  Future<TransferJob> copySharedItemToCloud({
+    required SharedItem item,
+    required String dstRemote,
+    String dstPath = '',
+  }) async {
+    final cleanDir = dstPath.trim().replaceAll(RegExp(r'^/+|/+$'), '');
+    final fileName = sanitizeLocalFileName(
+      item.effectiveDownloadName,
+      fallback: 'shared_file',
+    );
+    final fullDstPath = cleanDir.isEmpty ? fileName : '$cleanDir/$fileName';
+
+    return startSharedTransfer(
+      SharedTransferRequest.fromSharedItem(
+        item: item,
+        dstRemote: dstRemote.trim(),
+        dstPath: fullDstPath,
+      ),
+    );
+  }
+
+  /// Downloads a cloud file to the local system downloads or documents directory (or user-defined custom directory).
+  Future<TransferJob> downloadFile({
+    required String srcRemote,
+    required String srcPath,
+    String? customTargetDir,
+  }) async {
+    final targetDir = await _resolveDownloadDirectory(customTargetDir);
 
     final fileName =
         sanitizeLocalFileName(srcPath, fallback: 'downloaded_file');

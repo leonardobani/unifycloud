@@ -1,0 +1,1649 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/rclone/rclone/fs"
+	"github.com/rclone/rclone/fs/config/obscure"
+	"github.com/rclone/rclone/fs/object"
+	"github.com/rclone/rclone/fs/operations"
+)
+
+const (
+	sharedRemotePrefix           = "__uc_shared__:"
+	sharedListRequestTimeout     = 20 * time.Second
+	sharedMaxItemsPerFolder      = 300
+	sharedSearchDefaultMaxDepth  = 6
+	sharedSearchMaxVisitedDirs   = 150
+	maxSharedMetadataPayloadSize = 4 * 1024 * 1024 // 4 MB safety cap for JSON API pages
+)
+
+// Package-level Dropbox API base overridable in unit tests.
+var dropboxAPIBaseURL = "https://api.dropboxapi.com"
+
+// SharedItem represents a file or folder shared with the user on a supported cloud provider.
+type SharedItem struct {
+	Remote            string `json:"remote"`
+	RemoteType        string `json:"remote_type"`
+	ID                string `json:"id"`
+	RemoteDriveID     string `json:"remote_drive_id,omitempty"`
+	Name              string `json:"name"`
+	Path              string `json:"path"`
+	IsDir             bool   `json:"is_dir"`
+	Size              int64  `json:"size"`
+	ModTime           string `json:"mod_time,omitempty"`
+	SharedTime        string `json:"shared_time,omitempty"`
+	MimeType          string `json:"mime_type,omitempty"`
+	SharedBy          string `json:"shared_by,omitempty"`
+	SharedByEmail     string `json:"shared_by_email,omitempty"`
+	WebURL            string `json:"web_url,omitempty"`
+	CanWrite          bool   `json:"can_write"`
+	IsMounted         bool   `json:"is_mounted"`
+	IsGoogleNativeDoc bool   `json:"is_google_native_doc,omitempty"`
+}
+
+// SharedListResponse is returned by ListSharedWithMeInternal.
+type SharedListResponse struct {
+	Items   []SharedItem `json:"items"`
+	Warning string       `json:"warning,omitempty"`
+}
+
+// SharedTransferRequest describes a streaming download or cloud-to-cloud copy of a shared file.
+type SharedTransferRequest struct {
+	Remote        string `json:"remote"`
+	RemoteType    string `json:"remote_type,omitempty"`
+	ItemID        string `json:"item_id,omitempty"`
+	RemoteDriveID string `json:"remote_drive_id,omitempty"`
+	ItemPath      string `json:"item_path,omitempty"`
+	ItemName      string `json:"item_name"`
+	MimeType      string `json:"mime_type,omitempty"`
+	Size          int64  `json:"size,omitempty"`
+	IsMounted     bool   `json:"is_mounted,omitempty"`
+	DstRemote     string `json:"dst_remote"`
+	DstPath       string `json:"dst_path"`
+}
+
+// WebOpenURLResult is returned by GetWebOpenURLInternal.
+type WebOpenURLResult struct {
+	URL      string `json:"url,omitempty"`
+	MimeType string `json:"mime_type,omitempty"`
+}
+
+func isSharedRemoteKey(remote string) bool {
+	return strings.HasPrefix(strings.TrimSpace(remote), sharedRemotePrefix)
+}
+
+func stripSharedRemotePrefix(remote string) string {
+	trimmed := strings.TrimSpace(remote)
+	if strings.HasPrefix(trimmed, sharedRemotePrefix) {
+		return strings.TrimSpace(strings.TrimPrefix(trimmed, sharedRemotePrefix))
+	}
+	return trimmed
+}
+
+func remoteSupportsSharedWithMe(mem *MemoryStorage, remoteName, remoteType string) bool {
+	switch strings.ToLower(strings.TrimSpace(remoteType)) {
+	case "drive", "onedrive", "dropbox":
+		return true
+	case "webdav":
+		return mem != nil && isNextcloudOrOwnCloud(mem, remoteName)
+	default:
+		return false
+	}
+}
+
+func isGoogleNativeDocMime(mimeType string) bool {
+	m := strings.ToLower(strings.TrimSpace(mimeType))
+	return strings.HasPrefix(m, "application/vnd.google-apps.") &&
+		m != "application/vnd.google-apps.folder" &&
+		m != "application/vnd.google-apps.shortcut"
+}
+
+func googleDocExportSpec(mimeType string) (exportMime string, ext string) {
+	switch strings.ToLower(strings.TrimSpace(mimeType)) {
+	case "application/vnd.google-apps.document":
+		return "application/vnd.openxmlformats-officedocument.wordprocessingml.document", ".docx"
+	case "application/vnd.google-apps.spreadsheet":
+		return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".xlsx"
+	case "application/vnd.google-apps.presentation":
+		return "application/vnd.openxmlformats-officedocument.presentationml.presentation", ".pptx"
+	case "application/vnd.google-apps.drawing":
+		return "application/pdf", ".pdf"
+	default:
+		return "application/pdf", ".pdf"
+	}
+}
+
+func resolveOneDriveGraphRoot(mem *MemoryStorage, remote string) string {
+	region, _ := mem.GetValue(remote, "region")
+	region = strings.ToLower(strings.TrimSpace(region))
+	graphBase, ok := oneDriveGraphBase[region]
+	if !ok {
+		graphBase = oneDriveGraphBase["global"]
+	}
+	graphRoot := strings.TrimRight(graphBase, "/") + "/v1.0"
+	if tenantURL, ok := mem.GetValue(remote, "tenant_url"); ok && strings.TrimSpace(tenantURL) != "" {
+		graphRoot = strings.TrimRight(strings.TrimSpace(tenantURL), "/") + "/v2.0"
+	}
+	return graphRoot
+}
+
+func parseNextcloudWebdavURL(rawRemoteURL string) (*url.URL, string, string, bool) {
+	u, err := url.Parse(strings.TrimSpace(rawRemoteURL))
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return nil, "", "", false
+	}
+
+	escapedPath := u.Path
+	lowerPath := strings.ToLower(escapedPath)
+	var basePath string
+	var subRoot string
+
+	if idx := strings.Index(lowerPath, "/remote.php/dav/files/"); idx >= 0 {
+		basePath = escapedPath[:idx]
+		after := strings.TrimLeft(escapedPath[idx+len("/remote.php/dav/files/"):], "/")
+		if slash := strings.Index(after, "/"); slash >= 0 {
+			subRoot = strings.Trim(after[slash+1:], "/")
+		}
+	} else if idx := strings.Index(lowerPath, "/remote.php/webdav"); idx >= 0 {
+		basePath = escapedPath[:idx]
+		subRoot = strings.Trim(escapedPath[idx+len("/remote.php/webdav"):], "/")
+	} else {
+		basePath = strings.TrimRight(escapedPath, "/")
+	}
+
+	return u, basePath, subRoot, true
+}
+
+func applyNextcloudAuthHeaders(req *http.Request, mem *MemoryStorage, remote string) {
+	req.Header.Set("OCS-APIRequest", "true")
+	if bearer, ok := mem.GetValue(remote, "bearer_token"); ok && strings.TrimSpace(bearer) != "" {
+		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(bearer))
+		return
+	}
+	if user, ok := mem.GetValue(remote, "user"); ok && user != "" {
+		rawPass, _ := mem.GetValue(remote, "pass")
+		pass := rawPass
+		if revealed, revErr := obscure.Reveal(rawPass); revErr == nil {
+			pass = revealed
+		}
+		req.SetBasicAuth(user, pass)
+	}
+}
+
+// ListSharedWithMeInternal lists root "Shared with me" entries or children inside a shared folder
+// for a single configured cloud remote.
+func ListSharedWithMeInternal(remote, folderID, remoteDriveID, folderPath string) Response {
+	baseRemote := stripSharedRemotePrefix(remote)
+	if baseRemote == "" {
+		return ResponseError(fmt.Errorf("remote name cannot be empty"))
+	}
+	if containsDotDotSegment(folderPath) {
+		return ResponseError(fmt.Errorf("invalid folderPath %q: path traversal is not allowed", folderPath))
+	}
+
+	mem := getMemStorage()
+	if mem == nil {
+		return ResponseError(fmt.Errorf("remote %q not found", baseRemote))
+	}
+	remoteType, ok := mem.GetValue(baseRemote, "type")
+	if !ok {
+		return ResponseError(fmt.Errorf("remote %q not found", baseRemote))
+	}
+	remoteType = strings.ToLower(strings.TrimSpace(remoteType))
+	if !remoteSupportsSharedWithMe(mem, baseRemote, remoteType) {
+		return ResponseSuccess(SharedListResponse{Items: []SharedItem{}})
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), sharedListRequestTimeout)
+	defer cancel()
+
+	res, err := listSharedForRemote(
+		ctx,
+		mem,
+		baseRemote,
+		remoteType,
+		strings.TrimSpace(folderID),
+		strings.TrimSpace(remoteDriveID),
+		strings.TrimSpace(folderPath),
+	)
+	if err != nil {
+		return ResponseError(err)
+	}
+	return ResponseSuccess(res)
+}
+
+func listSharedForRemote(
+	ctx context.Context,
+	mem *MemoryStorage,
+	remote, remoteType, folderID, remoteDriveID, folderPath string,
+) (SharedListResponse, error) {
+	switch remoteType {
+	case "drive":
+		return listDriveSharedItems(ctx, mem, remote, folderID, folderPath)
+	case "onedrive":
+		return listOneDriveSharedItems(ctx, mem, remote, folderID, remoteDriveID, folderPath)
+	case "dropbox":
+		return listDropboxSharedItems(ctx, mem, remote, folderPath)
+	case "webdav":
+		return listNextcloudSharedItems(ctx, mem, remote, folderPath)
+	default:
+		return SharedListResponse{Items: []SharedItem{}}, nil
+	}
+}
+
+func escapeDriveQueryLiteral(s string) string {
+	s = strings.ReplaceAll(s, `\`, `\\`)
+	s = strings.ReplaceAll(s, `'`, `\'`)
+	return s
+}
+
+func listDriveSharedItems(
+	ctx context.Context,
+	mem *MemoryStorage,
+	remote, folderID, parentPath string,
+) (SharedListResponse, error) {
+	client, err := buildOAuthRemoteClient(ctx, remote, mem, "drive", sharedListRequestTimeout)
+	if err != nil {
+		return SharedListResponse{}, fmt.Errorf("drive shared auth error: %w", err)
+	}
+
+	var q string
+	var orderBy string
+	if folderID == "" {
+		q = "sharedWithMe=true and trashed=false"
+		orderBy = "sharedWithMeTime desc,name"
+	} else {
+		q = fmt.Sprintf("'%s' in parents and trashed=false", escapeDriveQueryLiteral(folderID))
+		orderBy = "folder,name"
+	}
+
+	const fields = "nextPageToken,files(id,name,mimeType,size,modifiedTime,sharedWithMeTime,webViewLink,sharingUser(displayName,emailAddress),owners(displayName,emailAddress),capabilities(canEdit),shortcutDetails(targetId,targetMimeType))"
+	items := make([]SharedItem, 0)
+	pageToken := ""
+	cleanParent := strings.Trim(parentPath, "/")
+
+	for len(items) < sharedMaxItemsPerFolder {
+		params := url.Values{}
+		params.Set("q", q)
+		params.Set("fields", fields)
+		params.Set("pageSize", "100")
+		params.Set("orderBy", orderBy)
+		params.Set("supportsAllDrives", "true")
+		params.Set("includeItemsFromAllDrives", "true")
+		if pageToken != "" {
+			params.Set("pageToken", pageToken)
+		}
+
+		reqURL := fmt.Sprintf("%s/drive/v3/files?%s", strings.TrimRight(driveAPIBaseURL, "/"), params.Encode())
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
+		if err != nil {
+			return SharedListResponse{}, err
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return SharedListResponse{}, fmt.Errorf("drive shared list failed: %w", err)
+		}
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxSharedMetadataPayloadSize))
+		resp.Body.Close()
+		if readErr != nil {
+			return SharedListResponse{}, readErr
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return SharedListResponse{}, fmt.Errorf("drive shared list HTTP %d", resp.StatusCode)
+		}
+
+		var page struct {
+			NextPageToken string `json:"nextPageToken"`
+			Files         []struct {
+				ID               string `json:"id"`
+				Name             string `json:"name"`
+				MimeType         string `json:"mimeType"`
+				Size             string `json:"size"`
+				ModifiedTime     string `json:"modifiedTime"`
+				SharedWithMeTime string `json:"sharedWithMeTime"`
+				WebViewLink      string `json:"webViewLink"`
+				SharingUser      *struct {
+					DisplayName  string `json:"displayName"`
+					EmailAddress string `json:"emailAddress"`
+				} `json:"sharingUser"`
+				Owners []struct {
+					DisplayName  string `json:"displayName"`
+					EmailAddress string `json:"emailAddress"`
+				} `json:"owners"`
+				Capabilities *struct {
+					CanEdit bool `json:"canEdit"`
+				} `json:"capabilities"`
+				ShortcutDetails *struct {
+					TargetID       string `json:"targetId"`
+					TargetMimeType string `json:"targetMimeType"`
+				} `json:"shortcutDetails"`
+			} `json:"files"`
+		}
+		if err := json.Unmarshal(body, &page); err != nil {
+			return SharedListResponse{}, fmt.Errorf("failed to decode drive shared list: %w", err)
+		}
+
+		for _, f := range page.Files {
+			effID := f.ID
+			effMime := f.MimeType
+			if strings.EqualFold(f.MimeType, "application/vnd.google-apps.shortcut") &&
+				f.ShortcutDetails != nil && strings.TrimSpace(f.ShortcutDetails.TargetID) != "" {
+				effID = strings.TrimSpace(f.ShortcutDetails.TargetID)
+				if strings.TrimSpace(f.ShortcutDetails.TargetMimeType) != "" {
+					effMime = strings.TrimSpace(f.ShortcutDetails.TargetMimeType)
+				}
+			}
+
+			isDir := strings.EqualFold(effMime, "application/vnd.google-apps.folder")
+			var size int64
+			if f.Size != "" {
+				if parsed, err := strconv.ParseInt(f.Size, 10, 64); err == nil {
+					size = parsed
+				}
+			}
+
+			sharedBy := ""
+			sharedByEmail := ""
+			if f.SharingUser != nil {
+				sharedBy = strings.TrimSpace(f.SharingUser.DisplayName)
+				sharedByEmail = strings.TrimSpace(f.SharingUser.EmailAddress)
+			}
+			if sharedBy == "" && len(f.Owners) > 0 {
+				sharedBy = strings.TrimSpace(f.Owners[0].DisplayName)
+				if sharedByEmail == "" {
+					sharedByEmail = strings.TrimSpace(f.Owners[0].EmailAddress)
+				}
+			}
+			if sharedBy == "" {
+				sharedBy = sharedByEmail
+			}
+
+			canWrite := f.Capabilities != nil && f.Capabilities.CanEdit
+			itemPath := f.Name
+			if cleanParent != "" {
+				itemPath = cleanParent + "/" + f.Name
+			}
+
+			items = append(items, SharedItem{
+				Remote:            remote,
+				RemoteType:        "drive",
+				ID:                effID,
+				Name:              f.Name,
+				Path:              itemPath,
+				IsDir:             isDir,
+				Size:              size,
+				ModTime:           f.ModifiedTime,
+				SharedTime:        f.SharedWithMeTime,
+				MimeType:          effMime,
+				SharedBy:          sharedBy,
+				SharedByEmail:     sharedByEmail,
+				WebURL:            strings.TrimSpace(f.WebViewLink),
+				CanWrite:          canWrite,
+				IsMounted:         true,
+				IsGoogleNativeDoc: isGoogleNativeDocMime(effMime),
+			})
+			if len(items) >= sharedMaxItemsPerFolder {
+				break
+			}
+		}
+
+		if page.NextPageToken == "" || len(items) >= sharedMaxItemsPerFolder {
+			break
+		}
+		pageToken = page.NextPageToken
+	}
+
+	return SharedListResponse{Items: items}, nil
+}
+
+func listOneDriveSharedItems(
+	ctx context.Context,
+	mem *MemoryStorage,
+	remote, folderID, remoteDriveID, parentPath string,
+) (SharedListResponse, error) {
+	client, err := buildOAuthRemoteClient(ctx, remote, mem, "onedrive", sharedListRequestTimeout)
+	if err != nil {
+		return SharedListResponse{}, fmt.Errorf("onedrive shared auth error: %w", err)
+	}
+
+	graphRoot := resolveOneDriveGraphRoot(mem, remote)
+	var reqURL string
+	if folderID == "" {
+		reqURL = graphRoot + "/me/drive/sharedWithMe?allowexternal=true&$top=200"
+	} else if remoteDriveID != "" {
+		reqURL = fmt.Sprintf(
+			"%s/drives/%s/items/%s/children?$top=200",
+			graphRoot,
+			url.PathEscape(remoteDriveID),
+			url.PathEscape(folderID),
+		)
+	} else {
+		reqURL = fmt.Sprintf(
+			"%s/me/drive/items/%s/children?$top=200",
+			graphRoot,
+			url.PathEscape(folderID),
+		)
+	}
+
+	items := make([]SharedItem, 0)
+	cleanParent := strings.Trim(parentPath, "/")
+
+	for reqURL != "" && len(items) < sharedMaxItemsPerFolder {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
+		if err != nil {
+			return SharedListResponse{}, err
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return SharedListResponse{}, fmt.Errorf("onedrive shared list failed: %w", err)
+		}
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxSharedMetadataPayloadSize))
+		resp.Body.Close()
+		if readErr != nil {
+			return SharedListResponse{}, readErr
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return SharedListResponse{}, fmt.Errorf("onedrive shared list HTTP %d", resp.StatusCode)
+		}
+
+		type odIdentity struct {
+			User *struct {
+				DisplayName string `json:"displayName"`
+				Email       string `json:"email"`
+			} `json:"user"`
+		}
+		type odSharedFacet struct {
+			SharedDateTime string      `json:"sharedDateTime"`
+			SharedBy       *odIdentity `json:"sharedBy"`
+			Owner          *odIdentity `json:"owner"`
+		}
+		type odItemCore struct {
+			ID                   string `json:"id"`
+			Name                 string `json:"name"`
+			Size                 int64  `json:"size"`
+			LastModifiedDateTime string `json:"lastModifiedDateTime"`
+			WebURL               string `json:"webUrl"`
+			File                 *struct {
+				MimeType string `json:"mimeType"`
+			} `json:"file"`
+			Folder *struct {
+				ChildCount int `json:"childCount"`
+			} `json:"folder"`
+			ParentReference *struct {
+				DriveID string `json:"driveId"`
+			} `json:"parentReference"`
+			Shared *odSharedFacet `json:"shared"`
+		}
+
+		var page struct {
+			NextLink string `json:"@odata.nextLink"`
+			Value    []struct {
+				odItemCore
+				RemoteItem *odItemCore `json:"remoteItem"`
+			} `json:"value"`
+		}
+		if err := json.Unmarshal(body, &page); err != nil {
+			return SharedListResponse{}, fmt.Errorf("failed to decode onedrive shared list: %w", err)
+		}
+
+		for _, entry := range page.Value {
+			effID := entry.ID
+			effDriveID := remoteDriveID
+			effName := entry.Name
+			effSize := entry.Size
+			effMod := entry.LastModifiedDateTime
+			effWebURL := entry.WebURL
+			effMime := ""
+			if entry.File != nil {
+				effMime = entry.File.MimeType
+			}
+			isDir := entry.Folder != nil
+			sharedFacet := entry.Shared
+			if entry.ParentReference != nil && strings.TrimSpace(entry.ParentReference.DriveID) != "" {
+				effDriveID = strings.TrimSpace(entry.ParentReference.DriveID)
+			}
+
+			if ri := entry.RemoteItem; ri != nil {
+				if strings.TrimSpace(ri.ID) != "" {
+					effID = strings.TrimSpace(ri.ID)
+				}
+				if ri.ParentReference != nil && strings.TrimSpace(ri.ParentReference.DriveID) != "" {
+					effDriveID = strings.TrimSpace(ri.ParentReference.DriveID)
+				}
+				if strings.TrimSpace(ri.Name) != "" {
+					effName = ri.Name
+				}
+				if ri.Size > 0 {
+					effSize = ri.Size
+				}
+				if strings.TrimSpace(ri.LastModifiedDateTime) != "" {
+					effMod = ri.LastModifiedDateTime
+				}
+				if strings.TrimSpace(ri.WebURL) != "" {
+					effWebURL = ri.WebURL
+				}
+				if ri.File != nil && ri.File.MimeType != "" {
+					effMime = ri.File.MimeType
+				}
+				if ri.Folder != nil {
+					isDir = true
+				}
+				if ri.Shared != nil {
+					sharedFacet = ri.Shared
+				}
+			}
+
+			if strings.TrimSpace(effName) == "" {
+				continue
+			}
+
+			sharedBy := ""
+			sharedByEmail := ""
+			sharedTime := ""
+			if sharedFacet != nil {
+				sharedTime = sharedFacet.SharedDateTime
+				if sharedFacet.SharedBy != nil && sharedFacet.SharedBy.User != nil {
+					sharedBy = strings.TrimSpace(sharedFacet.SharedBy.User.DisplayName)
+					sharedByEmail = strings.TrimSpace(sharedFacet.SharedBy.User.Email)
+				}
+				if sharedBy == "" && sharedFacet.Owner != nil && sharedFacet.Owner.User != nil {
+					sharedBy = strings.TrimSpace(sharedFacet.Owner.User.DisplayName)
+					if sharedByEmail == "" {
+						sharedByEmail = strings.TrimSpace(sharedFacet.Owner.User.Email)
+					}
+				}
+			}
+			if sharedBy == "" {
+				sharedBy = sharedByEmail
+			}
+
+			itemPath := effName
+			if cleanParent != "" {
+				itemPath = cleanParent + "/" + effName
+			}
+
+			items = append(items, SharedItem{
+				Remote:        remote,
+				RemoteType:    "onedrive",
+				ID:            effID,
+				RemoteDriveID: effDriveID,
+				Name:          effName,
+				Path:          itemPath,
+				IsDir:         isDir,
+				Size:          effSize,
+				ModTime:       effMod,
+				SharedTime:    sharedTime,
+				MimeType:      effMime,
+				SharedBy:      sharedBy,
+				SharedByEmail: sharedByEmail,
+				WebURL:        strings.TrimSpace(effWebURL),
+				CanWrite:      false,
+				IsMounted:     true,
+			})
+			if len(items) >= sharedMaxItemsPerFolder {
+				break
+			}
+		}
+
+		reqURL = strings.TrimSpace(page.NextLink)
+	}
+
+	return SharedListResponse{Items: items}, nil
+}
+
+func listRcloneSharedSubdir(ctx context.Context, remote, remoteType, folderPath string) (SharedListResponse, error) {
+	f, listDir, _, err := resolveRemoteFsAndRelPath(ctx, remote, folderPath)
+	if err != nil {
+		return SharedListResponse{}, fmt.Errorf("failed to open shared folder %q: %w", folderPath, err)
+	}
+	items := make([]SharedItem, 0)
+	opt := &operations.ListJSONOpt{
+		Recurse:    false,
+		NoMimeType: false,
+	}
+	cleanDir := strings.Trim(folderPath, "/")
+	err = operations.ListJSON(ctx, f, listDir, opt, func(item *operations.ListJSONItem) error {
+		modTime := ""
+		if !item.ModTime.When.IsZero() {
+			modTime = item.ModTime.When.Format(time.RFC3339)
+		}
+		itemPath := item.Path
+		if cleanDir != "" && !strings.HasPrefix(itemPath, cleanDir+"/") && itemPath != cleanDir {
+			itemPath = cleanDir + "/" + item.Path
+		}
+		items = append(items, SharedItem{
+			Remote:     remote,
+			RemoteType: remoteType,
+			ID:         item.ID,
+			Name:       item.Name,
+			Path:       itemPath,
+			IsDir:      item.IsDir,
+			Size:       item.Size,
+			ModTime:    modTime,
+			MimeType:   item.MimeType,
+			IsMounted:  true,
+		})
+		return nil
+	})
+	if err != nil {
+		return SharedListResponse{}, err
+	}
+	return SharedListResponse{Items: items}, nil
+}
+
+func dropboxPostJSON(ctx context.Context, client *http.Client, endpoint string, payload interface{}) ([]byte, int, error) {
+	rawBody, err := json.Marshal(payload)
+	if err != nil {
+		return nil, 0, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(rawBody))
+	if err != nil {
+		return nil, 0, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer resp.Body.Close()
+	data, readErr := io.ReadAll(io.LimitReader(resp.Body, maxSharedMetadataPayloadSize))
+	return data, resp.StatusCode, readErr
+}
+
+func listDropboxSharedItems(
+	ctx context.Context,
+	mem *MemoryStorage,
+	remote, folderPath string,
+) (SharedListResponse, error) {
+	// Inside a mounted Dropbox shared folder, list contents via rclone directly.
+	if strings.Trim(folderPath, "/") != "" {
+		return listRcloneSharedSubdir(ctx, remote, "dropbox", folderPath)
+	}
+
+	client, err := buildOAuthRemoteClient(ctx, remote, mem, "dropbox", sharedListRequestTimeout)
+	if err != nil {
+		return SharedListResponse{}, fmt.Errorf("dropbox shared auth error: %w", err)
+	}
+
+	items := make([]SharedItem, 0)
+	seen := make(map[string]struct{})
+	warnings := make([]string, 0)
+	apiBase := strings.TrimRight(dropboxAPIBaseURL, "/")
+
+	// 1. Shared folders (mounted + mountable)
+	folderBody, folderStatus, err := dropboxPostJSON(ctx, client, apiBase+"/2/sharing/list_folders", map[string]interface{}{
+		"limit": 100,
+	})
+	if err != nil {
+		return SharedListResponse{}, fmt.Errorf("dropbox list_folders failed: %w", err)
+	}
+	if folderStatus == http.StatusBadRequest && strings.Contains(strings.ToLower(string(folderBody)), "missing_scope") {
+		return SharedListResponse{
+			Items:   []SharedItem{},
+			Warning: "Dropbox account token does not include the 'sharing.read' scope. Reconnect Dropbox with sharing permissions to list shared items.",
+		}, nil
+	}
+	if folderStatus >= 200 && folderStatus < 300 {
+		var res struct {
+			Entries []struct {
+				SharedFolderID string `json:"shared_folder_id"`
+				Name           string `json:"name"`
+				PathLower      string `json:"path_lower"`
+				PreviewURL     string `json:"preview_url"`
+				TimeInvited    string `json:"time_invited"`
+				AccessType     *struct {
+					Tag string `json:".tag"`
+				} `json:"access_type"`
+			} `json:"entries"`
+		}
+		if json.Unmarshal(folderBody, &res) == nil {
+			for _, e := range res.Entries {
+				key := "dir:" + e.SharedFolderID
+				if _, exists := seen[key]; exists {
+					continue
+				}
+				seen[key] = struct{}{}
+				mountedPath := strings.TrimLeft(strings.TrimSpace(e.PathLower), "/")
+				isMounted := mountedPath != ""
+				canWrite := e.AccessType != nil && (e.AccessType.Tag == "editor" || e.AccessType.Tag == "owner")
+				items = append(items, SharedItem{
+					Remote:     remote,
+					RemoteType: "dropbox",
+					ID:         e.SharedFolderID,
+					Name:       e.Name,
+					Path:       mountedPath,
+					IsDir:      true,
+					SharedTime: e.TimeInvited,
+					WebURL:     strings.TrimSpace(e.PreviewURL),
+					CanWrite:   canWrite,
+					IsMounted:  isMounted,
+				})
+			}
+		}
+	} else {
+		warnings = append(warnings, fmt.Sprintf("Dropbox shared folders HTTP %d", folderStatus))
+	}
+
+	// 2. Received individual shared files
+	filesBody, filesStatus, err := dropboxPostJSON(ctx, client, apiBase+"/2/sharing/list_received_files", map[string]interface{}{
+		"limit": 100,
+	})
+	if err != nil {
+		if len(items) > 0 {
+			return SharedListResponse{Items: items, Warning: err.Error()}, nil
+		}
+		return SharedListResponse{}, fmt.Errorf("dropbox list_received_files failed: %w", err)
+	}
+	if filesStatus == http.StatusBadRequest && strings.Contains(strings.ToLower(string(filesBody)), "missing_scope") {
+		if len(items) == 0 {
+			return SharedListResponse{
+				Items:   []SharedItem{},
+				Warning: "Dropbox account token does not include the 'sharing.read' scope. Reconnect Dropbox with sharing permissions to list shared items.",
+			}, nil
+		}
+		warnings = append(warnings, "Dropbox token missing sharing.read for individual files")
+	} else if filesStatus >= 200 && filesStatus < 300 {
+		var res struct {
+			Entries []struct {
+				ID                string   `json:"id"`
+				Name              string   `json:"name"`
+				PathLower         string   `json:"path_lower"`
+				PreviewURL        string   `json:"preview_url"`
+				TimeInvited       string   `json:"time_invited"`
+				OwnerDisplayNames []string `json:"owner_display_names"`
+				AccessType        *struct {
+					Tag string `json:".tag"`
+				} `json:"access_type"`
+			} `json:"entries"`
+		}
+		if json.Unmarshal(filesBody, &res) == nil {
+			for _, e := range res.Entries {
+				key := "file:" + e.ID
+				if _, exists := seen[key]; exists {
+					continue
+				}
+				seen[key] = struct{}{}
+				mountedPath := strings.TrimLeft(strings.TrimSpace(e.PathLower), "/")
+				isMounted := mountedPath != ""
+				sharedBy := ""
+				if len(e.OwnerDisplayNames) > 0 {
+					sharedBy = strings.Join(e.OwnerDisplayNames, ", ")
+				}
+				canWrite := e.AccessType != nil && (e.AccessType.Tag == "editor" || e.AccessType.Tag == "owner")
+				items = append(items, SharedItem{
+					Remote:     remote,
+					RemoteType: "dropbox",
+					ID:         e.ID,
+					Name:       e.Name,
+					Path:       mountedPath,
+					IsDir:      false,
+					SharedTime: e.TimeInvited,
+					SharedBy:   sharedBy,
+					WebURL:     strings.TrimSpace(e.PreviewURL),
+					CanWrite:   canWrite,
+					IsMounted:  isMounted,
+				})
+			}
+		}
+	} else {
+		warnings = append(warnings, fmt.Sprintf("Dropbox received files HTTP %d", filesStatus))
+	}
+
+	return SharedListResponse{
+		Items:   items,
+		Warning: strings.Join(warnings, "; "),
+	}, nil
+}
+
+func buildNextcloudOCSSharesURL(rawRemoteURL string) (string, string, bool) {
+	u, basePath, subRoot, ok := parseNextcloudWebdavURL(rawRemoteURL)
+	if !ok {
+		return "", "", false
+	}
+	ocsURL := *u
+	ocsURL.Path = strings.TrimRight(basePath, "/") + "/ocs/v2.php/apps/files_sharing/api/v1/shares"
+	q := url.Values{}
+	q.Set("shared_with_me", "true")
+	q.Set("format", "json")
+	ocsURL.RawQuery = q.Encode()
+	return ocsURL.String(), subRoot, true
+}
+
+func listNextcloudSharedItems(
+	ctx context.Context,
+	mem *MemoryStorage,
+	remote, folderPath string,
+) (SharedListResponse, error) {
+	// Inside a Nextcloud shared folder, list via native WebDAV rclone remote.
+	if strings.Trim(folderPath, "/") != "" {
+		return listRcloneSharedSubdir(ctx, remote, "webdav", folderPath)
+	}
+
+	rawURL, _ := mem.GetValue(remote, "url")
+	ocsURL, subRoot, ok := buildNextcloudOCSSharesURL(rawURL)
+	if !ok {
+		return SharedListResponse{Items: []SharedItem{}}, nil
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ocsURL, nil)
+	if err != nil {
+		return SharedListResponse{}, err
+	}
+	applyNextcloudAuthHeaders(req, mem, remote)
+
+	client := newPlainHTTPClient(sharedListRequestTimeout)
+	resp, err := client.Do(req)
+	if err != nil {
+		return SharedListResponse{}, fmt.Errorf("nextcloud shared list failed: %w", err)
+	}
+	defer resp.Body.Close()
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxSharedMetadataPayloadSize))
+	if readErr != nil {
+		return SharedListResponse{}, readErr
+	}
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusForbidden {
+		return SharedListResponse{
+			Items:   []SharedItem{},
+			Warning: fmt.Sprintf("Nextcloud sharing API unavailable (HTTP %d)", resp.StatusCode),
+		}, nil
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return SharedListResponse{}, fmt.Errorf("nextcloud shared list HTTP %d", resp.StatusCode)
+	}
+
+	var payload struct {
+		OCS struct {
+			Data []struct {
+				ID               interface{} `json:"id"`
+				ItemType         string      `json:"item_type"`
+				Path             string      `json:"path"`
+				MimeType         string      `json:"mimetype"`
+				DisplaynameOwner string      `json:"displayname_owner"`
+				UIDOwner         string      `json:"uid_owner"`
+				STime            int64       `json:"stime"`
+				Permissions      int         `json:"permissions"`
+			} `json:"data"`
+		} `json:"ocs"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return SharedListResponse{
+			Items:   []SharedItem{},
+			Warning: "Nextcloud server did not return valid OCS JSON for shared items",
+		}, nil
+	}
+
+	items := make([]SharedItem, 0, len(payload.OCS.Data))
+	seenPaths := make(map[string]struct{})
+	for _, entry := range payload.OCS.Data {
+		cleanPath := strings.TrimLeft(strings.TrimSpace(entry.Path), "/")
+		if cleanPath == "" {
+			continue
+		}
+		// If the configured WebDAV root is scoped to a subfolder, strip that prefix cleanly.
+		if subRoot != "" {
+			if cleanPath == subRoot {
+				cleanPath = ""
+			} else if strings.HasPrefix(cleanPath, subRoot+"/") {
+				cleanPath = strings.TrimPrefix(cleanPath, subRoot+"/")
+			} else {
+				continue
+			}
+		}
+		if cleanPath == "" {
+			continue
+		}
+		if _, dup := seenPaths[cleanPath]; dup {
+			continue
+		}
+		seenPaths[cleanPath] = struct{}{}
+
+		name := path.Base(cleanPath)
+		isDir := strings.EqualFold(entry.ItemType, "folder")
+		sharedBy := strings.TrimSpace(entry.DisplaynameOwner)
+		if sharedBy == "" {
+			sharedBy = strings.TrimSpace(entry.UIDOwner)
+		}
+		sharedTime := ""
+		if entry.STime > 0 {
+			sharedTime = time.Unix(entry.STime, 0).UTC().Format(time.RFC3339)
+		}
+		// Nextcloud OCS permissions bitmask: 2 = update, 4 = create.
+		canWrite := (entry.Permissions & 6) != 0
+
+		items = append(items, SharedItem{
+			Remote:     remote,
+			RemoteType: "webdav",
+			ID:         fmt.Sprintf("%v", entry.ID),
+			Name:       name,
+			Path:       cleanPath,
+			IsDir:      isDir,
+			SharedTime: sharedTime,
+			ModTime:    sharedTime,
+			MimeType:   entry.MimeType,
+			SharedBy:   sharedBy,
+			CanWrite:   canWrite,
+			IsMounted:  true,
+		})
+	}
+
+	return SharedListResponse{Items: items}, nil
+}
+
+// searchSharedRemote recursively traverses shared roots & subfolders for Global Search when
+// the user selects a "__uc_shared__:<remote>" virtual source.
+func searchSharedRemote(
+	ctx context.Context,
+	job *searchJob,
+	baseRemote string,
+	virtualRemoteKey string,
+	filter *compiledSearchFilter,
+	cancelJob context.CancelFunc,
+) error {
+	mem := getMemStorage()
+	if mem == nil {
+		return fmt.Errorf("remote %q not found", baseRemote)
+	}
+	remoteType, ok := mem.GetValue(baseRemote, "type")
+	if !ok {
+		return fmt.Errorf("remote %q not found", baseRemote)
+	}
+	remoteType = strings.ToLower(strings.TrimSpace(remoteType))
+	if !remoteSupportsSharedWithMe(mem, baseRemote, remoteType) {
+		return nil
+	}
+
+	maxDepth := filter.maxDepth
+	if maxDepth <= 0 {
+		maxDepth = sharedSearchDefaultMaxDepth
+	}
+
+	type queueNode struct {
+		folderID      string
+		remoteDriveID string
+		folderPath    string
+		depth         int
+	}
+	queue := []queueNode{{depth: 0}}
+	visitedDirs := 0
+	seenFolders := make(map[string]struct{})
+
+	for len(queue) > 0 {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		node := queue[0]
+		queue = queue[1:]
+
+		if visitedDirs >= sharedSearchMaxVisitedDirs {
+			job.mu.Lock()
+			job.warnings = append(job.warnings, fmt.Sprintf("%s: shared folder scan cap reached (%d folders)", baseRemote, sharedSearchMaxVisitedDirs))
+			job.mu.Unlock()
+			break
+		}
+		visitedDirs++
+
+		listRes, err := listSharedForRemote(ctx, mem, baseRemote, remoteType, node.folderID, node.remoteDriveID, node.folderPath)
+		if err != nil {
+			if node.depth == 0 {
+				return err
+			}
+			// Subfolder permission errors shouldn't fail the entire shared search.
+			continue
+		}
+		if listRes.Warning != "" && node.depth == 0 {
+			job.mu.Lock()
+			job.warnings = append(job.warnings, fmt.Sprintf("%s: %s", baseRemote, listRes.Warning))
+			job.mu.Unlock()
+		}
+
+		for _, item := range listRes.Items {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if item.IsDir {
+				atomic.AddInt64(&job.scannedDirs, 1)
+			} else {
+				atomic.AddInt64(&job.scannedFiles, 1)
+			}
+
+			fullPath := strings.Trim(item.Path, "/")
+			if fullPath == "" {
+				fullPath = item.Name
+			}
+
+			var parsedMod time.Time
+			if item.ModTime != "" {
+				if t, err := time.Parse(time.RFC3339, item.ModTime); err == nil {
+					parsedMod = t
+				}
+			} else if item.SharedTime != "" {
+				if t, err := time.Parse(time.RFC3339, item.SharedTime); err == nil {
+					parsedMod = t
+				}
+			}
+
+			if filter.matchesMeta(item.Name, item.IsDir, item.Size, parsedMod, fullPath, fullPath) {
+				isMounted := item.IsMounted
+				job.mu.Lock()
+				if len(job.results) >= filter.maxResults {
+					job.truncated = true
+					job.mu.Unlock()
+					cancelJob()
+					return errMaxResultsReached
+				}
+				job.results = append(job.results, FileItem{
+					Name:          item.Name,
+					Path:          fullPath,
+					IsDir:         item.IsDir,
+					Size:          item.Size,
+					ModTime:       item.ModTime,
+					MimeType:      item.MimeType,
+					ID:            item.ID,
+					Remote:        virtualRemoteKey,
+					RemoteDriveID: item.RemoteDriveID,
+					WebURL:        item.WebURL,
+					SharedBy:      item.SharedBy,
+					CanWrite:      item.CanWrite,
+					IsMounted:     &isMounted,
+				})
+				job.mu.Unlock()
+			}
+
+			if item.IsDir && node.depth < maxDepth {
+				// Only descend into browsable folders (mounted for Dropbox/Nextcloud, or ID-backed for Drive/OneDrive).
+				canDescend := false
+				nextFolderID := ""
+				nextDriveID := item.RemoteDriveID
+				nextPath := fullPath
+				switch remoteType {
+				case "drive":
+					canDescend = item.ID != ""
+					nextFolderID = item.ID
+				case "onedrive":
+					canDescend = item.ID != ""
+					nextFolderID = item.ID
+				case "dropbox", "webdav":
+					canDescend = item.IsMounted && item.Path != ""
+				}
+				if canDescend {
+					folderKey := nextDriveID + ":" + nextFolderID + ":" + nextPath
+					if _, seen := seenFolders[folderKey]; !seen {
+						seenFolders[folderKey] = struct{}{}
+						queue = append(queue, queueNode{
+							folderID:      nextFolderID,
+							remoteDriveID: nextDriveID,
+							folderPath:    nextPath,
+							depth:         node.depth + 1,
+						})
+					}
+				}
+			}
+		}
+	}
+
+	return nil
+}
+
+// GetWebOpenURLInternal returns the native provider web app URL (Google Docs/Drive webViewLink or
+// Microsoft OneDrive/Office Online webUrl) without downloading any file bytes.
+func GetWebOpenURLInternal(remote, filePath, fileID, remoteDriveID string) Response {
+	baseRemote := stripSharedRemotePrefix(remote)
+	if baseRemote == "" {
+		return ResponseSuccess(WebOpenURLResult{})
+	}
+	if containsDotDotSegment(filePath) {
+		return ResponseError(fmt.Errorf("invalid filePath %q: path traversal is not allowed", filePath))
+	}
+
+	mem := getMemStorage()
+	if mem == nil {
+		return ResponseSuccess(WebOpenURLResult{})
+	}
+	remoteType, ok := mem.GetValue(baseRemote, "type")
+	if !ok {
+		return ResponseSuccess(WebOpenURLResult{})
+	}
+	remoteType = strings.ToLower(strings.TrimSpace(remoteType))
+
+	ctx, cancel := context.WithTimeout(context.Background(), thumbnailRequestTimeout)
+	defer cancel()
+
+	switch remoteType {
+	case "drive":
+		id := strings.TrimSpace(fileID)
+		if id == "" && strings.TrimSpace(filePath) != "" {
+			id = resolveObjectID(ctx, baseRemote, filePath)
+		}
+		if id == "" {
+			return ResponseSuccess(WebOpenURLResult{})
+		}
+		client, err := buildOAuthRemoteClient(ctx, baseRemote, mem, "drive", thumbnailRequestTimeout)
+		if err != nil {
+			return ResponseError(err)
+		}
+		metaURL := fmt.Sprintf(
+			"%s/drive/v3/files/%s?fields=webViewLink,mimeType&supportsAllDrives=true",
+			strings.TrimRight(driveAPIBaseURL, "/"),
+			url.PathEscape(id),
+		)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, metaURL, nil)
+		if err != nil {
+			return ResponseError(err)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return ResponseError(err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusForbidden {
+			return ResponseSuccess(WebOpenURLResult{})
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return ResponseError(fmt.Errorf("drive webViewLink HTTP %d", resp.StatusCode))
+		}
+		data, err := readBoundedThumbnail(resp.Body, 64*1024)
+		if err != nil {
+			return ResponseError(err)
+		}
+		var meta struct {
+			WebViewLink string `json:"webViewLink"`
+			MimeType    string `json:"mimeType"`
+		}
+		if err := json.Unmarshal(data, &meta); err != nil {
+			return ResponseError(err)
+		}
+		return ResponseSuccess(WebOpenURLResult{
+			URL:      strings.TrimSpace(meta.WebViewLink),
+			MimeType: strings.TrimSpace(meta.MimeType),
+		})
+
+	case "onedrive":
+		client, err := buildOAuthRemoteClient(ctx, baseRemote, mem, "onedrive", thumbnailRequestTimeout)
+		if err != nil {
+			return ResponseError(err)
+		}
+		graphRoot := resolveOneDriveGraphRoot(mem, baseRemote)
+		itemID := strings.TrimSpace(fileID)
+		driveID := strings.TrimSpace(remoteDriveID)
+		if idx := strings.Index(itemID, "#"); idx > 0 && idx < len(itemID)-1 {
+			if driveID == "" {
+				driveID = itemID[:idx]
+			}
+			itemID = itemID[idx+1:]
+		}
+		if driveID == "" {
+			cfgDriveID, _ := mem.GetValue(baseRemote, "drive_id")
+			driveID = strings.TrimSpace(cfgDriveID)
+		}
+
+		var metaURL string
+		if itemID != "" {
+			if driveID != "" {
+				metaURL = fmt.Sprintf(
+					"%s/drives/%s/items/%s?$select=webUrl,file",
+					graphRoot,
+					url.PathEscape(driveID),
+					url.PathEscape(itemID),
+				)
+			} else {
+				metaURL = fmt.Sprintf(
+					"%s/me/drive/items/%s?$select=webUrl,file",
+					graphRoot,
+					url.PathEscape(itemID),
+				)
+			}
+		} else {
+			cleanRel := strings.TrimLeft(sanitizeRelativePath(filePath), "/")
+			if cleanRel == "" {
+				return ResponseSuccess(WebOpenURLResult{})
+			}
+			escapedRel := escapeURLPathSegments(cleanRel)
+			if driveID != "" {
+				metaURL = fmt.Sprintf(
+					"%s/drives/%s/root:/%s:?$select=webUrl,file",
+					graphRoot,
+					url.PathEscape(driveID),
+					escapedRel,
+				)
+			} else {
+				metaURL = fmt.Sprintf(
+					"%s/me/drive/root:/%s:?$select=webUrl,file",
+					graphRoot,
+					escapedRel,
+				)
+			}
+		}
+
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, metaURL, nil)
+		if err != nil {
+			return ResponseError(err)
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return ResponseError(err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusForbidden {
+			return ResponseSuccess(WebOpenURLResult{})
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return ResponseError(fmt.Errorf("onedrive webUrl HTTP %d", resp.StatusCode))
+		}
+		data, err := readBoundedThumbnail(resp.Body, 64*1024)
+		if err != nil {
+			return ResponseError(err)
+		}
+		var meta struct {
+			WebURL string `json:"webUrl"`
+			File   *struct {
+				MimeType string `json:"mimeType"`
+			} `json:"file"`
+		}
+		if err := json.Unmarshal(data, &meta); err != nil {
+			return ResponseError(err)
+		}
+		mime := ""
+		if meta.File != nil {
+			mime = meta.File.MimeType
+		}
+		return ResponseSuccess(WebOpenURLResult{
+			URL:      strings.TrimSpace(meta.WebURL),
+			MimeType: strings.TrimSpace(mime),
+		})
+
+	default:
+		return ResponseSuccess(WebOpenURLResult{})
+	}
+}
+
+func escapeURLPathSegments(relPath string) string {
+	parts := strings.Split(relPath, "/")
+	for i, part := range parts {
+		parts[i] = url.PathEscape(part)
+	}
+	return strings.Join(parts, "/")
+}
+
+type jobProgressReader struct {
+	r          io.Reader
+	job        *TransferJob
+	start      time.Time
+	lastUpdate time.Time
+	readBytes  int64
+}
+
+func (p *jobProgressReader) Read(buf []byte) (int, error) {
+	n, err := p.r.Read(buf)
+	if n > 0 {
+		p.readBytes += int64(n)
+		now := time.Now()
+		if now.Sub(p.lastUpdate) >= 150*time.Millisecond || err == io.EOF {
+			p.lastUpdate = now
+			elapsed := now.Sub(p.start).Seconds()
+			var speed float64
+			if elapsed > 0.05 {
+				speed = float64(p.readBytes) / elapsed
+			}
+			globalTransferManager.mu.Lock()
+			p.job.Bytes = p.readBytes
+			if p.job.TotalBytes > 0 {
+				pct := int((p.readBytes * 100) / p.job.TotalBytes)
+				if pct > 100 {
+					pct = 100
+				}
+				p.job.Percentage = pct
+				if speed > 0 && p.job.TotalBytes > p.readBytes {
+					p.job.ETA = int64(float64(p.job.TotalBytes-p.readBytes) / speed)
+				}
+			}
+			p.job.Speed = speed
+			globalTransferManager.mu.Unlock()
+		}
+	}
+	return n, err
+}
+
+func openHTTPStreamWithCleanRedirect(ctx context.Context, client *http.Client, targetURL string) (*http.Response, error) {
+	curURL := targetURL
+	curClient := client
+	var initialHost string
+	if parsed, err := url.Parse(targetURL); err == nil {
+		initialHost = parsed.Host
+	}
+
+	for hop := 0; hop <= 5; hop++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, curURL, nil)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := curClient.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		if resp.StatusCode == http.StatusMovedPermanently ||
+			resp.StatusCode == http.StatusFound ||
+			resp.StatusCode == http.StatusSeeOther ||
+			resp.StatusCode == http.StatusTemporaryRedirect ||
+			resp.StatusCode == http.StatusPermanentRedirect {
+			loc := strings.TrimSpace(resp.Header.Get("Location"))
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+			resp.Body.Close()
+			if loc == "" {
+				return nil, fmt.Errorf("empty redirect location (HTTP %d)", resp.StatusCode)
+			}
+			nextParsed, parseErr := req.URL.Parse(loc)
+			if parseErr != nil {
+				return nil, parseErr
+			}
+			if !strings.EqualFold(nextParsed.Host, initialHost) {
+				curClient = newPlainHTTPClient(0)
+			}
+			curURL = nextParsed.String()
+			continue
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+			resp.Body.Close()
+			return nil, fmt.Errorf("shared file download HTTP %d", resp.StatusCode)
+		}
+		return resp, nil
+	}
+
+	return nil, errors.New("stopped after 5 redirects")
+}
+
+// StartSharedTransferInternal starts an asynchronous, cancellable, progress-tracked download or
+// cloud-to-cloud copy of a shared file inside globalTransferManager.
+func StartSharedTransferInternal(requestJson string) Response {
+	var req SharedTransferRequest
+	if err := json.Unmarshal([]byte(strings.TrimSpace(requestJson)), &req); err != nil {
+		return ResponseError(fmt.Errorf("invalid shared transfer request JSON: %w", err))
+	}
+
+	baseRemote := stripSharedRemotePrefix(req.Remote)
+	dstRemote := strings.TrimSpace(req.DstRemote)
+	dstPath := strings.TrimSpace(req.DstPath)
+
+	if baseRemote == "" {
+		return ResponseError(fmt.Errorf("remote must not be empty"))
+	}
+	if dstPath == "" {
+		return ResponseError(fmt.Errorf("dst_path must not be empty"))
+	}
+	if containsDotDotSegment(req.ItemPath) {
+		return ResponseError(fmt.Errorf("invalid item_path: path traversal is not allowed"))
+	}
+	if dstRemote != "" && containsDotDotSegment(dstPath) {
+		return ResponseError(fmt.Errorf("invalid dst_path: path traversal is not allowed"))
+	}
+
+	mem := getMemStorage()
+	if mem == nil {
+		return ResponseError(fmt.Errorf("remote %q not found", baseRemote))
+	}
+	remoteType := strings.ToLower(strings.TrimSpace(req.RemoteType))
+	if remoteType == "" {
+		if t, ok := mem.GetValue(baseRemote, "type"); ok {
+			remoteType = strings.ToLower(strings.TrimSpace(t))
+		}
+	}
+
+	// For mounted Nextcloud/Dropbox files, delegate directly to StartTransferInternal!
+	if (remoteType == "webdav" || (remoteType == "dropbox" && req.IsMounted)) &&
+		strings.TrimSpace(req.ItemPath) != "" {
+		return StartTransferInternal(baseRemote, req.ItemPath, dstRemote, dstPath, false)
+	}
+
+	if remoteType != "drive" && remoteType != "onedrive" {
+		return ResponseError(fmt.Errorf("direct download is not supported for this shared item; open it in browser instead"))
+	}
+	if strings.TrimSpace(req.ItemID) == "" {
+		return ResponseError(fmt.Errorf("item_id is required for shared transfer on %s", remoteType))
+	}
+
+	jobID := fmt.Sprintf("job_%d_%d", time.Now().UnixMilli(), atomic.AddInt64(&globalTransferManager.counter, 1))
+	ctx, cancel := context.WithCancel(context.Background())
+
+	displaySrc := strings.TrimSpace(req.ItemPath)
+	if displaySrc == "" {
+		displaySrc = strings.TrimSpace(req.ItemName)
+	}
+
+	job := &TransferJob{
+		ID:         jobID,
+		SrcRemote:  sharedRemotePrefix + baseRemote,
+		SrcPath:    displaySrc,
+		DstRemote:  dstRemote,
+		DstPath:    dstPath,
+		IsMove:     false,
+		Status:     "queued",
+		TotalBytes: req.Size,
+		TotalFiles: 1,
+		StartTime:  time.Now().Format(time.RFC3339),
+		cancel:     cancel,
+	}
+
+	globalTransferManager.mu.Lock()
+	globalTransferManager.jobs[jobID] = job
+	globalTransferManager.jobList = append(globalTransferManager.jobList, jobID)
+	globalTransferManager.mu.Unlock()
+
+	go func() {
+		defer cancel()
+		globalTransferManager.mu.Lock()
+		job.Status = "running"
+		globalTransferManager.mu.Unlock()
+
+		runErr := executeSharedStreamTransfer(ctx, mem, baseRemote, remoteType, req, job)
+
+		globalTransferManager.mu.Lock()
+		defer globalTransferManager.mu.Unlock()
+		job.EndTime = time.Now().Format(time.RFC3339)
+		job.cancel = nil
+		if ctx.Err() != nil {
+			job.Status = "cancelled"
+			if job.Error == "" {
+				job.Error = "cancelled"
+			}
+			return
+		}
+		if runErr != nil {
+			job.Status = "failed"
+			job.Error = runErr.Error()
+			return
+		}
+		job.Status = "completed"
+		job.FilesTransferred = 1
+		job.Percentage = 100
+		if job.TotalBytes <= 0 && job.Bytes > 0 {
+			job.TotalBytes = job.Bytes
+		}
+	}()
+
+	return ResponseSuccess(cloneTransferJob(job))
+}
+
+func executeSharedStreamTransfer(
+	ctx context.Context,
+	mem *MemoryStorage,
+	baseRemote, remoteType string,
+	req SharedTransferRequest,
+	job *TransferJob,
+) error {
+	client, err := buildOAuthRemoteClient(ctx, baseRemote, mem, remoteType, 0)
+	if err != nil {
+		return fmt.Errorf("%s shared download auth error: %w", remoteType, err)
+	}
+
+	var downloadURL string
+	switch remoteType {
+	case "drive":
+		if isGoogleNativeDocMime(req.MimeType) {
+			exportMime, _ := googleDocExportSpec(req.MimeType)
+			downloadURL = fmt.Sprintf(
+				"%s/drive/v3/files/%s/export?mimeType=%s",
+				strings.TrimRight(driveAPIBaseURL, "/"),
+				url.PathEscape(strings.TrimSpace(req.ItemID)),
+				url.QueryEscape(exportMime),
+			)
+		} else {
+			downloadURL = fmt.Sprintf(
+				"%s/drive/v3/files/%s?alt=media&supportsAllDrives=true",
+				strings.TrimRight(driveAPIBaseURL, "/"),
+				url.PathEscape(strings.TrimSpace(req.ItemID)),
+			)
+		}
+	case "onedrive":
+		graphRoot := resolveOneDriveGraphRoot(mem, baseRemote)
+		driveID := strings.TrimSpace(req.RemoteDriveID)
+		itemID := strings.TrimSpace(req.ItemID)
+		if idx := strings.Index(itemID, "#"); idx > 0 && idx < len(itemID)-1 {
+			if driveID == "" {
+				driveID = itemID[:idx]
+			}
+			itemID = itemID[idx+1:]
+		}
+		if driveID != "" {
+			downloadURL = fmt.Sprintf(
+				"%s/drives/%s/items/%s/content",
+				graphRoot,
+				url.PathEscape(driveID),
+				url.PathEscape(itemID),
+			)
+		} else {
+			downloadURL = fmt.Sprintf(
+				"%s/me/drive/items/%s/content",
+				graphRoot,
+				url.PathEscape(itemID),
+			)
+		}
+	default:
+		return fmt.Errorf("unsupported shared stream provider %q", remoteType)
+	}
+
+	resp, err := openHTTPStreamWithCleanRedirect(ctx, client, downloadURL)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	contentLen := resp.ContentLength
+	if contentLen > 0 {
+		globalTransferManager.mu.Lock()
+		job.TotalBytes = contentLen
+		globalTransferManager.mu.Unlock()
+	}
+
+	pr := &jobProgressReader{
+		r:          resp.Body,
+		job:        job,
+		start:      time.Now(),
+		lastUpdate: time.Now(),
+	}
+
+	// Destination 1: Local file on device (preview cache or Downloads folder).
+	if strings.TrimSpace(req.DstRemote) == "" {
+		targetPath := filepath.Clean(req.DstPath)
+		if fi, statErr := os.Stat(targetPath); statErr == nil && fi.IsDir() {
+			targetPath = filepath.Join(targetPath, filepath.Base(req.ItemName))
+		}
+		if err := os.MkdirAll(filepath.Dir(targetPath), 0755); err != nil {
+			return fmt.Errorf("failed to create destination directory: %w", err)
+		}
+		tmpPath := fmt.Sprintf("%s.ucpart_%d", targetPath, time.Now().UnixNano())
+		out, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+		if err != nil {
+			return fmt.Errorf("failed to create local file: %w", err)
+		}
+		written, copyErr := io.Copy(out, pr)
+		closeErr := out.Close()
+		if copyErr != nil || closeErr != nil {
+			_ = os.Remove(tmpPath)
+			if copyErr != nil {
+				return copyErr
+			}
+			return closeErr
+		}
+		if err := os.Rename(tmpPath, targetPath); err != nil {
+			_ = os.Remove(tmpPath)
+			return err
+		}
+		globalTransferManager.mu.Lock()
+		job.Bytes = written
+		if job.TotalBytes <= 0 {
+			job.TotalBytes = written
+		}
+		globalTransferManager.mu.Unlock()
+		return nil
+	}
+
+	// Destination 2: Any connected cloud remote (stream via temp file so exact size is always known
+	// for backends like S3/OneDrive/Dropbox/Google Drive that require known Content-Length).
+	tmpFile, err := os.CreateTemp("", "uc_shared_stage_*")
+	if err != nil {
+		return fmt.Errorf("failed to stage shared file: %w", err)
+	}
+	tmpPath := tmpFile.Name()
+	defer os.Remove(tmpPath)
+
+	written, copyErr := io.Copy(tmpFile, pr)
+	if closeErr := tmpFile.Close(); copyErr != nil || closeErr != nil {
+		if copyErr != nil {
+			return copyErr
+		}
+		return closeErr
+	}
+
+	dstDir, dstFileName := splitDestinationDirAndName(req.DstPath, req.ItemName)
+	dstTarget := makeFsTarget(req.DstRemote, dstDir)
+	fdst, err := fs.NewFs(ctx, dstTarget)
+	if err != nil {
+		return fmt.Errorf("failed to open destination %q: %w", dstTarget, err)
+	}
+
+	staged, err := os.Open(tmpPath)
+	if err != nil {
+		return err
+	}
+	defer staged.Close()
+
+	objInfo := object.NewStaticObjectInfo(dstFileName, time.Now(), written, true, nil, fdst)
+	if _, err := fdst.Put(ctx, staged, objInfo); err != nil {
+		return fmt.Errorf("failed to upload to destination %q: %w", dstTarget, err)
+	}
+	globalTransferManager.mu.Lock()
+	job.Bytes = written
+	if job.TotalBytes <= 0 {
+		job.TotalBytes = written
+	}
+	globalTransferManager.mu.Unlock()
+	return nil
+}
+
+func splitDestinationDirAndName(rawDstPath, fallbackName string) (string, string) {
+	trimmed := strings.TrimSpace(rawDstPath)
+	if trimmed == "" || strings.HasSuffix(trimmed, "/") {
+		return strings.Trim(trimmed, "/"), path.Base(strings.TrimSpace(fallbackName))
+	}
+	dir, file := path.Split(strings.Trim(trimmed, "/"))
+	dir = strings.Trim(dir, "/")
+	if file == "" {
+		file = path.Base(strings.TrimSpace(fallbackName))
+	}
+	return dir, file
+}

@@ -30,6 +30,10 @@ class CommanderActionBar extends ConsumerWidget {
     final srcState = ref.read(srcProvider);
     final dstState = ref.read(dstProvider);
 
+    if (srcState.isSharedMode || dstState.isSharedMode) {
+      return;
+    }
+
     final srcRemote = srcState.currentRemote ?? '';
     final dstRemote = dstState.currentRemote ?? '';
 
@@ -127,6 +131,10 @@ class CommanderActionBar extends ConsumerWidget {
 
     final hasLeftSelection = leftState.selectedCount > 0;
     final hasRightSelection = rightState.selectedCount > 0;
+    final canTransferLeftToRight =
+        !leftState.isSharedMode && !rightState.isSharedMode;
+    final canTransferRightToLeft =
+        !rightState.isSharedMode && !leftState.isSharedMode;
 
     final colorScheme = Theme.of(context).colorScheme;
 
@@ -176,12 +184,14 @@ class CommanderActionBar extends ConsumerWidget {
                 IconButton.filledTonal(
                   icon: const Icon(Icons.arrow_forward, size: 16),
                   tooltip: copyRightLabel,
-                  onPressed: () => _handleTransfer(
-                    context: context,
-                    ref: ref,
-                    isMove: false,
-                    leftToRight: true,
-                  ),
+                  onPressed: canTransferLeftToRight
+                      ? () => _handleTransfer(
+                            context: context,
+                            ref: ref,
+                            isMove: false,
+                            leftToRight: true,
+                          )
+                      : null,
                 )
               else
                 FilledButton.tonalIcon(
@@ -190,23 +200,27 @@ class CommanderActionBar extends ConsumerWidget {
                     copyRightLabel,
                     style: const TextStyle(fontSize: 12),
                   ),
-                  onPressed: () => _handleTransfer(
-                    context: context,
-                    ref: ref,
-                    isMove: false,
-                    leftToRight: true,
-                  ),
+                  onPressed: canTransferLeftToRight
+                      ? () => _handleTransfer(
+                            context: context,
+                            ref: ref,
+                            isMove: false,
+                            leftToRight: true,
+                          )
+                      : null,
                 ),
               if (isVeryCompact)
                 IconButton.outlined(
                   icon: const Icon(Icons.drive_file_move_outlined, size: 16),
                   tooltip: moveRightLabel,
-                  onPressed: () => _handleTransfer(
-                    context: context,
-                    ref: ref,
-                    isMove: true,
-                    leftToRight: true,
-                  ),
+                  onPressed: canTransferLeftToRight
+                      ? () => _handleTransfer(
+                            context: context,
+                            ref: ref,
+                            isMove: true,
+                            leftToRight: true,
+                          )
+                      : null,
                 )
               else
                 OutlinedButton.icon(
@@ -215,12 +229,14 @@ class CommanderActionBar extends ConsumerWidget {
                     moveRightLabel,
                     style: const TextStyle(fontSize: 12),
                   ),
-                  onPressed: () => _handleTransfer(
-                    context: context,
-                    ref: ref,
-                    isMove: true,
-                    leftToRight: true,
-                  ),
+                  onPressed: canTransferLeftToRight
+                      ? () => _handleTransfer(
+                            context: context,
+                            ref: ref,
+                            isMove: true,
+                            leftToRight: true,
+                          )
+                      : null,
                 ),
             ],
           );
@@ -254,12 +270,14 @@ class CommanderActionBar extends ConsumerWidget {
                 IconButton.outlined(
                   icon: const Icon(Icons.drive_file_move_rtl_outlined, size: 16),
                   tooltip: moveLeftLabel,
-                  onPressed: () => _handleTransfer(
-                    context: context,
-                    ref: ref,
-                    isMove: true,
-                    leftToRight: false,
-                  ),
+                  onPressed: canTransferRightToLeft
+                      ? () => _handleTransfer(
+                            context: context,
+                            ref: ref,
+                            isMove: true,
+                            leftToRight: false,
+                          )
+                      : null,
                 )
               else
                 OutlinedButton.icon(
@@ -268,23 +286,27 @@ class CommanderActionBar extends ConsumerWidget {
                     moveLeftLabel,
                     style: const TextStyle(fontSize: 12),
                   ),
-                  onPressed: () => _handleTransfer(
-                    context: context,
-                    ref: ref,
-                    isMove: true,
-                    leftToRight: false,
-                  ),
+                  onPressed: canTransferRightToLeft
+                      ? () => _handleTransfer(
+                            context: context,
+                            ref: ref,
+                            isMove: true,
+                            leftToRight: false,
+                          )
+                      : null,
                 ),
               if (isVeryCompact)
                 IconButton.filledTonal(
                   icon: const Icon(Icons.arrow_back, size: 16),
                   tooltip: copyLeftLabel,
-                  onPressed: () => _handleTransfer(
-                    context: context,
-                    ref: ref,
-                    isMove: false,
-                    leftToRight: false,
-                  ),
+                  onPressed: canTransferRightToLeft
+                      ? () => _handleTransfer(
+                            context: context,
+                            ref: ref,
+                            isMove: false,
+                            leftToRight: false,
+                          )
+                      : null,
                 )
               else
                 FilledButton.tonalIcon(
@@ -293,12 +315,14 @@ class CommanderActionBar extends ConsumerWidget {
                     copyLeftLabel,
                     style: const TextStyle(fontSize: 12),
                   ),
-                  onPressed: () => _handleTransfer(
-                    context: context,
-                    ref: ref,
-                    isMove: false,
-                    leftToRight: false,
-                  ),
+                  onPressed: canTransferRightToLeft
+                      ? () => _handleTransfer(
+                            context: context,
+                            ref: ref,
+                            isMove: false,
+                            leftToRight: false,
+                          )
+                      : null,
                 ),
             ],
           );

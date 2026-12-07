@@ -2842,4 +2842,69 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get thumbnailModeAlwaysDesc =>
       'Carga vistas previas ligeras (~15–30 KB) de fotos, PDF y medios en todas las conexiones, incluidos los datos móviles.';
+
+  @override
+  String get sharedWithMe => 'Compartido conmigo';
+
+  @override
+  String get sharedWithMeSection => 'Compartido conmigo';
+
+  @override
+  String sharedRemoteTitle(String remote) {
+    return '$remote · Compartido';
+  }
+
+  @override
+  String sharedByUser(String owner) {
+    return 'Compartido por $owner';
+  }
+
+  @override
+  String get sharedViewerBadge => 'Lector';
+
+  @override
+  String get sharedEditorBadge => 'Editor';
+
+  @override
+  String get sharedEmptyFolder =>
+      'No hay archivos ni carpetas compartidos contigo aquí';
+
+  @override
+  String get copyToMyCloud => 'Copiar a Mi Nube';
+
+  @override
+  String get copyToMyCloudDestinationLabel => 'Nube de destino';
+
+  @override
+  String get copyToMyCloudFolderHint =>
+      'Subcarpeta opcional (dejar vacío para la raíz)';
+
+  @override
+  String copyToMyCloudStarted(String item, String remote) {
+    return 'Copiando \"$item\" a $remote';
+  }
+
+  @override
+  String get openInWebApp => 'Abrir en la app web';
+
+  @override
+  String get openInBrowser => 'Abrir en el navegador';
+
+  @override
+  String get downloadAndOpenLocally => 'Descargar y abrir localmente';
+
+  @override
+  String get openInNativeWebAppsTitle => 'Abrir en apps web nativas';
+
+  @override
+  String get openInNativeWebAppsDesc =>
+      'Abre Documentos, Hojas, Presentaciones de Google y archivos de Microsoft Office directamente en Google Workspace o Microsoft 365 en tus nubes y en Compartido conmigo. Desactívalo para descargar o exportar localmente.';
+
+  @override
+  String get sharedDownloadNotSupported =>
+      'La descarga directa no está disponible para este elemento compartido. Abriendo en el navegador.';
+
+  @override
+  String get noDestinationCloudAvailable =>
+      'Conecta primero una cuenta en la nube para copiar archivos compartidos.';
 }
