@@ -13,6 +13,7 @@ import '../../providers/device_mounts_provider.dart';
 import '../../providers/favorites_provider.dart';
 import '../../providers/file_explorer_provider.dart';
 import '../../providers/search_provider.dart';
+import '../../providers/settings_provider.dart';
 import '../../services/file_opener_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/expandable_error_box.dart';
@@ -305,7 +306,7 @@ class HomeScreen extends ConsumerWidget {
                       maxCrossAxisExtent: 400,
                       crossAxisSpacing: 16,
                       mainAxisSpacing: 16,
-                      mainAxisExtent: anySupportsShared ? 276 : 225,
+                      mainAxisExtent: anySupportsShared ? 224 : 175,
                     ),
                     itemCount: state.remotes.length,
                     itemBuilder: (context, index) {
@@ -412,6 +413,11 @@ class HomeScreen extends ConsumerWidget {
                                   ),
                                   PopupMenuButton<String>(
                                     icon: const Icon(Icons.more_vert, size: 20),
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(
+                                      minWidth: 32,
+                                      minHeight: 36,
+                                    ),
                                     onSelected: (action) async {
                                       if (action == 'create_vault') {
                                         await _openAddCloudScreen(
@@ -449,6 +455,11 @@ class HomeScreen extends ConsumerWidget {
                                           await ref
                                               .read(favoritesProvider.notifier)
                                               .removeByRemote(remote.name);
+                                          await ref
+                                              .read(settingsProvider.notifier)
+                                              .pruneSearchDriveOverridesForRemote(
+                                                remote.name,
+                                              );
                                         }
                                       }
                                     },
@@ -570,7 +581,7 @@ class HomeScreen extends ConsumerWidget {
                                     ),
                                   ),
                                   if (remote.supportsShared) ...[
-                                    const SizedBox(height: 8),
+                                    const SizedBox(height: 6),
                                     SizedBox(
                                       width: double.infinity,
                                       child: OutlinedButton.icon(
