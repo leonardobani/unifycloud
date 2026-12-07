@@ -11,6 +11,7 @@
   <link rel="icon" type="image/png" href="assets/unifycloud-logo.png">
   <link rel="stylesheet" href="styles.css">
   <script src="nav.js" defer></script>
+  <script src="platform.js" defer></script>
 </head>
 <body>
   <a class="skip-link visually-hidden" href="#main-content">Skip to main content</a>
@@ -65,7 +66,7 @@
                 <polyline points="7 10 12 15 17 10"/>
                 <line x1="12" x2="12" y1="15" y2="3"/>
               </svg>
-              <span>Download v2.0</span>
+              <span id="hero-download-label">Download v2.0</span>
             </a>
             <a class="btn" href="#why-unifycloud">Why UnifyCloud?</a>
             <a class="btn" href="https://gitlab.com/leonardobani/unifycloud/-/wikis/home">Read the Wiki</a>
@@ -613,8 +614,10 @@
         <h2 id="download-heading">Download UnifyCloud</h2>
         <p class="muted">Official v2.0 binaries for <strong>Linux</strong> and <strong>Android</strong> are hosted directly on GitLab Releases with SHA-256 checksums. No account or telemetry required.</p>
 
+        <div id="platform-banner" class="platform-banner" role="region" aria-labelledby="platform-banner-title" hidden></div>
+
         <div class="download-grid">
-          <article class="card download-card download-card--showcase">
+          <article class="card download-card download-card--showcase" data-platform="linux">
             <div class="download-card-head">
               <h3 class="card-title">
                 <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -631,6 +634,7 @@
             <div class="download-actions">
               <a
                 class="btn btn-primary"
+                data-build="linux-flatpak"
                 href="https://gitlab.com/leonardobani/unifycloud/-/releases/permalink/latest/downloads/unifycloud-x86_64.flatpak"
               >
                 <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -642,6 +646,7 @@
               </a>
               <a
                 class="btn"
+                data-build="linux-tarball"
                 href="https://gitlab.com/leonardobani/unifycloud/-/releases/permalink/latest/downloads/unifycloud-linux-x64.tar.gz"
               >
                 <span>Portable Tarball (.tar.gz)</span>
@@ -651,14 +656,14 @@
             <div class="choice-box">
               <h4>Flatpak vs. Tarball — Which should I choose?</h4>
               <dl class="choice-list">
-                <div>
+                <div data-choice="linux-flatpak">
                   <dt>
                     <span>Flatpak (<code>unifycloud-x86_64.flatpak</code>)</span>
                     <span class="feature-tag">Recommended</span>
                   </dt>
                   <dd>Best for most users on Fedora, Ubuntu, Debian, Arch, openSUSE, Bazzite, or SteamOS. Sandboxed and self-contained with zero library version conflicts, automatic desktop menu integration, and preconfigured home/removable-media/Keyring portals.</dd>
                 </div>
-                <div>
+                <div data-choice="linux-tarball">
                   <dt><span>Portable Tarball (<code>unifycloud-linux-x64.tar.gz</code>)</span></dt>
                   <dd>Best if you don't use Flatpak, want an extract-and-run portable folder with no sandbox restrictions, or sync arbitrary system paths outside <code>$HOME</code> and <code>/run/media</code>. Requires system <code>gtk3</code>, <code>libsecret</code>, and <code>json-glib</code>.</dd>
                 </div>
@@ -693,7 +698,7 @@ flatpak install --user unifycloud-x86_64.flatpak</code></pre>
             </div>
           </article>
 
-          <article class="card download-card download-card--showcase">
+          <article class="card download-card download-card--showcase" data-platform="android">
             <div class="download-card-head">
               <h3 class="card-title">
                 <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -710,6 +715,7 @@ flatpak install --user unifycloud-x86_64.flatpak</code></pre>
             <div class="download-actions">
               <a
                 class="btn btn-primary"
+                data-build="android-arm64"
                 href="https://gitlab.com/leonardobani/unifycloud/-/releases/permalink/latest/downloads/unifycloud-android-arm64-v8a.apk"
               >
                 <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -721,18 +727,21 @@ flatpak install --user unifycloud-x86_64.flatpak</code></pre>
               </a>
               <a
                 class="btn"
+                data-build="android-universal"
                 href="https://gitlab.com/leonardobani/unifycloud/-/releases/permalink/latest/downloads/unifycloud-android-universal.apk"
               >
                 <span>Universal APK</span>
               </a>
               <a
                 class="btn"
+                data-build="android-armeabi"
                 href="https://gitlab.com/leonardobani/unifycloud/-/releases/permalink/latest/downloads/unifycloud-android-armeabi-v7a.apk"
               >
                 <span>Legacy 32-bit (armeabi-v7a)</span>
               </a>
               <a
                 class="btn"
+                data-build="android-x86_64"
                 href="https://gitlab.com/leonardobani/unifycloud/-/releases/permalink/latest/downloads/unifycloud-android-x86_64.apk"
               >
                 <span>x86_64 APK</span>
@@ -742,22 +751,22 @@ flatpak install --user unifycloud-x86_64.flatpak</code></pre>
             <div class="choice-box">
               <h4>arm64-v8a vs. Legacy vs. Universal — Which APK should I pick?</h4>
               <dl class="choice-list">
-                <div>
+                <div data-choice="android-arm64">
                   <dt>
                     <span><code>arm64-v8a</code> (~45 MB)</span>
                     <span class="feature-tag">Recommended</span>
                   </dt>
                   <dd>Best choice for almost all modern 64-bit Android smartphones and tablets (built within the last ~7 years). Smallest download and fastest install.</dd>
                 </div>
-                <div>
+                <div data-choice="android-armeabi">
                   <dt><span><code>armeabi-v7a</code> (~45 MB · Legacy 32-bit)</span></dt>
                   <dd>For older 32-bit Android phones and budget tablets—choose this if <code>arm64-v8a</code> shows &ldquo;App not installed&rdquo;.</dd>
                 </div>
-                <div>
+                <div data-choice="android-universal">
                   <dt><span>Universal APK (~95 MB · All CPUs)</span></dt>
                   <dd>Not sure which architecture your device uses, or sharing one APK across multiple devices? Bundles every CPU build in a single file so it works anywhere.</dd>
                 </div>
-                <div>
+                <div data-choice="android-x86_64">
                   <dt><span><code>x86_64</code> (~45 MB · Chromebooks &amp; Emulators)</span></dt>
                   <dd>Built for Intel/AMD ChromeOS Chromebooks, x86 Android tablets, and desktop Android emulators.</dd>
                 </div>
