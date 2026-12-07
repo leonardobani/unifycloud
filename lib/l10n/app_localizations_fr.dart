@@ -2923,4 +2923,40 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get noDestinationCloudAvailable =>
       'Connectez d\'abord un compte cloud pour copier des fichiers partagés.';
+
+  @override
+  String get defaultSearchScopeTitle =>
+      'Portée par défaut de la recherche globale';
+
+  @override
+  String get defaultSearchScopeDesc =>
+      'Choisissez les catégories et lecteurs inclus par défaut dans la recherche';
+
+  @override
+  String get defaultSearchScopeCategoryClouds => 'Clouds';
+
+  @override
+  String get defaultSearchScopeCategoryShared => 'Partagés';
+
+  @override
+  String get defaultSearchScopeCategoryLocal => 'Locaux';
+
+  @override
+  String get defaultSearchScopeNone => 'Aucun sélectionné';
+
+  @override
+  String defaultSearchScopeCustomOverrides(int count) {
+    return '$count personnalisé(s)';
+  }
+
+  @override
+  String get defaultSearchScopeDefaultOption => 'Portée par défaut';
+
+  @override
+  String get configureDefaultSearchScope => 'Configurer la portée par défaut';
+
+  @override
+  String scanningMultipleDrivesProgress(int count, int files, int dirs) {
+    return 'Analyse de $count lecteurs en parallèle… ($files fichiers, $dirs dossiers)';
+  }
 }

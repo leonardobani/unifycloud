@@ -805,5 +805,15 @@
   "openInNativeWebAppsTitle": "Abrir en apps web nativas",
   "openInNativeWebAppsDesc": "Abre Documentos, Hojas, Presentaciones de Google y archivos de Microsoft Office directamente en Google Workspace o Microsoft 365 en tus nubes y en Compartido conmigo. Desactívalo para descargar o exportar localmente.",
   "sharedDownloadNotSupported": "La descarga directa no está disponible para este elemento compartido. Abriendo en el navegador.",
-  "noDestinationCloudAvailable": "Conecta primero una cuenta en la nube para copiar archivos compartidos."
+  "noDestinationCloudAvailable": "Conecta primero una cuenta en la nube para copiar archivos compartidos.",
+  "defaultSearchScopeTitle": "Ámbito predeterminado de búsqueda global",
+  "defaultSearchScopeDesc": "Elige qué categorías y unidades se buscan de forma predeterminada",
+  "defaultSearchScopeCategoryClouds": "Nubes",
+  "defaultSearchScopeCategoryShared": "Compartidos",
+  "defaultSearchScopeCategoryLocal": "Locales",
+  "defaultSearchScopeNone": "Ninguno seleccionado",
+  "defaultSearchScopeCustomOverrides": "{count} personalizados",
+  "defaultSearchScopeDefaultOption": "Ámbito predeterminado",
+  "configureDefaultSearchScope": "Configurar ámbito predeterminado",
+  "scanningMultipleDrivesProgress": "Escaneando {count} unidades en paralelo… ({files} archivos, {dirs} carpetas)"
 }

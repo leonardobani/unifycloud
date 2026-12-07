@@ -4941,6 +4941,66 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Connect a cloud account first to copy shared files.'**
   String get noDestinationCloudAvailable;
+
+  /// Settings tile title for configuring which categories and individual drives are searched by default in Global Search.
+  ///
+  /// In en, this message translates to:
+  /// **'Default global search scope'**
+  String get defaultSearchScopeTitle;
+
+  /// Subtitle/description explaining default global search scope configuration.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose which categories and individual drives are searched by default'**
+  String get defaultSearchScopeDesc;
+
+  /// Short summary label for connected cloud accounts category in default global search scope.
+  ///
+  /// In en, this message translates to:
+  /// **'Clouds'**
+  String get defaultSearchScopeCategoryClouds;
+
+  /// Short summary label for Shared with me category in default global search scope.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared'**
+  String get defaultSearchScopeCategoryShared;
+
+  /// Short summary label for local device disks category in default global search scope.
+  ///
+  /// In en, this message translates to:
+  /// **'Local'**
+  String get defaultSearchScopeCategoryLocal;
+
+  /// Summary shown when no categories or drives are included in default global search scope.
+  ///
+  /// In en, this message translates to:
+  /// **'None selected'**
+  String get defaultSearchScopeNone;
+
+  /// Suffix indicating how many individual per-drive overrides are set in default global search scope.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} custom'**
+  String defaultSearchScopeCustomOverrides(int count);
+
+  /// Label for the default scope option in Global Search drive picker.
+  ///
+  /// In en, this message translates to:
+  /// **'Default scope'**
+  String get defaultSearchScopeDefaultOption;
+
+  /// Tooltip/button label to open default global search scope preferences.
+  ///
+  /// In en, this message translates to:
+  /// **'Configure default scope'**
+  String get configureDefaultSearchScope;
+
+  /// Live progress banner shown when Global Search is scanning multiple drives concurrently.
+  ///
+  /// In en, this message translates to:
+  /// **'Scanning {count} drives in parallel… ({files} files, {dirs} folders)'**
+  String scanningMultipleDrivesProgress(int count, int files, int dirs);
 }
 
 class _AppLocalizationsDelegate

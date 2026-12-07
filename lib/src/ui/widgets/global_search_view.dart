@@ -21,6 +21,7 @@ import '../../services/directory_cache_service.dart';
 import '../../services/file_opener_service.dart';
 import '../../services/rclone_service.dart';
 import '../../utils/url_utils.dart';
+import '../screens/settings/settings_shared_widgets.dart';
 import '../theme/app_theme.dart';
 import 'expandable_error_box.dart';
 import 'file_thumbnail.dart';
@@ -86,17 +87,55 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      CheckboxListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(
-                          l10n.allDrives,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        value: draft.isEmpty,
-                        onChanged: (_) {
-                          setDialogState(draft.clear);
-                        },
+                      Row(
+                        children: [
+                          Expanded(
+                            child: CheckboxListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(
+                                l10n.defaultSearchScopeDefaultOption,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              subtitle: Text(
+                                defaultSearchScopeSummary(
+                                  ref.read(settingsProvider),
+                                  l10n,
+                                ),
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                              value: draft.isEmpty,
+                              onChanged: (_) {
+                                setDialogState(draft.clear);
+                              },
+                            ),
+                          ),
+                          IconButton(
+                            key: const ValueKey(
+                              'global_search_configure_default_scope',
+                            ),
+                            icon: const Icon(Icons.tune_outlined, size: 18),
+                            tooltip: l10n.configureDefaultSearchScope,
+                            onPressed: () async {
+                              final saved = await showDefaultSearchScopeDialog(
+                                ctx,
+                                settings: ref.read(settingsProvider),
+                                notifier: ref.read(settingsProvider.notifier),
+                                remotes: remotes,
+                                mounts: mounts,
+                                l10n: l10n,
+                              );
+                              if (saved && ctx.mounted) {
+                                setDialogState(() {});
+                                if (draft.isEmpty) {
+                                  _maybeRerunSearch(ref);
+                                }
+                              }
+                            },
+                          ),
+                        ],
                       ),
                       if (remotes.isNotEmpty) ...[
                         const Divider(height: 12),
@@ -488,6 +527,7 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final searchState = ref.watch(searchProvider);
+    final settings = ref.watch(settingsProvider);
     final remotes = ref.watch(cloudAccountsProvider).remotes;
     final mounts = ref.watch(deviceMountsProvider).mounts;
     final theme = Theme.of(context);
@@ -495,7 +535,7 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
     final results = searchState.visibleResults;
     final selectedCount = searchState.selectedRemotes.length;
     final scopeLabel = selectedCount == 0
-        ? l10n.allDrives
+        ? defaultSearchScopeSummary(settings, l10n)
         : (selectedCount == 1
             ? _displayRemoteLabel(searchState.selectedRemotes.first, mounts, l10n)
             : l10n.selectedDrivesCount(selectedCount));
@@ -674,20 +714,36 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
               children: [
                 Expanded(
                   child: Text(
-                    searchState.currentRemote.isNotEmpty
-                        ? l10n.scanningProgress(
-                            _displayRemoteLabel(
-                              searchState.currentRemote,
-                              mounts,
-                              l10n,
-                            ),
+                    searchState.activeRemotes.length > 1
+                        ? l10n.scanningMultipleDrivesProgress(
+                            searchState.activeRemotes.length,
                             searchState.scannedFiles,
                             searchState.scannedDirs,
                           )
-                        : l10n.scanningAllProgress(
-                            searchState.scannedFiles,
-                            searchState.scannedDirs,
-                          ),
+                        : searchState.activeRemotes.length == 1
+                            ? l10n.scanningProgress(
+                                _displayRemoteLabel(
+                                  searchState.activeRemotes.first,
+                                  mounts,
+                                  l10n,
+                                ),
+                                searchState.scannedFiles,
+                                searchState.scannedDirs,
+                              )
+                            : searchState.currentRemote.isNotEmpty
+                                ? l10n.scanningProgress(
+                                    _displayRemoteLabel(
+                                      searchState.currentRemote,
+                                      mounts,
+                                      l10n,
+                                    ),
+                                    searchState.scannedFiles,
+                                    searchState.scannedDirs,
+                                  )
+                                : l10n.scanningAllProgress(
+                                    searchState.scannedFiles,
+                                    searchState.scannedDirs,
+                                  ),
                     style: TextStyle(
                       fontSize: 12,
                       color: colorScheme.onSurfaceVariant,

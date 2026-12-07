@@ -2,9 +2,13 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../l10n/app_localizations.dart';
+import '../../../models/cloud_models.dart';
+import '../../../models/device_mount.dart';
 import '../../../models/settings_models.dart';
+import '../../../models/shared_models.dart';
 import '../../../providers/settings_provider.dart';
 import '../../../utils/url_utils.dart';
+import '../../theme/app_theme.dart';
 
 const String settingsGitlabRepoUrl =
     'https://gitlab.com/leonardobani/unifycloud';
@@ -639,4 +643,290 @@ class _CustomNumericLimitDialogState extends State<CustomNumericLimitDialog> {
       ],
     );
   }
+}
+
+/// Builds a concise localized summary of the configured default Global Search scope.
+String defaultSearchScopeSummary(
+  AppSettings settings,
+  AppLocalizations l10n,
+) {
+  final categories = <String>[
+    if (settings.searchIncludeCloudsByDefault)
+      l10n.defaultSearchScopeCategoryClouds,
+    if (settings.searchIncludeSharedByDefault)
+      l10n.defaultSearchScopeCategoryShared,
+    if (settings.searchIncludeLocalByDefault)
+      l10n.defaultSearchScopeCategoryLocal,
+  ];
+  final overrideCount = settings.searchDefaultDriveOverrides.length;
+  if (categories.isEmpty && overrideCount == 0) {
+    return l10n.defaultSearchScopeNone;
+  }
+  final base = categories.isEmpty
+      ? l10n.defaultSearchScopeCustomOverrides(overrideCount)
+      : categories.join(', ');
+  if (categories.isNotEmpty && overrideCount > 0) {
+    return '$base • ${l10n.defaultSearchScopeCustomOverrides(overrideCount)}';
+  }
+  return base;
+}
+
+/// Dialog letting users configure which categories (Cloud Accounts, Shared with me,
+/// Local Device Disks) and individual drives are searched by default in Global Search.
+///
+/// Returns `true` if the user saved changes, `false` if cancelled.
+Future<bool> showDefaultSearchScopeDialog(
+  BuildContext context, {
+  required AppSettings settings,
+  required SettingsNotifier notifier,
+  required List<CloudRemote> remotes,
+  required List<DeviceMount> mounts,
+  required AppLocalizations l10n,
+}) async {
+  var includeClouds = settings.searchIncludeCloudsByDefault;
+  var includeShared = settings.searchIncludeSharedByDefault;
+  var includeLocal = settings.searchIncludeLocalByDefault;
+  final overrides = Map<String, bool>.from(settings.searchDefaultDriveOverrides);
+
+  final sharedCapableRemotes = remotes.where((r) => r.supportsShared).toList();
+  final cloudKeys = remotes.map((r) => r.name).toSet();
+  final sharedKeys =
+      sharedCapableRemotes.map((r) => SharedRemoteKey.forRemote(r.name)).toSet();
+  final mountKeys = mounts.map((m) => m.remoteName).toSet();
+
+  bool isCloudSelected(String name) => overrides[name] ?? includeClouds;
+  bool isSharedSelected(String name) =>
+      overrides[SharedRemoteKey.forRemote(name)] ?? includeShared;
+  bool isLocalSelected(String remoteName) =>
+      overrides[remoteName] ?? includeLocal;
+
+  void setDriveOverride(String key, bool newValue, bool categoryDefault) {
+    if (newValue == categoryDefault) {
+      overrides.remove(key);
+    } else {
+      overrides[key] = newValue;
+    }
+  }
+
+  final saved = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDialogState) {
+        final colorScheme = Theme.of(ctx).colorScheme;
+
+        Widget categoryHeader({
+          required Key switchKey,
+          required IconData icon,
+          required String title,
+          required bool value,
+          required ValueChanged<bool> onChanged,
+        }) {
+          return Row(
+            children: [
+              Icon(icon, size: 18, color: colorScheme.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                    color: colorScheme.primary,
+                  ),
+                ),
+              ),
+              Switch(
+                key: switchKey,
+                value: value,
+                onChanged: onChanged,
+              ),
+            ],
+          );
+        }
+
+        return AlertDialog(
+          title: Text(l10n.defaultSearchScopeTitle),
+          content: SizedBox(
+            width: 400,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 460),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l10n.defaultSearchScopeDesc,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+
+                    // 1. Connected Cloud Accounts category + per-drive toggles
+                    categoryHeader(
+                      switchKey: const ValueKey('default_search_category_clouds'),
+                      icon: Icons.cloud_outlined,
+                      title: l10n.cloudAccountsSection,
+                      value: includeClouds,
+                      onChanged: (val) {
+                        setDialogState(() {
+                          includeClouds = val;
+                          overrides.removeWhere(
+                            (k, _) =>
+                                cloudKeys.contains(k) ||
+                                (!SharedRemoteKey.isSharedRemote(k) &&
+                                    !k.startsWith(kDeviceMountRemotePrefix)),
+                          );
+                        });
+                      },
+                    ),
+                    for (final r in remotes)
+                      CheckboxListTile(
+                        key: ValueKey('default_search_drive_${r.name}'),
+                        dense: true,
+                        contentPadding: const EdgeInsets.only(left: 12),
+                        secondary: Icon(
+                          r.isCrypt
+                              ? Icons.lock_rounded
+                              : AppTheme.getProviderIcon(r.type, context: ctx),
+                          size: 18,
+                          color: r.isCrypt
+                              ? const Color(0xFF00BFA5)
+                              : AppTheme.getProviderColor(r.type),
+                        ),
+                        title: Text(r.name),
+                        value: isCloudSelected(r.name),
+                        onChanged: (checked) {
+                          if (checked == null) return;
+                          setDialogState(() {
+                            setDriveOverride(r.name, checked, includeClouds);
+                          });
+                        },
+                      ),
+
+                    const Divider(height: 16),
+
+                    // 2. Shared with me category + per-account toggles
+                    categoryHeader(
+                      switchKey: const ValueKey('default_search_category_shared'),
+                      icon: Icons.people_outline,
+                      title: l10n.sharedWithMeSection,
+                      value: includeShared,
+                      onChanged: (val) {
+                        setDialogState(() {
+                          includeShared = val;
+                          overrides.removeWhere(
+                            (k, _) =>
+                                sharedKeys.contains(k) ||
+                                SharedRemoteKey.isSharedRemote(k),
+                          );
+                        });
+                      },
+                    ),
+                    for (final r in sharedCapableRemotes)
+                      CheckboxListTile(
+                        key: ValueKey(
+                          'default_search_drive_${SharedRemoteKey.forRemote(r.name)}',
+                        ),
+                        dense: true,
+                        contentPadding: const EdgeInsets.only(left: 12),
+                        secondary: Icon(
+                          Icons.people_outline,
+                          size: 18,
+                          color: AppTheme.getProviderColor(r.type),
+                        ),
+                        title: Text(l10n.sharedRemoteTitle(r.name)),
+                        value: isSharedSelected(r.name),
+                        onChanged: (checked) {
+                          if (checked == null) return;
+                          setDialogState(() {
+                            setDriveOverride(
+                              SharedRemoteKey.forRemote(r.name),
+                              checked,
+                              includeShared,
+                            );
+                          });
+                        },
+                      ),
+
+                    const Divider(height: 16),
+
+                    // 3. Local Device Disks category + per-disk toggles
+                    categoryHeader(
+                      switchKey: const ValueKey('default_search_category_local'),
+                      icon: Icons.storage_outlined,
+                      title: l10n.deviceDisksSection,
+                      value: includeLocal,
+                      onChanged: (val) {
+                        setDialogState(() {
+                          includeLocal = val;
+                          overrides.removeWhere(
+                            (k, _) =>
+                                mountKeys.contains(k) ||
+                                k.startsWith(kDeviceMountRemotePrefix),
+                          );
+                        });
+                      },
+                    ),
+                    for (final m in mounts)
+                      CheckboxListTile(
+                        key: ValueKey('default_search_drive_${m.remoteName}'),
+                        dense: true,
+                        contentPadding: const EdgeInsets.only(left: 12),
+                        secondary: Icon(
+                          AppTheme.getMountIcon(m.kind, context: ctx),
+                          size: 18,
+                          color: AppTheme.getMountColor(m.kind),
+                        ),
+                        title: Text(m.label),
+                        subtitle: Text(
+                          m.mountPath,
+                          style: const TextStyle(fontSize: 11),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        value: isLocalSelected(m.remoteName),
+                        onChanged: (checked) {
+                          if (checked == null) return;
+                          setDialogState(() {
+                            setDriveOverride(
+                              m.remoteName,
+                              checked,
+                              includeLocal,
+                            );
+                          });
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              key: const ValueKey('default_search_scope_save_button'),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: Text(l10n.save),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+
+  if (saved == true) {
+    await notifier.setDefaultSearchScope(
+      includeClouds: includeClouds,
+      includeShared: includeShared,
+      includeLocal: includeLocal,
+      driveOverrides: overrides,
+    );
+    return true;
+  }
+  return false;
 }

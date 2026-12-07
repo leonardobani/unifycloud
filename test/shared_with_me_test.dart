@@ -9,6 +9,7 @@ import 'package:open_filex/open_filex.dart';
 import 'package:path/path.dart' as p;
 import 'package:unifycloud/l10n/l10n_extension.dart';
 import 'package:unifycloud/src/models/cloud_models.dart';
+import 'package:unifycloud/src/models/device_mount.dart';
 import 'package:unifycloud/src/models/favorite_item.dart';
 import 'package:unifycloud/src/models/search_models.dart';
 import 'package:unifycloud/src/models/settings_models.dart';
@@ -74,6 +75,7 @@ class _FakeSharedRcloneService extends Fake implements RcloneService {
   final List<SearchRequest> searchRequests = [];
 
   WebOpenUrlResult webUrlResponse = const WebOpenUrlResult();
+  SearchJobSnapshot? scriptedSearchStatus;
   bool writeTransferTargetFile = true;
   int _jobCounter = 0;
 
@@ -203,6 +205,9 @@ class _FakeSharedRcloneService extends Fake implements RcloneService {
 
   @override
   Future<SearchJobSnapshot> getSearchStatus(String jobId) async {
+    if (scriptedSearchStatus != null) {
+      return scriptedSearchStatus!.copyWith(jobId: jobId);
+    }
     return SearchJobSnapshot(
       jobId: jobId,
       status: SearchStatus.completed,
@@ -235,10 +240,11 @@ class _FakeCloudAccountsNotifier extends Notifier<CloudAccountsState>
 
 class _FakeDeviceMountsNotifier extends Notifier<DeviceMountsState>
     implements DeviceMountsNotifier {
-  _FakeDeviceMountsNotifier();
+  _FakeDeviceMountsNotifier([this._initial = const DeviceMountsState()]);
+  final DeviceMountsState _initial;
 
   @override
-  DeviceMountsState build() => const DeviceMountsState();
+  DeviceMountsState build() => _initial;
 
   @override
   Future<void> refresh() async {}
@@ -1003,6 +1009,315 @@ void main() {
       final webEntry = entries.firstWhere((e) => e.id == 'open_in_native_web_apps');
       expect(webEntry.section, SettingsSection.files);
       expect(webEntry.keywords, containsAll(['google', 'microsoft', 'web', 'onedrive']));
+      final scopeEntry = entries.firstWhere((e) => e.id == 'default_search_scope');
+      expect(scopeEntry.section, SettingsSection.files);
+      expect(scopeEntry.keywords, containsAll(['search', 'shared', 'local', 'clouds']));
+    });
+  });
+
+  group('Default Global Search Scope & Parallel Scanning Tests', () {
+    const remotes = [
+      CloudRemote(name: 'MyDrive', type: 'drive', supportsShared: true),
+      CloudRemote(name: 'WorkOneDrive', type: 'onedrive', supportsShared: true),
+      CloudRemote(name: 'BackupS3', type: 's3'),
+    ];
+    const mounts = [
+      DeviceMount(
+        id: 'home',
+        remoteName: '${kDeviceMountRemotePrefix}home',
+        label: 'Home Disk',
+        mountPath: '/home/user',
+        kind: DeviceMountKind.internal,
+      ),
+      DeviceMount(
+        id: 'usb',
+        remoteName: '${kDeviceMountRemotePrefix}usb',
+        label: 'USB Backup',
+        mountPath: '/media/usb',
+        kind: DeviceMountKind.usb,
+      ),
+    ];
+
+    test('AppSettings default search scope includes clouds + shared, excludes local, and supports per-drive overrides & JSON round-trip', () async {
+      const defaults = AppSettings();
+      expect(defaults.searchIncludeCloudsByDefault, isTrue);
+      expect(defaults.searchIncludeSharedByDefault, isTrue);
+      expect(defaults.searchIncludeLocalByDefault, isFalse);
+      expect(defaults.searchDefaultDriveOverrides, isEmpty);
+
+      // Default resolution: all clouds + all sharing-capable shared sources, NO local drives.
+      expect(
+        defaults.resolveDefaultSearchTargets(remotes: remotes, mounts: mounts),
+        unorderedEquals([
+          'MyDrive',
+          '__uc_shared__:MyDrive',
+          'WorkOneDrive',
+          '__uc_shared__:WorkOneDrive',
+          'BackupS3',
+        ]),
+      );
+
+      // Per-drive overrides: exclude BackupS3 & WorkOneDrive Shared, include Home Disk only.
+      final customized = defaults.copyWith(
+        searchDefaultDriveOverrides: const {
+          'BackupS3': false,
+          '__uc_shared__:WorkOneDrive': false,
+          '${kDeviceMountRemotePrefix}home': true,
+        },
+      );
+      expect(
+        customized.resolveDefaultSearchTargets(remotes: remotes, mounts: mounts),
+        unorderedEquals([
+          'MyDrive',
+          '__uc_shared__:MyDrive',
+          'WorkOneDrive',
+          '${kDeviceMountRemotePrefix}home',
+        ]),
+      );
+
+      // JSON round-trip preserves both category booleans and per-drive override map.
+      final roundTripped = AppSettings.fromJson(customized.toJson());
+      expect(roundTripped, equals(customized));
+      expect(roundTripped.searchIncludeLocalByDefault, isFalse);
+      expect(roundTripped.searchDefaultDriveOverrides['BackupS3'], isFalse);
+      expect(
+        roundTripped.searchDefaultDriveOverrides['${kDeviceMountRemotePrefix}home'],
+        isTrue,
+      );
+
+      // Pruning overrides on remote disconnect clears both regular and shared keys for that remote.
+      final storage = _InMemorySecureStorage();
+      final container = ProviderContainer(
+        overrides: [settingsStorageProvider.overrideWithValue(storage)],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(settingsProvider.notifier).setDefaultSearchScope(
+        driveOverrides: const {
+          'WorkOneDrive': false,
+          '__uc_shared__:WorkOneDrive': false,
+          '${kDeviceMountRemotePrefix}home': true,
+        },
+      );
+      await container
+          .read(settingsProvider.notifier)
+          .pruneSearchDriveOverridesForRemote('WorkOneDrive');
+      expect(
+        container.read(settingsProvider).searchDefaultDriveOverrides,
+        equals({'${kDeviceMountRemotePrefix}home': true}),
+      );
+    });
+
+    test('SearchNotifier uses default search scope (clouds + shared, no local) and honors all-excluded scope', () async {
+      final fakeRclone = _FakeSharedRcloneService();
+      final storage = _InMemorySecureStorage();
+      final container = ProviderContainer(
+        overrides: [
+          rcloneServiceProvider.overrideWithValue(fakeRclone),
+          settingsStorageProvider.overrideWithValue(storage),
+          cloudAccountsProvider.overrideWith(
+            () => _FakeCloudAccountsNotifier(
+              const CloudAccountsState(remotes: remotes),
+            ),
+          ),
+          deviceMountsProvider.overrideWith(
+            () => _FakeDeviceMountsNotifier(
+              const DeviceMountsState(mounts: mounts),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      // 1. Default search includes clouds + shared, excludes local mounts.
+      await container.read(searchProvider.notifier).startSearch(queryOverride: 'report');
+      expect(fakeRclone.searchRequests.length, 1);
+      expect(
+        fakeRclone.searchRequests.first.remotes,
+        unorderedEquals([
+          'MyDrive',
+          '__uc_shared__:MyDrive',
+          'WorkOneDrive',
+          '__uc_shared__:WorkOneDrive',
+          'BackupS3',
+        ]),
+      );
+
+      // 2. Enabling a single local mount + disabling shared category updates default search targets.
+      await container.read(settingsProvider.notifier).setDefaultSearchScope(
+        includeShared: false,
+        driveOverrides: const {'${kDeviceMountRemotePrefix}home': true},
+      );
+      await container.read(searchProvider.notifier).startSearch(queryOverride: 'report');
+      expect(fakeRclone.searchRequests.length, 2);
+      expect(
+        fakeRclone.searchRequests.last.remotes,
+        unorderedEquals([
+          'MyDrive',
+          'WorkOneDrive',
+          'BackupS3',
+          '${kDeviceMountRemotePrefix}home',
+        ]),
+      );
+
+      // 3. Excluding every category & drive completes immediately with 0 FFI calls.
+      await container.read(settingsProvider.notifier).setDefaultSearchScope(
+        includeClouds: false,
+        includeShared: false,
+        includeLocal: false,
+        driveOverrides: const {},
+      );
+      await container.read(searchProvider.notifier).startSearch(queryOverride: 'report');
+      expect(fakeRclone.searchRequests.length, 2);
+      expect(container.read(searchProvider).status, SearchStatus.completed);
+      expect(container.read(searchProvider).results, isEmpty);
+    });
+
+    testWidgets('FilesSettingsSection Default Search Scope dialog saves per-category and per-drive preferences', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1000, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final storage = _InMemorySecureStorage();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            settingsStorageProvider.overrideWithValue(storage),
+            cloudAccountsProvider.overrideWith(
+              () => _FakeCloudAccountsNotifier(
+                const CloudAccountsState(remotes: remotes),
+              ),
+            ),
+            deviceMountsProvider.overrideWith(
+              () => _FakeDeviceMountsNotifier(
+                const DeviceMountsState(mounts: mounts),
+              ),
+            ),
+          ],
+          child: const MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: SingleChildScrollView(child: FilesSettingsSection()),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Default summary shows Clouds, Shared (Local excluded by default).
+      expect(find.byKey(const ValueKey('settings_default_search_scope_tile')), findsOneWidget);
+      expect(find.text('Clouds, Shared'), findsOneWidget);
+
+      // Open default search scope dialog.
+      await tester.tap(find.byKey(const ValueKey('settings_default_search_scope_tile')));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.widget<Switch>(find.byKey(const ValueKey('default_search_category_clouds'))).value,
+        isTrue,
+      );
+      expect(
+        tester.widget<Switch>(find.byKey(const ValueKey('default_search_category_shared'))).value,
+        isTrue,
+      );
+      expect(
+        tester.widget<Switch>(find.byKey(const ValueKey('default_search_category_local'))).value,
+        isFalse,
+      );
+
+      // Uncheck BackupS3 (per-drive override = false) and check Home Disk (per-drive override = true).
+      await tester.tap(find.byKey(const ValueKey('default_search_drive_BackupS3')));
+      await tester.pumpAndSettle();
+
+      final homeMountCheckbox =
+          find.byKey(const ValueKey('default_search_drive_${kDeviceMountRemotePrefix}home'));
+      await tester.ensureVisible(homeMountCheckbox);
+      await tester.pumpAndSettle();
+      await tester.tap(homeMountCheckbox);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('default_search_scope_save_button')));
+      await tester.pumpAndSettle();
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(FilesSettingsSection)),
+      );
+      final saved = container.read(settingsProvider);
+      expect(saved.searchIncludeCloudsByDefault, isTrue);
+      expect(saved.searchIncludeSharedByDefault, isTrue);
+      expect(saved.searchIncludeLocalByDefault, isFalse);
+      expect(saved.searchDefaultDriveOverrides, equals({
+        'BackupS3': false,
+        '${kDeviceMountRemotePrefix}home': true,
+      }));
+      expect(find.text('Clouds, Shared • 2 custom'), findsOneWidget);
+    });
+
+    testWidgets('GlobalSearchView shows parallel multi-drive scanning banner when activeRemotes > 1', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1000, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final fakeRclone = _FakeSharedRcloneService()
+        ..scriptedSearchStatus = const SearchJobSnapshot(
+          jobId: 'search_parallel',
+          status: SearchStatus.running,
+          scannedFiles: 88,
+          scannedDirs: 12,
+          currentRemote: 'MyDrive',
+          activeRemotes: [
+            'MyDrive',
+            '__uc_shared__:MyDrive',
+            'WorkOneDrive',
+            '__uc_shared__:WorkOneDrive',
+          ],
+        );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            rcloneServiceProvider.overrideWithValue(fakeRclone),
+            cloudAccountsProvider.overrideWith(
+              () => _FakeCloudAccountsNotifier(
+                const CloudAccountsState(remotes: remotes),
+              ),
+            ),
+            deviceMountsProvider.overrideWith(
+              () => _FakeDeviceMountsNotifier(
+                const DeviceMountsState(mounts: mounts),
+              ),
+            ),
+            favoritesProvider.overrideWith(() => FavoritesNotifier(const [])),
+            settingsStorageProvider.overrideWithValue(_InMemorySecureStorage()),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: GlobalSearchView(
+                targetProvider: fileExplorerProvider,
+                onCloseSearch: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(GlobalSearchView)),
+      );
+      await container.read(searchProvider.notifier).startSearch(queryOverride: 'budget');
+      await tester.pump();
+
+      expect(
+        find.text('Scanning 4 drives in parallel… (88 files, 12 folders)'),
+        findsOneWidget,
+      );
+
+      // Cleanly cancel running search timer before widget disposal.
+      await container.read(searchProvider.notifier).clearSearch();
+      await tester.pump();
     });
   });
 }

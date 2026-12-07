@@ -2,7 +2,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../../l10n/app_localizations.dart';
+import '../../../../models/cloud_models.dart';
+import '../../../../models/device_mount.dart';
 import '../../../../models/settings_models.dart';
+import '../../../../providers/cloud_accounts_provider.dart';
+import '../../../../providers/device_mounts_provider.dart';
 import '../../../../providers/settings_provider.dart';
 import '../settings_shared_widgets.dart';
 
@@ -52,6 +56,32 @@ class FilesSettingsSection extends ConsumerWidget {
             secondary: const Icon(Icons.open_in_browser_outlined),
             value: settings.openInNativeWebApps,
             onChanged: notifier.setOpenInNativeWebApps,
+          ),
+          const Divider(height: 1),
+          ListTile(
+            key: const ValueKey('settings_default_search_scope_tile'),
+            leading: const Icon(Icons.manage_search_outlined),
+            title: Text(l10n.defaultSearchScopeTitle),
+            subtitle: Text(defaultSearchScopeSummary(settings, l10n)),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () {
+              var remotes = const <CloudRemote>[];
+              var mounts = const <DeviceMount>[];
+              try {
+                remotes = ref.read(cloudAccountsProvider).remotes;
+              } catch (_) {}
+              try {
+                mounts = ref.read(deviceMountsProvider).mounts;
+              } catch (_) {}
+              showDefaultSearchScopeDialog(
+                context,
+                settings: settings,
+                notifier: notifier,
+                remotes: remotes,
+                mounts: mounts,
+                l10n: l10n,
+              );
+            },
           ),
           const Divider(height: 1),
           SwitchListTile(

@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/settings_models.dart';
+import '../models/shared_models.dart';
 import '../services/desktop_autostart_service.dart';
 import '../services/file_opener_service.dart';
 import '../services/secure_config_service.dart';
@@ -258,6 +259,36 @@ class SettingsNotifier extends Notifier<AppSettings> {
   /// open in their native web apps by default across both normal and shared clouds.
   Future<void> setOpenInNativeWebApps(bool enabled) async {
     await _persist(state.copyWith(openInNativeWebApps: enabled));
+  }
+
+  /// Updates the default Global Search scope (per-category defaults and per-drive overrides).
+  Future<void> setDefaultSearchScope({
+    bool? includeClouds,
+    bool? includeShared,
+    bool? includeLocal,
+    Map<String, bool>? driveOverrides,
+  }) async {
+    await _persist(
+      state.copyWith(
+        searchIncludeCloudsByDefault: includeClouds,
+        searchIncludeSharedByDefault: includeShared,
+        searchIncludeLocalByDefault: includeLocal,
+        searchDefaultDriveOverrides: driveOverrides,
+      ),
+    );
+  }
+
+  /// Removes any saved per-drive search overrides associated with a disconnected [remoteName].
+  Future<void> pruneSearchDriveOverridesForRemote(String remoteName) async {
+    final sharedKey = SharedRemoteKey.forRemote(remoteName);
+    if (!state.searchDefaultDriveOverrides.containsKey(remoteName) &&
+        !state.searchDefaultDriveOverrides.containsKey(sharedKey)) {
+      return;
+    }
+    final updated = Map<String, bool>.from(state.searchDefaultDriveOverrides)
+      ..remove(remoteName)
+      ..remove(sharedKey);
+    await _persist(state.copyWith(searchDefaultDriveOverrides: updated));
   }
 
   /// Updates the action performed when long-pressing an item in Explorer.

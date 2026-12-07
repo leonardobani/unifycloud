@@ -2901,4 +2901,39 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get noDestinationCloudAvailable =>
       'Collega prima un account cloud per copiare i file condivisi.';
+
+  @override
+  String get defaultSearchScopeTitle => 'Ambito predefinito ricerca globale';
+
+  @override
+  String get defaultSearchScopeDesc =>
+      'Scegli quali categorie e unità cercare per impostazione predefinita';
+
+  @override
+  String get defaultSearchScopeCategoryClouds => 'Cloud';
+
+  @override
+  String get defaultSearchScopeCategoryShared => 'Condivisi';
+
+  @override
+  String get defaultSearchScopeCategoryLocal => 'Locali';
+
+  @override
+  String get defaultSearchScopeNone => 'Nessuno selezionato';
+
+  @override
+  String defaultSearchScopeCustomOverrides(int count) {
+    return '$count personalizzati';
+  }
+
+  @override
+  String get defaultSearchScopeDefaultOption => 'Ambito predefinito';
+
+  @override
+  String get configureDefaultSearchScope => 'Configura ambito predefinito';
+
+  @override
+  String scanningMultipleDrivesProgress(int count, int files, int dirs) {
+    return 'Scansione di $count unità in parallelo… ($files file, $dirs cartelle)';
+  }
 }

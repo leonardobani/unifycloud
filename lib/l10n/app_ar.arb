@@ -805,5 +805,15 @@
   "openInNativeWebAppsTitle": "الفتح في تطبيقات الويب الأصلية",
   "openInNativeWebAppsDesc": "افتح مستندات وجداول وعروض Google وملفات Microsoft Office مباشرة في تطبيقات الويب لـ Google Workspace أو Microsoft 365 عبر سحاباتك والملفات المشتركة معك. أوقف التشغيل للتنزيل أو التصدير محلياً.",
   "sharedDownloadNotSupported": "التنزيل المباشر غير متاح لهذا العنصر المشترك. سيتم فتحه في المتصفح بدلاً من ذلك.",
-  "noDestinationCloudAvailable": "اربط حساباً سحابياً أولاً لنسخ الملفات المشتركة."
+  "noDestinationCloudAvailable": "اربط حساباً سحابياً أولاً لنسخ الملفات المشتركة.",
+  "defaultSearchScopeTitle": "النطاق الافتراضي للبحث الشامل",
+  "defaultSearchScopeDesc": "اختر الفئات والأقراص الفردية التي يتم البحث فيها افتراضياً",
+  "defaultSearchScopeCategoryClouds": "السحابات",
+  "defaultSearchScopeCategoryShared": "المشتركة",
+  "defaultSearchScopeCategoryLocal": "المحلية",
+  "defaultSearchScopeNone": "لا يوجد تحديد",
+  "defaultSearchScopeCustomOverrides": "{count} مخصص",
+  "defaultSearchScopeDefaultOption": "النطاق الافتراضي",
+  "configureDefaultSearchScope": "إعداد النطاق الافتراضي",
+  "scanningMultipleDrivesProgress": "جارٍ فحص {count} محركات بالتوازي… ({files} ملف، {dirs} مجلد)"
 }

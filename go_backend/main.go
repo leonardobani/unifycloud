@@ -1852,7 +1852,6 @@ func ClearCompletedTransfersInternal() Response {
 // --- Global Cross-Cloud Search ---
 
 const defaultMaxSearchResults = 500
-const maxSearchRemoteConcurrency = 3
 const maxTerminalSearchJobs = 20
 
 var errMaxResultsReached = errors.New("max search results reached")
@@ -1885,6 +1884,7 @@ type SearchJobSnapshot struct {
 	ScannedFiles  int64      `json:"scanned_files"`
 	ScannedDirs   int64      `json:"scanned_dirs"`
 	CurrentRemote string     `json:"current_remote"`
+	ActiveRemotes []string   `json:"active_remotes,omitempty"`
 	Truncated     bool       `json:"truncated"`
 	TotalResults  int        `json:"total_results"`
 	Offset        int        `json:"offset"`
@@ -1900,6 +1900,7 @@ type searchJob struct {
 	scannedFiles  int64
 	scannedDirs   int64
 	currentRemote string
+	activeRemotes map[string]struct{}
 	truncated     bool
 	userCancelled bool
 	results       []FileItem
@@ -1924,6 +1925,11 @@ func (j *searchJob) snapshotSince(offset int) SearchJobSnapshot {
 	copy(resultsCopy, delta)
 	warningsCopy := make([]string, len(j.warnings))
 	copy(warningsCopy, j.warnings)
+	activeCopy := make([]string, 0, len(j.activeRemotes))
+	for r := range j.activeRemotes {
+		activeCopy = append(activeCopy, r)
+	}
+	sort.Strings(activeCopy)
 
 	return SearchJobSnapshot{
 		JobID:         j.jobID,
@@ -1931,6 +1937,7 @@ func (j *searchJob) snapshotSince(offset int) SearchJobSnapshot {
 		ScannedFiles:  atomic.LoadInt64(&j.scannedFiles),
 		ScannedDirs:   atomic.LoadInt64(&j.scannedDirs),
 		CurrentRemote: j.currentRemote,
+		ActiveRemotes: activeCopy,
 		Truncated:     j.truncated,
 		TotalResults:  total,
 		Offset:        offset,
@@ -2217,11 +2224,12 @@ func StartSearchInternal(requestJson string) Response {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	job := &searchJob{
-		jobID:    jobID,
-		status:   "running",
-		results:  make([]FileItem, 0),
-		warnings: make([]string, 0),
-		cancel:   cancel,
+		jobID:         jobID,
+		status:        "running",
+		activeRemotes: make(map[string]struct{}, len(targets)),
+		results:       make([]FileItem, 0),
+		warnings:      make([]string, 0),
+		cancel:        cancel,
 	}
 
 	globalSearchManager.mu.Lock()
@@ -2255,7 +2263,8 @@ func StartSearchInternal(requestJson string) Response {
 			return
 		}
 
-		sem := make(chan struct{}, maxSearchRemoteConcurrency)
+		// Start every target drive in parallel immediately with no artificial
+		// queue bottleneck so slow drives never delay faster clouds/mounts.
 		var wg sync.WaitGroup
 		var failedCount int64
 
@@ -2266,29 +2275,38 @@ func StartSearchInternal(requestJson string) Response {
 			wg.Add(1)
 			go func(rName string) {
 				defer wg.Done()
+				displayRemote := rName
+				if displayRemote == "" {
+					displayRemote = "local"
+				}
+
+				job.mu.Lock()
+				job.activeRemotes[displayRemote] = struct{}{}
+				job.currentRemote = displayRemote
+				job.mu.Unlock()
+
 				defer func() {
 					if r := recover(); r != nil {
 						atomic.AddInt64(&failedCount, 1)
 						job.mu.Lock()
-						job.warnings = append(job.warnings, fmt.Sprintf("%s: panic: %v", rName, r))
+						job.warnings = append(job.warnings, fmt.Sprintf("%s: panic: %v", displayRemote, r))
 						job.mu.Unlock()
 					}
+					job.mu.Lock()
+					delete(job.activeRemotes, displayRemote)
+					if job.currentRemote == displayRemote {
+						job.currentRemote = ""
+						for remaining := range job.activeRemotes {
+							job.currentRemote = remaining
+							break
+						}
+					}
+					job.mu.Unlock()
 				}()
 
-				select {
-				case sem <- struct{}{}:
-					defer func() { <-sem }()
-				case <-ctx.Done():
+				if ctx.Err() != nil {
 					return
 				}
-
-				job.mu.Lock()
-				if rName != "" {
-					job.currentRemote = rName
-				} else {
-					job.currentRemote = "local"
-				}
-				job.mu.Unlock()
 
 				if isSharedRemoteKey(rName) {
 					baseRemote := stripSharedRemotePrefix(rName)
@@ -2397,6 +2415,7 @@ func StartSearchInternal(requestJson string) Response {
 		job.mu.Lock()
 		defer job.mu.Unlock()
 		job.currentRemote = ""
+		job.activeRemotes = make(map[string]struct{})
 		job.cancel = nil
 		if job.userCancelled {
 			job.status = "cancelled"

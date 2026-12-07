@@ -2890,4 +2890,40 @@ class AppLocalizationsPl extends AppLocalizations {
   @override
   String get noDestinationCloudAvailable =>
       'Najpierw połącz konto w chmurze, aby kopiować udostępnione pliki.';
+
+  @override
+  String get defaultSearchScopeTitle =>
+      'Domyślny zakres wyszukiwania globalnego';
+
+  @override
+  String get defaultSearchScopeDesc =>
+      'Wybierz kategorie i poszczególne dyski przeszukiwane domyślnie';
+
+  @override
+  String get defaultSearchScopeCategoryClouds => 'Chmury';
+
+  @override
+  String get defaultSearchScopeCategoryShared => 'Udostępnione';
+
+  @override
+  String get defaultSearchScopeCategoryLocal => 'Lokalne';
+
+  @override
+  String get defaultSearchScopeNone => 'Nic nie wybrano';
+
+  @override
+  String defaultSearchScopeCustomOverrides(int count) {
+    return '$count niestand.';
+  }
+
+  @override
+  String get defaultSearchScopeDefaultOption => 'Domyślny zakres';
+
+  @override
+  String get configureDefaultSearchScope => 'Konfiguruj domyślny zakres';
+
+  @override
+  String scanningMultipleDrivesProgress(int count, int files, int dirs) {
+    return 'Skanowanie $count dysków równolegle… ($files plików, $dirs folderów)';
+  }
 }

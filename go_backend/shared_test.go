@@ -2,11 +2,13 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -604,5 +606,109 @@ func TestGlobalSearch_SharedVirtualRemotesOnly(t *testing.T) {
 	hit := snap.Results[0]
 	if hit.Remote != sharedRemotePrefix+"test_search_gdrive" || hit.Path != "Taxes/Invoice_2026.pdf" || hit.ID != "inv_1" || hit.SharedBy != "Accountant" {
 		t.Fatalf("unexpected shared search hit: %+v", hit)
+	}
+}
+
+func TestGlobalSearch_AllDrivesStartInParallel(t *testing.T) {
+	const driveCount = 5
+	arrived := make(chan struct{}, driveCount)
+	release := make(chan struct{})
+	var inFlight int64
+	var maxInFlight int64
+
+	driveSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cur := atomic.AddInt64(&inFlight, 1)
+		for {
+			prev := atomic.LoadInt64(&maxInFlight)
+			if cur <= prev || atomic.CompareAndSwapInt64(&maxInFlight, prev, cur) {
+				break
+			}
+		}
+		arrived <- struct{}{}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+			atomic.AddInt64(&inFlight, -1)
+			return
+		}
+		atomic.AddInt64(&inFlight, -1)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"files": []map[string]interface{}{
+				{
+					"id":       "f_parallel",
+					"name":     "ParallelMatch.pdf",
+					"mimeType": "application/pdf",
+					"size":     "128",
+				},
+			},
+		})
+	}))
+	defer driveSrv.Close()
+
+	prevDrive := driveAPIBaseURL
+	driveAPIBaseURL = driveSrv.URL
+	defer func() { driveAPIBaseURL = prevDrive }()
+
+	mem := ensureMemStorageInstalled()
+	targets := make([]string, 0, driveCount)
+	for i := 0; i < driveCount; i++ {
+		name := fmt.Sprintf("test_parallel_drv_%d", i)
+		mem.ReplaceSection(name, map[string]string{
+			"type":  "drive",
+			"token": validTestOAuthTokenJSON(),
+		})
+		defer mem.DeleteSection(name)
+		targets = append(targets, sharedRemotePrefix+name)
+	}
+
+	reqJSON, _ := json.Marshal(SearchRequest{
+		Remotes:     targets,
+		Query:       "ParallelMatch",
+		MinSize:     -1,
+		MaxSize:     -1,
+		IncludeDirs: false,
+	})
+	startResp := StartSearchInternal(string(reqJSON))
+	if !startResp.Success {
+		t.Fatalf("StartSearchInternal failed: %s", startResp.Error)
+	}
+	jobID := startResp.Data.(SearchStartResponse).JobID
+
+	// Wait until ALL 5 drives are actively in-flight simultaneously (would deadlock if capped at 3).
+	deadline := time.After(5 * time.Second)
+	for i := 0; i < driveCount; i++ {
+		select {
+		case <-arrived:
+		case <-deadline:
+			close(release)
+			t.Fatalf("timed out waiting for all %d drives to start in parallel (arrived=%d, maxInFlight=%d)", driveCount, i, atomic.LoadInt64(&maxInFlight))
+		}
+	}
+
+	// Verify snapshot reports all 5 active remotes while scanning.
+	midResp := GetSearchStatusInternal(jobID)
+	if !midResp.Success {
+		close(release)
+		t.Fatalf("GetSearchStatusInternal failed: %s", midResp.Error)
+	}
+	midSnap := midResp.Data.(SearchJobSnapshot)
+	if len(midSnap.ActiveRemotes) != driveCount {
+		close(release)
+		t.Fatalf("expected %d active_remotes while scanning, got %d (%v)", driveCount, len(midSnap.ActiveRemotes), midSnap.ActiveRemotes)
+	}
+
+	close(release)
+	finalSnap := waitForSharedSearchDone(t, jobID)
+	if finalSnap.Status != "completed" {
+		t.Fatalf("expected completed status, got %+v", finalSnap)
+	}
+	if len(finalSnap.Results) != driveCount {
+		t.Fatalf("expected %d results from parallel drives, got %d", driveCount, len(finalSnap.Results))
+	}
+	if len(finalSnap.ActiveRemotes) != 0 {
+		t.Fatalf("expected 0 active_remotes after completion, got %v", finalSnap.ActiveRemotes)
+	}
+	if got := atomic.LoadInt64(&maxInFlight); got < driveCount {
+		t.Fatalf("expected maxInFlight >= %d, got %d", driveCount, got)
 	}
 }

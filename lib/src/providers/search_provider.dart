@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/cloud_models.dart';
+import '../models/device_mount.dart';
 import '../models/search_models.dart';
 import '../services/rclone_service.dart';
 import 'cloud_accounts_provider.dart';
@@ -140,6 +141,7 @@ class GlobalSearchState {
     this.scannedFiles = 0,
     this.scannedDirs = 0,
     this.currentRemote = '',
+    this.activeRemotes = const [],
     this.truncated = false,
     this.results = const [],
     this.warnings = const [],
@@ -166,6 +168,7 @@ class GlobalSearchState {
   final int scannedFiles;
   final int scannedDirs;
   final String currentRemote;
+  final List<String> activeRemotes;
   final bool truncated;
   final List<CloudItem> results;
   final List<String> warnings;
@@ -211,6 +214,7 @@ class GlobalSearchState {
     int? scannedFiles,
     int? scannedDirs,
     String? currentRemote,
+    List<String>? activeRemotes,
     bool? truncated,
     List<CloudItem>? results,
     List<String>? warnings,
@@ -233,6 +237,7 @@ class GlobalSearchState {
       scannedFiles: scannedFiles ?? this.scannedFiles,
       scannedDirs: scannedDirs ?? this.scannedDirs,
       currentRemote: currentRemote ?? this.currentRemote,
+      activeRemotes: activeRemotes ?? this.activeRemotes,
       truncated: truncated ?? this.truncated,
       results: results ?? this.results,
       warnings: warnings ?? this.warnings,
@@ -397,6 +402,7 @@ class SearchNotifier extends Notifier<GlobalSearchState> {
       scannedFiles: 0,
       scannedDirs: 0,
       currentRemote: '',
+      activeRemotes: const [],
       truncated: false,
       results: const [],
       warnings: const [],
@@ -404,21 +410,44 @@ class SearchNotifier extends Notifier<GlobalSearchState> {
     );
 
     final List<String> targetRemotes;
+    var hasKnownSources = false;
     if (current.selectedRemotes.isNotEmpty) {
       targetRemotes = current.selectedRemotes.toList();
     } else {
-      final combined = <String>{};
+      var remotes = const <CloudRemote>[];
+      var mounts = const <DeviceMount>[];
       try {
-        for (final r in ref.read(cloudAccountsProvider).remotes) {
-          combined.add(r.name);
-        }
+        remotes = ref.read(cloudAccountsProvider).remotes;
       } catch (_) {}
       try {
-        for (final m in ref.read(deviceMountsProvider).mounts) {
-          combined.add(m.remoteName);
-        }
+        mounts = ref.read(deviceMountsProvider).mounts;
       } catch (_) {}
-      targetRemotes = combined.toList();
+      hasKnownSources = remotes.isNotEmpty || mounts.isNotEmpty;
+      final settings = ref.read(settingsProvider);
+      targetRemotes = settings.resolveDefaultSearchTargets(
+        remotes: remotes,
+        mounts: mounts,
+      );
+    }
+
+    if (current.selectedRemotes.isEmpty &&
+        hasKnownSources &&
+        targetRemotes.isEmpty) {
+      _isRunning = false;
+      state = state.copyWith(
+        isStarting: false,
+        activeJobId: () => 'empty_scope_$generation',
+        status: () => SearchStatus.completed,
+        scannedFiles: 0,
+        scannedDirs: 0,
+        currentRemote: '',
+        activeRemotes: const [],
+        truncated: false,
+        results: const [],
+        warnings: const [],
+        error: () => null,
+      );
+      return;
     }
 
     final request = SearchRequest(
@@ -499,6 +528,7 @@ class SearchNotifier extends Notifier<GlobalSearchState> {
         scannedFiles: snapshot.scannedFiles,
         scannedDirs: snapshot.scannedDirs,
         currentRemote: snapshot.currentRemote,
+        activeRemotes: snapshot.activeRemotes,
         truncated: snapshot.truncated,
         results: mergedResults,
         warnings: snapshot.warnings,
@@ -549,6 +579,7 @@ class SearchNotifier extends Notifier<GlobalSearchState> {
         scannedFiles: snapshot.scannedFiles,
         scannedDirs: snapshot.scannedDirs,
         currentRemote: '',
+        activeRemotes: const [],
         truncated: snapshot.truncated,
         results: snapshot.results,
         warnings: snapshot.warnings,
@@ -560,6 +591,7 @@ class SearchNotifier extends Notifier<GlobalSearchState> {
         isStarting: false,
         status: () => SearchStatus.cancelled,
         currentRemote: '',
+        activeRemotes: const [],
       );
     }
   }
@@ -583,6 +615,7 @@ class SearchNotifier extends Notifier<GlobalSearchState> {
       scannedFiles: 0,
       scannedDirs: 0,
       currentRemote: '',
+      activeRemotes: const [],
       truncated: false,
       results: const [],
       warnings: const [],

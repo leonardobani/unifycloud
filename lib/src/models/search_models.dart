@@ -78,6 +78,7 @@ class SearchJobSnapshot {
     this.scannedFiles = 0,
     this.scannedDirs = 0,
     this.currentRemote = '',
+    this.activeRemotes = const [],
     this.truncated = false,
     this.totalResults,
     this.offset = 0,
@@ -89,6 +90,7 @@ class SearchJobSnapshot {
   factory SearchJobSnapshot.fromJson(Map<String, dynamic> json) {
     final rawResults = json['results'] as List<dynamic>? ?? const [];
     final rawWarnings = json['warnings'] as List<dynamic>? ?? const [];
+    final rawActiveRemotes = json['active_remotes'] as List<dynamic>? ?? const [];
     final parsedResults = rawResults
         .whereType<Map<String, dynamic>>()
         .map(CloudItem.fromJson)
@@ -100,6 +102,7 @@ class SearchJobSnapshot {
       scannedFiles: (json['scanned_files'] as num?)?.toInt() ?? 0,
       scannedDirs: (json['scanned_dirs'] as num?)?.toInt() ?? 0,
       currentRemote: json['current_remote'] as String? ?? '',
+      activeRemotes: rawActiveRemotes.map((e) => e.toString()).toList(),
       truncated: json['truncated'] as bool? ?? false,
       totalResults: (json['total_results'] as num?)?.toInt(),
       offset: (json['offset'] as num?)?.toInt() ?? 0,
@@ -114,6 +117,7 @@ class SearchJobSnapshot {
   final int scannedFiles;
   final int scannedDirs;
   final String currentRemote;
+  final List<String> activeRemotes;
   final bool truncated;
   final int? totalResults;
   final int offset;
@@ -127,6 +131,7 @@ class SearchJobSnapshot {
     int? scannedFiles,
     int? scannedDirs,
     String? currentRemote,
+    List<String>? activeRemotes,
     bool? truncated,
     int? totalResults,
     int? offset,
@@ -140,6 +145,7 @@ class SearchJobSnapshot {
       scannedFiles: scannedFiles ?? this.scannedFiles,
       scannedDirs: scannedDirs ?? this.scannedDirs,
       currentRemote: currentRemote ?? this.currentRemote,
+      activeRemotes: activeRemotes ?? this.activeRemotes,
       truncated: truncated ?? this.truncated,
       totalResults: totalResults ?? this.totalResults,
       offset: offset ?? this.offset,

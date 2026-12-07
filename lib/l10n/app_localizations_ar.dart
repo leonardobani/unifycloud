@@ -2876,4 +2876,39 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get noDestinationCloudAvailable =>
       'اربط حساباً سحابياً أولاً لنسخ الملفات المشتركة.';
+
+  @override
+  String get defaultSearchScopeTitle => 'النطاق الافتراضي للبحث الشامل';
+
+  @override
+  String get defaultSearchScopeDesc =>
+      'اختر الفئات والأقراص الفردية التي يتم البحث فيها افتراضياً';
+
+  @override
+  String get defaultSearchScopeCategoryClouds => 'السحابات';
+
+  @override
+  String get defaultSearchScopeCategoryShared => 'المشتركة';
+
+  @override
+  String get defaultSearchScopeCategoryLocal => 'المحلية';
+
+  @override
+  String get defaultSearchScopeNone => 'لا يوجد تحديد';
+
+  @override
+  String defaultSearchScopeCustomOverrides(int count) {
+    return '$count مخصص';
+  }
+
+  @override
+  String get defaultSearchScopeDefaultOption => 'النطاق الافتراضي';
+
+  @override
+  String get configureDefaultSearchScope => 'إعداد النطاق الافتراضي';
+
+  @override
+  String scanningMultipleDrivesProgress(int count, int files, int dirs) {
+    return 'جارٍ فحص $count محركات بالتوازي… ($files ملف، $dirs مجلد)';
+  }
 }

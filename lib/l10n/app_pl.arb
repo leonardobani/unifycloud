@@ -805,5 +805,15 @@
   "openInNativeWebAppsTitle": "Otwieraj w natywnych aplikacjach webowych",
   "openInNativeWebAppsDesc": "Otwiera dokumenty Google (Docs, Sheets, Slides) oraz pliki Microsoft Office bezpośrednio w aplikacjach webowych Google Workspace lub Microsoft 365 na Twoich dyskach i w Udostępnionych. Wyłącz, aby pobierać lub eksportować lokalnie.",
   "sharedDownloadNotSupported": "Bezpośrednie pobieranie nie jest dostępne dla tego udostępnionego elementu. Otwieranie w przeglądarce.",
-  "noDestinationCloudAvailable": "Najpierw połącz konto w chmurze, aby kopiować udostępnione pliki."
+  "noDestinationCloudAvailable": "Najpierw połącz konto w chmurze, aby kopiować udostępnione pliki.",
+  "defaultSearchScopeTitle": "Domyślny zakres wyszukiwania globalnego",
+  "defaultSearchScopeDesc": "Wybierz kategorie i poszczególne dyski przeszukiwane domyślnie",
+  "defaultSearchScopeCategoryClouds": "Chmury",
+  "defaultSearchScopeCategoryShared": "Udostępnione",
+  "defaultSearchScopeCategoryLocal": "Lokalne",
+  "defaultSearchScopeNone": "Nic nie wybrano",
+  "defaultSearchScopeCustomOverrides": "{count} niestand.",
+  "defaultSearchScopeDefaultOption": "Domyślny zakres",
+  "configureDefaultSearchScope": "Konfiguruj domyślny zakres",
+  "scanningMultipleDrivesProgress": "Skanowanie {count} dysków równolegle… ({files} plików, {dirs} folderów)"
 }

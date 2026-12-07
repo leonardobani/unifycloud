@@ -3967,5 +3967,61 @@
   "noDestinationCloudAvailable": "Connect a cloud account first to copy shared files.",
   "@noDestinationCloudAvailable": {
     "description": "Shown when trying to copy a shared file to a cloud but no writable destination cloud is configured."
+  },
+  "defaultSearchScopeTitle": "Default global search scope",
+  "@defaultSearchScopeTitle": {
+    "description": "Settings tile title for configuring which categories and individual drives are searched by default in Global Search."
+  },
+  "defaultSearchScopeDesc": "Choose which categories and individual drives are searched by default",
+  "@defaultSearchScopeDesc": {
+    "description": "Subtitle/description explaining default global search scope configuration."
+  },
+  "defaultSearchScopeCategoryClouds": "Clouds",
+  "@defaultSearchScopeCategoryClouds": {
+    "description": "Short summary label for connected cloud accounts category in default global search scope."
+  },
+  "defaultSearchScopeCategoryShared": "Shared",
+  "@defaultSearchScopeCategoryShared": {
+    "description": "Short summary label for Shared with me category in default global search scope."
+  },
+  "defaultSearchScopeCategoryLocal": "Local",
+  "@defaultSearchScopeCategoryLocal": {
+    "description": "Short summary label for local device disks category in default global search scope."
+  },
+  "defaultSearchScopeNone": "None selected",
+  "@defaultSearchScopeNone": {
+    "description": "Summary shown when no categories or drives are included in default global search scope."
+  },
+  "defaultSearchScopeCustomOverrides": "{count} custom",
+  "@defaultSearchScopeCustomOverrides": {
+    "description": "Suffix indicating how many individual per-drive overrides are set in default global search scope.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "defaultSearchScopeDefaultOption": "Default scope",
+  "@defaultSearchScopeDefaultOption": {
+    "description": "Label for the default scope option in Global Search drive picker."
+  },
+  "configureDefaultSearchScope": "Configure default scope",
+  "@configureDefaultSearchScope": {
+    "description": "Tooltip/button label to open default global search scope preferences."
+  },
+  "scanningMultipleDrivesProgress": "Scanning {count} drives in parallel… ({files} files, {dirs} folders)",
+  "@scanningMultipleDrivesProgress": {
+    "description": "Live progress banner shown when Global Search is scanning multiple drives concurrently.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "files": {
+        "type": "int"
+      },
+      "dirs": {
+        "type": "int"
+      }
+    }
   }
 }

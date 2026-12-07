@@ -1,6 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'cloud_models.dart';
+import 'device_mount.dart';
+import 'shared_models.dart';
+
 /// Color preset / visual theme style for UnifyCloud.
 enum AppThemePreset {
   /// Default theme derived from the UnifyCloud logo palette.
@@ -101,6 +105,10 @@ class AppSettings {
     this.previewCacheMaxAgeHours = 24,
     this.previewCacheMaxSizeMb = 250,
     this.openInNativeWebApps = true,
+    this.searchIncludeCloudsByDefault = true,
+    this.searchIncludeSharedByDefault = true,
+    this.searchIncludeLocalByDefault = false,
+    this.searchDefaultDriveOverrides = const {},
   });
 
   static const int minPreviewCacheAgeHours = 1;
@@ -189,6 +197,18 @@ class AppSettings {
       sidebarShortcuts = const <SidebarShortcut>{};
     }
 
+    final Map<String, bool> searchOverrides = {};
+    final rawSearchOverrides = json['search_default_drive_overrides'];
+    if (rawSearchOverrides is Map) {
+      for (final entry in rawSearchOverrides.entries) {
+        final key = entry.key?.toString().trim() ?? '';
+        final val = entry.value;
+        if (key.isNotEmpty && val is bool) {
+          searchOverrides[key] = val;
+        }
+      }
+    }
+
     return AppSettings(
       themeMode: mode,
       themePreset: preset,
@@ -220,6 +240,13 @@ class AppSettings {
       previewCacheMaxAgeHours: clampedAgeHours,
       previewCacheMaxSizeMb: clampedSizeMb,
       openInNativeWebApps: json['open_in_native_web_apps'] as bool? ?? true,
+      searchIncludeCloudsByDefault:
+          json['search_include_clouds_by_default'] as bool? ?? true,
+      searchIncludeSharedByDefault:
+          json['search_include_shared_by_default'] as bool? ?? true,
+      searchIncludeLocalByDefault:
+          json['search_include_local_by_default'] as bool? ?? false,
+      searchDefaultDriveOverrides: Map<String, bool>.unmodifiable(searchOverrides),
     );
   }
   final ThemeMode themeMode;
@@ -247,6 +274,51 @@ class AppSettings {
   final int previewCacheMaxAgeHours;
   final int previewCacheMaxSizeMb;
   final bool openInNativeWebApps;
+  final bool searchIncludeCloudsByDefault;
+  final bool searchIncludeSharedByDefault;
+  final bool searchIncludeLocalByDefault;
+  final Map<String, bool> searchDefaultDriveOverrides;
+
+  /// Whether connected cloud remote [remoteName] is included in the default global search scope.
+  bool isCloudIncludedInDefaultSearch(String remoteName) {
+    return searchDefaultDriveOverrides[remoteName] ??
+        searchIncludeCloudsByDefault;
+  }
+
+  /// Whether [remoteName]'s "Shared with me" source is included in the default global search scope.
+  bool isSharedIncludedInDefaultSearch(String remoteName) {
+    return searchDefaultDriveOverrides[SharedRemoteKey.forRemote(remoteName)] ??
+        searchIncludeSharedByDefault;
+  }
+
+  /// Whether local device disk [mountRemoteName] is included in the default global search scope.
+  bool isLocalIncludedInDefaultSearch(String mountRemoteName) {
+    return searchDefaultDriveOverrides[mountRemoteName] ??
+        searchIncludeLocalByDefault;
+  }
+
+  /// Resolves the ordered list of target remote keys searched when no per-search
+  /// drive override is active in Global Search.
+  List<String> resolveDefaultSearchTargets({
+    required List<CloudRemote> remotes,
+    required List<DeviceMount> mounts,
+  }) {
+    final targets = <String>{};
+    for (final r in remotes) {
+      if (isCloudIncludedInDefaultSearch(r.name)) {
+        targets.add(r.name);
+      }
+      if (r.supportsShared && isSharedIncludedInDefaultSearch(r.name)) {
+        targets.add(SharedRemoteKey.forRemote(r.name));
+      }
+    }
+    for (final m in mounts) {
+      if (isLocalIncludedInDefaultSearch(m.remoteName)) {
+        targets.add(m.remoteName);
+      }
+    }
+    return targets.toList();
+  }
 
   static const Set<String> supportedLanguageCodes = {
     'en',
@@ -300,6 +372,10 @@ class AppSettings {
     int? previewCacheMaxAgeHours,
     int? previewCacheMaxSizeMb,
     bool? openInNativeWebApps,
+    bool? searchIncludeCloudsByDefault,
+    bool? searchIncludeSharedByDefault,
+    bool? searchIncludeLocalByDefault,
+    Map<String, bool>? searchDefaultDriveOverrides,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
@@ -348,6 +424,15 @@ class AppSettings {
             )
           : this.previewCacheMaxSizeMb,
       openInNativeWebApps: openInNativeWebApps ?? this.openInNativeWebApps,
+      searchIncludeCloudsByDefault:
+          searchIncludeCloudsByDefault ?? this.searchIncludeCloudsByDefault,
+      searchIncludeSharedByDefault:
+          searchIncludeSharedByDefault ?? this.searchIncludeSharedByDefault,
+      searchIncludeLocalByDefault:
+          searchIncludeLocalByDefault ?? this.searchIncludeLocalByDefault,
+      searchDefaultDriveOverrides: searchDefaultDriveOverrides != null
+          ? Map<String, bool>.unmodifiable(searchDefaultDriveOverrides)
+          : this.searchDefaultDriveOverrides,
     );
   }
 
@@ -378,6 +463,10 @@ class AppSettings {
       'preview_cache_max_age_hours': previewCacheMaxAgeHours,
       'preview_cache_max_size_mb': previewCacheMaxSizeMb,
       'open_in_native_web_apps': openInNativeWebApps,
+      'search_include_clouds_by_default': searchIncludeCloudsByDefault,
+      'search_include_shared_by_default': searchIncludeSharedByDefault,
+      'search_include_local_by_default': searchIncludeLocalByDefault,
+      'search_default_drive_overrides': searchDefaultDriveOverrides,
     };
   }
 
@@ -409,7 +498,14 @@ class AppSettings {
         other.previewCacheEvictionMode == previewCacheEvictionMode &&
         other.previewCacheMaxAgeHours == previewCacheMaxAgeHours &&
         other.previewCacheMaxSizeMb == previewCacheMaxSizeMb &&
-        other.openInNativeWebApps == openInNativeWebApps;
+        other.openInNativeWebApps == openInNativeWebApps &&
+        other.searchIncludeCloudsByDefault == searchIncludeCloudsByDefault &&
+        other.searchIncludeSharedByDefault == searchIncludeSharedByDefault &&
+        other.searchIncludeLocalByDefault == searchIncludeLocalByDefault &&
+        mapEquals(
+          other.searchDefaultDriveOverrides,
+          searchDefaultDriveOverrides,
+        );
   }
 
   @override
@@ -439,5 +535,12 @@ class AppSettings {
         previewCacheMaxAgeHours,
         previewCacheMaxSizeMb,
         openInNativeWebApps,
+        searchIncludeCloudsByDefault,
+        searchIncludeSharedByDefault,
+        searchIncludeLocalByDefault,
+        Object.hashAllUnordered(
+          searchDefaultDriveOverrides.entries
+              .map((e) => Object.hash(e.key, e.value)),
+        ),
       ]);
 }
