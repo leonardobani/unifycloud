@@ -1,3 +1,455 @@
+# ==============================================================================
+# UnifyCloud GitLab CI/CD Pipeline
+# Repository: https://gitlab.com/unifycloud-app/unifycloud
+# ==============================================================================
+# Required Protected + Masked CI/CD Variables (Settings -> CI/CD -> Variables)
+# for signed Android & Google Play releases on protected `v*` tags:
+#   - ANDROID_KEYSTORE_BASE64  (base64 -w 0 upload-keystore.jks)
+#   - ANDROID_STORE_PASSWORD
+#   - ANDROID_KEY_PASSWORD
+#   - ANDROID_KEY_ALIAS
+#
+# Required GitLab Integration (Settings -> Integrations -> Google Play):
+#   - Automatically provides protected SUPPLY_PACKAGE_NAME & SUPPLY_JSON_KEY_DATA
+#
+# Optional Protected CI/CD Variables (OAuth --dart-define overrides):
+#   - UC_DRIVE_CLIENT_ID / UC_DRIVE_CLIENT_SECRET
+#   - UC_DROPBOX_CLIENT_ID / UC_DROPBOX_CLIENT_SECRET
+#   - UC_ONEDRIVE_CLIENT_ID / UC_ONEDRIVE_CLIENT_SECRET
+#
+# Required Repository Setting (Settings -> Repository -> Protected tags):
+#   - Wildcard `v*` -> Allowed to create: Maintainers
+# ==============================================================================
+
+stages:
+  - test
+  - build
+  - release
+  - deploy
+
+variables:
+  GO_VERSION: "1.26.8"
+  ANDROID_COMPILE_SDK: "37"
+  ANDROID_BUILD_TOOLS: "36.0.0"
+  ANDROID_NDK_VERSION: "28.2.13676358"
+  ANDROID_CMDLINE_TOOLS_REV: "11076708"
+  PLAY_STORE_TRACK: "internal"
+  PUB_CACHE: "$CI_PROJECT_DIR/.ci-cache/pub-cache"
+  GRADLE_USER_HOME: "$CI_PROJECT_DIR/.ci-cache/gradle"
+  GOPATH: "$CI_PROJECT_DIR/.ci-cache/go"
+  GOCACHE: "$CI_PROJECT_DIR/.ci-cache/go-build"
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "web"
+
+# ------------------------------------------------------------------------------
+# Reusable toolchain bootstrap anchors
+# ------------------------------------------------------------------------------
+.install_flutter_and_go: &install_flutter_and_go
+  - export DEBIAN_FRONTEND=noninteractive
+  - apt-get update -qq
+  - apt-get install -y -qq --no-install-recommends ca-certificates curl git unzip xz-utils python3 build-essential
+  - export FLUTTER_VERSION="$(tr -d '[:space:]' < .flutter-version)"
+  - mkdir -p "$CI_PROJECT_DIR/.ci-cache/sdks" "$PUB_CACHE" "$GOPATH" "$GOCACHE"
+  - |
+    if [ ! -x "$CI_PROJECT_DIR/.ci-cache/sdks/go-${GO_VERSION}/bin/go" ]; then
+      echo "==> Installing Go ${GO_VERSION}..."
+      curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" -o /tmp/go.tar.gz
+      rm -rf "$CI_PROJECT_DIR/.ci-cache/sdks/go-${GO_VERSION}" /tmp/go
+      tar -C /tmp -xzf /tmp/go.tar.gz
+      mv /tmp/go "$CI_PROJECT_DIR/.ci-cache/sdks/go-${GO_VERSION}"
+      rm -f /tmp/go.tar.gz
+    fi
+  - |
+    if [ ! -x "$CI_PROJECT_DIR/.ci-cache/sdks/flutter-${FLUTTER_VERSION}/bin/flutter" ]; then
+      echo "==> Installing Flutter ${FLUTTER_VERSION}..."
+      curl -fsSL "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz" -o /tmp/flutter.tar.xz
+      rm -rf "$CI_PROJECT_DIR/.ci-cache/sdks/flutter-${FLUTTER_VERSION}" /tmp/flutter
+      tar -C /tmp -xJf /tmp/flutter.tar.xz
+      mv /tmp/flutter "$CI_PROJECT_DIR/.ci-cache/sdks/flutter-${FLUTTER_VERSION}"
+      rm -f /tmp/flutter.tar.xz
+    fi
+  - export GOROOT="$CI_PROJECT_DIR/.ci-cache/sdks/go-${GO_VERSION}"
+  - export FLUTTER_ROOT="$CI_PROJECT_DIR/.ci-cache/sdks/flutter-${FLUTTER_VERSION}"
+  - export PATH="$FLUTTER_ROOT/bin:$GOROOT/bin:$GOPATH/bin:$PATH"
+  - git config --global --add safe.directory "$FLUTTER_ROOT"
+  - flutter config --no-analytics >/dev/null
+  - go version
+  - flutter --version
+
+.collect_dart_defines: &collect_dart_defines
+  - |
+    DART_DEFINES=()
+    for var in UC_DRIVE_CLIENT_ID UC_DRIVE_CLIENT_SECRET UC_DROPBOX_CLIENT_ID UC_DROPBOX_CLIENT_SECRET UC_ONEDRIVE_CLIENT_ID UC_ONEDRIVE_CLIENT_SECRET; do
+      val="${!var:-}"
+      if [ -n "$val" ]; then
+        DART_DEFINES+=("--dart-define=${var}=${val}")
+      fi
+    done
+
+.resolve_release_version: &resolve_release_version
+  - |
+    PUBSPEC_FULL="$(grep -E '^version:[[:space:]]*' pubspec.yaml | head -n 1 | sed -E 's/^version:[[:space:]]*([^[:space:]#]+).*/\1/')"
+    PUBSPEC_VER="${PUBSPEC_FULL%%+*}"
+    if [[ "$PUBSPEC_FULL" == *"+"* ]]; then
+      BUILD_NUMBER="${PUBSPEC_FULL#*+}"
+    else
+      BUILD_NUMBER="1"
+    fi
+    if [ -n "${CI_COMMIT_TAG:-}" ]; then
+      VERSION="${CI_COMMIT_TAG#v}"
+      if [ "$VERSION" != "$PUBSPEC_VER" ]; then
+        echo "ERROR: Git tag ${CI_COMMIT_TAG} does not match pubspec.yaml version (${PUBSPEC_VER})." >&2
+        exit 1
+      fi
+    else
+      VERSION="$PUBSPEC_VER"
+    fi
+    echo "==> Resolved release version: ${VERSION}+${BUILD_NUMBER}"
+
+# ==============================================================================
+# STAGE 1: TEST (runs on MRs, default branch, and release tags)
+# ==============================================================================
+go_test:
+  stage: test
+  image: golang:1.26
+  cache:
+    key: "go-mod-${CI_COMMIT_REF_SLUG}"
+    fallback_keys:
+      - "go-mod-master"
+    paths:
+      - .ci-cache/go/pkg/mod
+      - .ci-cache/go-build
+  script:
+    - cd go_backend
+    - go test -v -race ./...
+
+flutter_analyze_and_test:
+  stage: test
+  image: ubuntu:24.04
+  cache:
+    key:
+      files:
+        - .flutter-version
+        - pubspec.lock
+    paths:
+      - .ci-cache/sdks/
+      - .ci-cache/pub-cache/
+  script:
+    - *install_flutter_and_go
+    - flutter pub get
+    - flutter analyze
+    - flutter test
+
+# ==============================================================================
+# STAGE 2: BUILD (runs on protected release tags `v*`)
+# ==============================================================================
+build_android_release:
+  stage: build
+  image: ubuntu:24.04
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/
+  cache:
+    key:
+      files:
+        - .flutter-version
+        - pubspec.lock
+    paths:
+      - .ci-cache/sdks/
+      - .ci-cache/android-sdk/
+      - .ci-cache/pub-cache/
+      - .ci-cache/gradle/
+      - .ci-cache/go/pkg/mod/
+      - .ci-cache/go-build/
+  script:
+    - *install_flutter_and_go
+    - apt-get install -y -qq --no-install-recommends openjdk-17-jdk-headless
+    - export JAVA_HOME="/usr/lib/jvm/java-17-openjdk-amd64"
+    - export ANDROID_HOME="$CI_PROJECT_DIR/.ci-cache/android-sdk"
+    - export ANDROID_SDK_ROOT="$ANDROID_HOME"
+    - export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/${ANDROID_NDK_VERSION}"
+    - export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+    - export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+    - |
+      if [ ! -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+        echo "==> Installing Android command-line tools..."
+        mkdir -p "$ANDROID_HOME/cmdline-tools"
+        curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_CMDLINE_TOOLS_REV}_latest.zip" -o /tmp/cmdline-tools.zip
+        rm -rf /tmp/cmdline-tools "$ANDROID_HOME/cmdline-tools/latest"
+        unzip -q /tmp/cmdline-tools.zip -d /tmp
+        mv /tmp/cmdline-tools "$ANDROID_HOME/cmdline-tools/latest"
+        rm -f /tmp/cmdline-tools.zip
+      fi
+    - yes | sdkmanager --licenses >/dev/null || true
+    - sdkmanager "platform-tools" "platforms;android-${ANDROID_COMPILE_SDK}" "build-tools;${ANDROID_BUILD_TOOLS}" "ndk;${ANDROID_NDK_VERSION}"
+    # Adjust Gradle JVM memory and JDK path for GitLab Linux CI runners
+    - sed -i -e '/org\.gradle\.java\.home/d' -e 's/-Xmx8G/-Xmx3G/' -e 's/-XX:MaxMetaspaceSize=4G/-XX:MaxMetaspaceSize=1G/' android/gradle.properties
+    - *resolve_release_version
+    - *collect_dart_defines
+    # Configure Android release signing from protected CI/CD variables (never echoed)
+    - |
+      set +x
+      if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ] || [ -z "${ANDROID_STORE_PASSWORD:-}" ] || [ -z "${ANDROID_KEY_PASSWORD:-}" ] || [ -z "${ANDROID_KEY_ALIAS:-}" ]; then
+        echo "ERROR: Missing Android signing secrets (ANDROID_KEYSTORE_BASE64, ANDROID_STORE_PASSWORD, ANDROID_KEY_PASSWORD, ANDROID_KEY_ALIAS)." >&2
+        echo "Ensure the variables are configured and tag '${CI_COMMIT_TAG}' matches a Protected Tag rule (e.g. v*)." >&2
+        exit 1
+      fi
+      printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/upload-keystore.jks
+      chmod 600 android/upload-keystore.jks
+      umask 077
+      cat > android/key.properties <<EOF
+      storePassword=${ANDROID_STORE_PASSWORD}
+      keyPassword=${ANDROID_KEY_PASSWORD}
+      keyAlias=${ANDROID_KEY_ALIAS}
+      storeFile=upload-keystore.jks
+      EOF
+    - flutter pub get
+    - bash scripts/build_go_android.sh
+    - mkdir -p dist
+    - flutter build appbundle --release --build-name="$VERSION" --build-number="$BUILD_NUMBER" ${DART_DEFINES[@]+"${DART_DEFINES[@]}"}
+    - cp -f build/app/outputs/bundle/release/app-release.aab "dist/unifycloud-${VERSION}-android-playstore.aab"
+    - flutter build apk --release --build-name="$VERSION" --build-number="$BUILD_NUMBER" ${DART_DEFINES[@]+"${DART_DEFINES[@]}"}
+    - cp -f build/app/outputs/flutter-apk/app-release.apk "dist/unifycloud-${VERSION}-android-universal.apk"
+    - flutter build apk --release --split-per-abi --build-name="$VERSION" --build-number="$BUILD_NUMBER" ${DART_DEFINES[@]+"${DART_DEFINES[@]}"}
+    - |
+      for abi in arm64-v8a armeabi-v7a x86_64; do
+        cp -f "build/app/outputs/flutter-apk/app-${abi}-release.apk" "dist/unifycloud-${VERSION}-android-${abi}.apk"
+      done
+    - ls -lh dist/
+  after_script:
+    - rm -f android/key.properties android/upload-keystore.jks
+  artifacts:
+    name: "unifycloud-android-${CI_COMMIT_TAG}"
+    expire_in: 1 week
+    paths:
+      - dist/unifycloud-*-android-*.apk
+      - dist/unifycloud-*-android-playstore.aab
+
+build_linux_release:
+  stage: build
+  image: ubuntu:24.04
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/
+  cache:
+    key:
+      files:
+        - .flutter-version
+        - pubspec.lock
+    paths:
+      - .ci-cache/sdks/
+      - .ci-cache/pub-cache/
+      - .ci-cache/go/pkg/mod/
+      - .ci-cache/go-build/
+  script:
+    - *install_flutter_and_go
+    - apt-get install -y -qq --no-install-recommends clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libsecret-1-dev libjson-glib-dev libstdc++-12-dev
+    - *resolve_release_version
+    - *collect_dart_defines
+    - flutter pub get
+    - (cd go_backend && go build -ldflags="-s -w" -buildmode=c-shared -o librclone_wrapper.so .)
+    - flutter build linux --release --build-name="$VERSION" --build-number="$BUILD_NUMBER" ${DART_DEFINES[@]+"${DART_DEFINES[@]}"}
+    - cp -f go_backend/librclone_wrapper.so build/linux/x64/release/bundle/lib/
+    - mkdir -p dist
+    - tar -C build/linux/x64/release/bundle -czf "dist/unifycloud-${VERSION}-linux-x64.tar.gz" .
+    - ls -lh dist/
+  artifacts:
+    name: "unifycloud-linux-${CI_COMMIT_TAG}"
+    expire_in: 1 week
+    paths:
+      - dist/unifycloud-*-linux-x64.tar.gz
+
+# ==============================================================================
+# STAGE 3: RELEASE (Uploads APKs + Linux tarball to GitLab Package Registry
+# and creates/updates the GitLab Release using $CI_JOB_TOKEN)
+# ==============================================================================
+publish_gitlab_release:
+  stage: release
+  image: python:3.12-alpine
+  variables:
+    GIT_DEPTH: "0"
+  needs:
+    - job: build_android_release
+      artifacts: true
+    - job: build_linux_release
+      artifacts: true
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/
+  script:
+    - apk add --no-cache curl git
+    - |
+      VERSION="${CI_COMMIT_TAG#v}"
+      PACKAGE_BASE="${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/generic/unifycloud/${CI_COMMIT_TAG}"
+
+      cd dist
+      sha256sum \
+        "unifycloud-${VERSION}-android-universal.apk" \
+        "unifycloud-${VERSION}-android-arm64-v8a.apk" \
+        "unifycloud-${VERSION}-android-armeabi-v7a.apk" \
+        "unifycloud-${VERSION}-android-x86_64.apk" \
+        "unifycloud-${VERSION}-linux-x64.tar.gz" \
+        > SHA256SUMS-linux-android.txt
+
+      for f in \
+        "unifycloud-${VERSION}-android-universal.apk" \
+        "unifycloud-${VERSION}-android-arm64-v8a.apk" \
+        "unifycloud-${VERSION}-android-armeabi-v7a.apk" \
+        "unifycloud-${VERSION}-android-x86_64.apk" \
+        "unifycloud-${VERSION}-linux-x64.tar.gz" \
+        "SHA256SUMS-linux-android.txt"; do
+        echo "==> Uploading ${f} to GitLab Generic Package Registry..."
+        curl --fail --silent --show-error \
+          --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+          --upload-file "${f}" \
+          "${PACKAGE_BASE}/${f}" >/dev/null
+      done
+      cd ..
+
+      PREV_TAG="$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -Fxv "${CI_COMMIT_TAG}" | head -n 1 || true)"
+      if [ -n "$PREV_TAG" ]; then
+        CHANGELOG="$(git log "${PREV_TAG}..${CI_COMMIT_TAG}" --no-merges --pretty=format:'- %s (%h)' || true)"
+      else
+        CHANGELOG="$(git log -n 20 --no-merges --pretty=format:'- %s (%h)' || true)"
+      fi
+      [ -n "$CHANGELOG" ] || CHANGELOG="- Release ${CI_COMMIT_TAG}"
+
+      python3 - "$VERSION" "$CI_COMMIT_TAG" "$PACKAGE_BASE" "$CHANGELOG" <<'PY'
+      import json, os, sys, urllib.error, urllib.parse, urllib.request
+
+      ver, tag, pkg_base, changelog = sys.argv[1:5]
+      api_base = f"{os.environ['CI_API_V4_URL']}/projects/{os.environ['CI_PROJECT_ID']}"
+      headers = {
+          "JOB-TOKEN": os.environ["CI_JOB_TOKEN"],
+          "Content-Type": "application/json",
+      }
+      encoded_tag = urllib.parse.quote(tag, safe="")
+
+      links = [
+          {
+              "name": f"UnifyCloud {ver} Android Universal APK",
+              "url": f"{pkg_base}/unifycloud-{ver}-android-universal.apk",
+              "filepath": "/unifycloud-android-universal.apk",
+              "link_type": "package",
+          },
+          {
+              "name": f"UnifyCloud {ver} Android APK (arm64-v8a)",
+              "url": f"{pkg_base}/unifycloud-{ver}-android-arm64-v8a.apk",
+              "filepath": "/unifycloud-android-arm64-v8a.apk",
+              "link_type": "package",
+          },
+          {
+              "name": f"UnifyCloud {ver} Android APK (armeabi-v7a)",
+              "url": f"{pkg_base}/unifycloud-{ver}-android-armeabi-v7a.apk",
+              "filepath": "/unifycloud-android-armeabi-v7a.apk",
+              "link_type": "package",
+          },
+          {
+              "name": f"UnifyCloud {ver} Android APK (x86_64)",
+              "url": f"{pkg_base}/unifycloud-{ver}-android-x86_64.apk",
+              "filepath": "/unifycloud-android-x86_64.apk",
+              "link_type": "package",
+          },
+          {
+              "name": f"UnifyCloud {ver} Linux Portable (x64 .tar.gz)",
+              "url": f"{pkg_base}/unifycloud-{ver}-linux-x64.tar.gz",
+              "filepath": "/unifycloud-linux-x64.tar.gz",
+              "link_type": "package",
+          },
+          {
+              "name": "Linux & Android SHA-256 Checksums (SHA256SUMS-linux-android.txt)",
+              "url": f"{pkg_base}/SHA256SUMS-linux-android.txt",
+              "filepath": "/SHA256SUMS-linux-android.txt",
+              "link_type": "other",
+          },
+      ]
+
+      desc = f"## UnifyCloud {tag}\n\n### What's Changed\n{changelog}"
+
+      def request(method, url, payload=None):
+          data = json.dumps(payload).encode("utf-8") if payload is not None else None
+          req = urllib.request.Request(url, data=data, method=method, headers=headers)
+          with urllib.request.urlopen(req) as resp:
+              body = resp.read().decode("utf-8")
+              return resp.status, (json.loads(body) if body else None)
+
+      exists = False
+      try:
+          request("GET", f"{api_base}/releases/{encoded_tag}")
+          exists = True
+      except urllib.error.HTTPError as e:
+          if e.code != 404:
+              raise
+
+      if not exists:
+          request("POST", f"{api_base}/releases", {
+              "name": f"UnifyCloud {tag}",
+              "tag_name": tag,
+              "description": desc,
+              "assets": {"links": links},
+          })
+          print(f"Created GitLab Release {tag}")
+      else:
+          _, existing_links = request("GET", f"{api_base}/releases/{encoded_tag}/assets/links")
+          for spec in links:
+              for existing in existing_links or []:
+                  if (existing.get("direct_asset_url") or "").endswith(spec["filepath"]) or existing.get("name") == spec["name"]:
+                      request("DELETE", f"{api_base}/releases/{encoded_tag}/assets/links/{existing['id']}")
+              request("POST", f"{api_base}/releases/{encoded_tag}/assets/links", spec)
+          print(f"Updated GitLab Release {tag} asset links")
+      PY
+
+# ==============================================================================
+# STAGE 4: DEPLOY (Google Play Store via GitLab Google Play Integration + Pages)
+# ==============================================================================
+.deploy_playstore_base: &deploy_playstore_base
+  stage: deploy
+  image: ruby:3.3
+  needs:
+    - job: build_android_release
+      artifacts: true
+  before_script:
+    - gem install fastlane --no-document
+  script:
+    - |
+      set +x
+      if [ -z "${SUPPLY_JSON_KEY_DATA:-}" ] || [ -z "${SUPPLY_PACKAGE_NAME:-}" ]; then
+        echo "ERROR: SUPPLY_JSON_KEY_DATA / SUPPLY_PACKAGE_NAME missing." >&2
+        echo "Enable Settings -> Integrations -> Google Play and protect tag '${CI_COMMIT_TAG}'." >&2
+        exit 1
+      fi
+      VERSION="${CI_COMMIT_TAG#v}"
+      AAB_PATH="dist/unifycloud-${VERSION}-android-playstore.aab"
+      test -f "$AAB_PATH"
+      echo "==> Uploading ${AAB_PATH} to Google Play track '${TARGET_TRACK}'..."
+      fastlane supply \
+        --aab "$AAB_PATH" \
+        --track "$TARGET_TRACK" \
+        --metadata_path "fastlane/metadata/android" \
+        --skip_upload_apk true \
+        --skip_upload_metadata true \
+        --skip_upload_images true \
+        --skip_upload_screenshots true \
+        --skip_upload_changelogs false
+
+deploy_playstore_internal:
+  <<: *deploy_playstore_base
+  variables:
+    TARGET_TRACK: "$PLAY_STORE_TRACK"
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/ && $SUPPLY_JSON_KEY_DATA
+
+deploy_playstore_production:
+  <<: *deploy_playstore_base
+  variables:
+    TARGET_TRACK: "production"
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/ && $SUPPLY_JSON_KEY_DATA
+      when: manual
+
+# Kept active until website/ is split into its own repo (unifycloud-app/website)
 pages:
   stage: deploy
   image: alpine:latest
@@ -9,3 +461,5 @@ pages:
       - public
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      exists:
+        - website/index.html
