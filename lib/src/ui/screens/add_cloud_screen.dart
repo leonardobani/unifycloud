@@ -420,7 +420,7 @@ class _AddCloudScreenState extends ConsumerState<AddCloudScreen> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            AppTheme.getProviderIcon(type),
+            AppTheme.getProviderIcon(type, context: context),
             size: 15,
             color: AppTheme.getProviderColor(type),
           ),
@@ -454,7 +454,7 @@ class _AddCloudScreenState extends ConsumerState<AddCloudScreen> {
         title: Row(
           children: [
             Icon(
-              AppTheme.getProviderIcon(_selectedProvider),
+              AppTheme.getProviderIcon(_selectedProvider, context: context),
               color: AppTheme.getProviderColor(_selectedProvider),
               size: 24,
             ),
@@ -922,7 +922,10 @@ class _AddCloudScreenState extends ConsumerState<AddCloudScreen> {
                                   return ChoiceChip(
                                     selected: selected,
                                     avatar: Icon(
-                                      AppTheme.getMountIcon(m.kind),
+                                      AppTheme.getMountIcon(
+                                        m.kind,
+                                        context: context,
+                                      ),
                                       size: 16,
                                       color: AppTheme.getMountColor(m.kind),
                                     ),
@@ -1063,7 +1066,10 @@ class _AddCloudScreenState extends ConsumerState<AddCloudScreen> {
                                 child: Row(
                                   children: [
                                     Icon(
-                                      AppTheme.getProviderIcon(r.type),
+                                      AppTheme.getProviderIcon(
+                                        r.type,
+                                        context: context,
+                                      ),
                                       size: 18,
                                       color: AppTheme.getProviderColor(r.type),
                                     ),

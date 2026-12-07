@@ -106,7 +106,10 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
                             secondary: Icon(
                               r.isCrypt
                                   ? Icons.lock_rounded
-                                  : AppTheme.getProviderIcon(r.type),
+                                  : AppTheme.getProviderIcon(
+                                      r.type,
+                                      context: ctx,
+                                    ),
                               size: 20,
                               color: r.isCrypt
                                   ? const Color(0xFF00BFA5)
@@ -144,7 +147,7 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
                             dense: true,
                             contentPadding: EdgeInsets.zero,
                             secondary: Icon(
-                              AppTheme.getMountIcon(m.kind),
+                              AppTheme.getMountIcon(m.kind, context: ctx),
                               size: 20,
                               color: AppTheme.getMountColor(m.kind),
                             ),
@@ -879,7 +882,10 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
                             const SizedBox(width: 3),
                           ] else if (mountObj != null) ...[
                             Icon(
-                              AppTheme.getMountIcon(mountObj.kind),
+                              AppTheme.getMountIcon(
+                                mountObj.kind,
+                                context: context,
+                              ),
                               size: 10,
                               color: badgeColor,
                             ),

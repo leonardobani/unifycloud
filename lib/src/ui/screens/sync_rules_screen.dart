@@ -247,7 +247,7 @@ class SyncRulesScreen extends ConsumerWidget {
     final isDeviceMountDest = DeviceMount.isDeviceMountRemoteName(rule.remote);
     final destIcon = isDeviceMountDest
         ? (deviceMount != null
-            ? AppTheme.getMountIcon(deviceMount.kind)
+            ? AppTheme.getMountIcon(deviceMount.kind, context: context)
             : Icons.storage_outlined)
         : Icons.cloud_outlined;
     final remotePathDisplay = rule.remotePath.trim();

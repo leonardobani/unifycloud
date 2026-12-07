@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/device_mount.dart';
@@ -526,8 +527,42 @@ class AppTheme {
     }
   }
 
+  /// Icon representing the current host device (phone/tablet on mobile, laptop on PC).
+  ///
+  /// Uses [MediaQuery.maybeSizeOf] `shortestSide >= 600` when [context] is
+  /// provided on Android/iOS so rotating a phone into landscape keeps the phone
+  /// icon. Pass [platform] or [isTablet] to override detection in unit tests.
+  static IconData getDeviceIcon({
+    BuildContext? context,
+    TargetPlatform? platform,
+    bool? isTablet,
+  }) {
+    final target = platform ?? defaultTargetPlatform;
+    final size = context != null ? MediaQuery.maybeSizeOf(context) : null;
+    final tablet = isTablet ?? (size != null && size.shortestSide >= 600);
+
+    switch (target) {
+      case TargetPlatform.android:
+        return tablet
+            ? Icons.tablet_android_outlined
+            : Icons.smartphone_outlined;
+      case TargetPlatform.iOS:
+        return tablet ? Icons.tablet_mac_outlined : Icons.smartphone_outlined;
+      case TargetPlatform.linux:
+      case TargetPlatform.macOS:
+      case TargetPlatform.windows:
+      case TargetPlatform.fuchsia:
+        return Icons.laptop_outlined;
+    }
+  }
+
   /// Icon associated with each cloud provider.
-  static IconData getProviderIcon(String type) {
+  static IconData getProviderIcon(
+    String type, {
+    BuildContext? context,
+    TargetPlatform? platform,
+    bool? isTablet,
+  }) {
     switch (type.toLowerCase()) {
       case 'drive':
         return Icons.add_to_drive;
@@ -542,7 +577,11 @@ class AppTheme {
       case 'webdav':
         return Icons.dns_outlined;
       case 'local':
-        return Icons.laptop_outlined;
+        return getDeviceIcon(
+          context: context,
+          platform: platform,
+          isTablet: isTablet,
+        );
       case 'crypt':
         return Icons.lock_outline_rounded;
       default:
@@ -551,10 +590,19 @@ class AppTheme {
   }
 
   /// Icon associated with each [DeviceMountKind].
-  static IconData getMountIcon(DeviceMountKind kind) {
+  static IconData getMountIcon(
+    DeviceMountKind kind, {
+    BuildContext? context,
+    TargetPlatform? platform,
+    bool? isTablet,
+  }) {
     switch (kind) {
       case DeviceMountKind.internal:
-        return Icons.smartphone_outlined;
+        return getDeviceIcon(
+          context: context,
+          platform: platform,
+          isTablet: isTablet,
+        );
       case DeviceMountKind.usb:
         return Icons.usb_rounded;
       case DeviceMountKind.sdCard:

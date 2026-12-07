@@ -1,10 +1,12 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:unifycloud/l10n/l10n_extension.dart';
 import 'package:unifycloud/src/models/cloud_models.dart';
+import 'package:unifycloud/src/models/device_mount.dart';
 import 'package:unifycloud/src/models/settings_models.dart';
 import 'package:unifycloud/src/providers/cloud_accounts_provider.dart';
 import 'package:unifycloud/src/providers/file_explorer_provider.dart';
@@ -122,7 +124,7 @@ void main() {
         's3': Icons.storage_outlined,
         'sftp': Icons.terminal_outlined,
         'webdav': Icons.dns_outlined,
-        'local': Icons.laptop_outlined,
+        'local': AppTheme.getDeviceIcon(),
         'crypt': Icons.lock_outline_rounded,
       };
 
@@ -138,6 +140,137 @@ void main() {
 
       expect(AppTheme.getProviderColor('custom_unknown'), AppTheme.primaryColor);
       expect(AppTheme.getProviderIcon('custom_unknown'), Icons.cloud_outlined);
+    });
+
+    test(
+        'getDeviceIcon, getMountIcon(internal), and getProviderIcon(local) follow host platform and form factor',
+        () {
+      // Android phone & tablet
+      expect(
+        AppTheme.getMountIcon(
+          DeviceMountKind.internal,
+          platform: TargetPlatform.android,
+          isTablet: false,
+        ),
+        Icons.smartphone_outlined,
+      );
+      expect(
+        AppTheme.getProviderIcon(
+          'local',
+          platform: TargetPlatform.android,
+          isTablet: false,
+        ),
+        Icons.smartphone_outlined,
+      );
+      expect(
+        AppTheme.getMountIcon(
+          DeviceMountKind.internal,
+          platform: TargetPlatform.android,
+          isTablet: true,
+        ),
+        Icons.tablet_android_outlined,
+      );
+
+      // iOS phone & tablet
+      expect(
+        AppTheme.getMountIcon(
+          DeviceMountKind.internal,
+          platform: TargetPlatform.iOS,
+          isTablet: false,
+        ),
+        Icons.smartphone_outlined,
+      );
+      expect(
+        AppTheme.getMountIcon(
+          DeviceMountKind.internal,
+          platform: TargetPlatform.iOS,
+          isTablet: true,
+        ),
+        Icons.tablet_mac_outlined,
+      );
+
+      // Desktop PC platforms (Linux, Windows, macOS)
+      for (final desktopPlatform in const [
+        TargetPlatform.linux,
+        TargetPlatform.windows,
+        TargetPlatform.macOS,
+      ]) {
+        expect(
+          AppTheme.getMountIcon(
+            DeviceMountKind.internal,
+            platform: desktopPlatform,
+          ),
+          Icons.laptop_outlined,
+        );
+        expect(
+          AppTheme.getProviderIcon('local', platform: desktopPlatform),
+          Icons.laptop_outlined,
+        );
+      }
+
+      // Non-internal mount kinds remain hardware-specific across platforms
+      expect(AppTheme.getMountIcon(DeviceMountKind.usb), Icons.usb_rounded);
+      expect(
+        AppTheme.getMountIcon(DeviceMountKind.sdCard),
+        Icons.sd_storage_outlined,
+      );
+      expect(AppTheme.getMountIcon(DeviceMountKind.ssd), Icons.memory_rounded);
+      expect(AppTheme.getMountIcon(DeviceMountKind.hdd), Icons.storage_rounded);
+      expect(
+        AppTheme.getMountIcon(DeviceMountKind.external),
+        Icons.disc_full_outlined,
+      );
+    });
+
+    testWidgets(
+        'Internal mount icon preserves phone icon in Android landscape mode and adapts on tablet and PC',
+        (tester) async {
+      Widget buildProbe(Size size) {
+        return MediaQuery(
+          data: MediaQueryData(size: size),
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: Builder(
+              builder: (context) => Row(
+                children: [
+                  Icon(
+                    AppTheme.getMountIcon(
+                      DeviceMountKind.internal,
+                      context: context,
+                    ),
+                  ),
+                  Icon(AppTheme.getProviderIcon('local', context: context)),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
+
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+      // Android portrait phone -> smartphone icon
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      await tester.pumpWidget(buildProbe(const Size(412, 915)));
+      expect(find.byIcon(Icons.smartphone_outlined), findsNWidgets(2));
+
+      // Android landscape phone -> MUST remain smartphone icon (shortestSide < 600)
+      await tester.pumpWidget(buildProbe(const Size(915, 412)));
+      expect(find.byIcon(Icons.smartphone_outlined), findsNWidgets(2));
+      expect(find.byIcon(Icons.tablet_android_outlined), findsNothing);
+
+      // Android tablet (portrait & landscape) -> tablet icon
+      await tester.pumpWidget(buildProbe(const Size(800, 1280)));
+      expect(find.byIcon(Icons.tablet_android_outlined), findsNWidgets(2));
+      await tester.pumpWidget(buildProbe(const Size(1280, 800)));
+      expect(find.byIcon(Icons.tablet_android_outlined), findsNWidgets(2));
+
+      // Linux PC -> laptop icon regardless of viewport dimensions
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      await tester.pumpWidget(buildProbe(const Size(412, 915)));
+      expect(find.byIcon(Icons.laptop_outlined), findsNWidgets(2));
+      await tester.pumpWidget(buildProbe(const Size(1440, 900)));
+      expect(find.byIcon(Icons.laptop_outlined), findsNWidgets(2));
     });
 
     test('All theme presets (logo, cosmic, dynamic, classic) satisfy WCAG AA contrast in Light & Dark', () {

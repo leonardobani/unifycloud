@@ -308,7 +308,10 @@ class HomeScreen extends ConsumerWidget {
                     itemBuilder: (context, index) {
                       final remote = state.remotes[index];
                       final color = AppTheme.getProviderColor(remote.type);
-                      final icon = AppTheme.getProviderIcon(remote.type);
+                      final icon = AppTheme.getProviderIcon(
+                        remote.type,
+                        context: context,
+                      );
                       final quota = remote.quota;
 
                       return Card(
@@ -654,7 +657,7 @@ class _DeviceDisksSection extends ConsumerWidget {
             itemBuilder: (context, index) {
               final mount = mountsState.mounts[index];
               final color = AppTheme.getMountColor(mount.kind);
-              final icon = AppTheme.getMountIcon(mount.kind);
+              final icon = AppTheme.getMountIcon(mount.kind, context: context);
               final quota = mount.quota;
 
               return Card(

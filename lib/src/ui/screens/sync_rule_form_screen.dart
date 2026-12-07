@@ -293,7 +293,7 @@ class _SyncRuleFormScreenState extends ConsumerState<SyncRuleFormScreen> {
           child: Row(
             children: [
               Icon(
-                AppTheme.getProviderIcon(remote.type),
+                AppTheme.getProviderIcon(remote.type, context: context),
                 size: 20,
                 color: AppTheme.getProviderColor(remote.type),
               ),
@@ -323,7 +323,7 @@ class _SyncRuleFormScreenState extends ConsumerState<SyncRuleFormScreen> {
           child: Row(
             children: [
               Icon(
-                AppTheme.getMountIcon(mount.kind),
+                AppTheme.getMountIcon(mount.kind, context: context),
                 size: 20,
                 color: AppTheme.getMountColor(mount.kind),
               ),

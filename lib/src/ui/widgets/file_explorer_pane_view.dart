@@ -1007,7 +1007,10 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                                             Icon(
                                               isSelected
                                                   ? Icons.check
-                                                  : AppTheme.getMountIcon(m.kind),
+                                                  : AppTheme.getMountIcon(
+                                                      m.kind,
+                                                      context: ctx,
+                                                    ),
                                               size: 18,
                                               color: isSelected
                                                   ? Theme.of(ctx).colorScheme.primary
@@ -1066,7 +1069,10 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                                       const SizedBox(width: 4),
                                     ] else if (currentMountObj != null) ...[
                                       Icon(
-                                        AppTheme.getMountIcon(currentMountObj.kind),
+                                        AppTheme.getMountIcon(
+                                          currentMountObj.kind,
+                                          context: context,
+                                        ),
                                         size: 15,
                                         color: AppTheme.getMountColor(currentMountObj.kind),
                                       ),
