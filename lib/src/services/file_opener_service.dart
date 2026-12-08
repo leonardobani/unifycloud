@@ -151,6 +151,9 @@ class FileOpenerService {
   static Future<Directory> defaultCacheBaseDir() => _defaultCacheDir();
 
   static Future<Directory> _defaultCacheDir() async {
+    if (Platform.environment.containsKey('FLUTTER_TEST')) {
+      return Directory.systemTemp;
+    }
     if (Platform.isLinux) {
       final xdgCache = Platform.environment['XDG_CACHE_HOME']?.trim() ?? '';
       if (xdgCache.isNotEmpty) {
@@ -166,6 +169,7 @@ class FileOpenerService {
           return cacheDir;
         }
       }
+      return Directory.systemTemp;
     }
     return getTemporaryDirectory();
   }

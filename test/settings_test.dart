@@ -10,6 +10,7 @@ import 'package:unifycloud/src/models/settings_models.dart';
 import 'package:unifycloud/src/providers/settings_provider.dart';
 import 'package:unifycloud/src/services/app_lock_service.dart';
 import 'package:unifycloud/src/services/desktop_autostart_service.dart';
+import 'package:unifycloud/src/services/file_opener_service.dart';
 import 'package:unifycloud/src/services/rclone_service.dart';
 import 'package:unifycloud/src/services/secure_config_service.dart';
 import 'package:unifycloud/src/ui/screens/settings/settings_section.dart';
@@ -146,6 +147,35 @@ class _FakeSecureConfigService extends Fake implements SecureConfigService {
   @override
   Future<void> clearConfig() async {
     clearConfigCalls++;
+  }
+}
+
+class _FakeFileOpenerService extends Fake implements FileOpenerService {
+  int clearRegularPreviewsCalls = 0;
+  int clearAllPreviewsCalls = 0;
+  int enforcePolicyCalls = 0;
+
+  @override
+  Future<void> clearRegularPreviews() async {
+    clearRegularPreviewsCalls++;
+  }
+
+  @override
+  Future<void> clearAllPreviews() async {
+    clearAllPreviewsCalls++;
+  }
+
+  @override
+  Future<void> clearVaultPreviews() async {}
+
+  @override
+  Future<void> enforcePreviewCachePolicy({
+    PreviewCacheEvictionMode? mode,
+    int? maxAgeHours,
+    int? maxSizeMb,
+    int? maxBytesOverride,
+  }) async {
+    enforcePolicyCalls++;
   }
 }
 
@@ -494,12 +524,14 @@ void main() {
       _FakeDesktopAutostartService? autostart,
       _FakeRcloneService? rclone,
       _FakeSecureConfigService? secureConfig,
+      _FakeFileOpenerService? fileOpener,
       ProviderContainer? externalContainer,
     }) {
       final usedStorage = storage ?? _InMemorySecureStorage();
       final usedAutostart = autostart ?? _FakeDesktopAutostartService();
       final usedRclone = rclone ?? _FakeRcloneService();
       final usedConfig = secureConfig ?? _FakeSecureConfigService();
+      final usedFileOpener = fileOpener ?? _FakeFileOpenerService();
 
       if (externalContainer != null) {
         return UncontrolledProviderScope(
@@ -526,6 +558,7 @@ void main() {
           desktopAutostartServiceProvider.overrideWithValue(usedAutostart),
           rcloneServiceProvider.overrideWithValue(usedRclone),
           secureConfigServiceProvider.overrideWithValue(usedConfig),
+          fileOpenerServiceProvider.overrideWithValue(usedFileOpener),
           settingsProvider.overrideWith(() => SettingsNotifier(initialSettings)),
           appLockServiceProvider.overrideWithValue(
             AppLockService(storage: usedStorage),
@@ -924,12 +957,14 @@ void main() {
       final storage = _InMemorySecureStorage();
       final rclone = _FakeRcloneService();
       final secureConfig = _FakeSecureConfigService();
+      final fileOpener = _FakeFileOpenerService();
 
       await tester.pumpWidget(
         createSettingsApp(
           storage: storage,
           rclone: rclone,
           secureConfig: secureConfig,
+          fileOpener: fileOpener,
         ),
       );
       await tester.pumpAndSettle();
@@ -959,6 +994,7 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, l10n.delete));
       await tester.pumpAndSettle();
       expect(secureConfig.clearConfigCalls, 1);
+      expect(fileOpener.clearAllPreviewsCalls, 1);
       expect(rclone.loadedConfigs, ['']);
       expect(rclone.listRemotesCalls, callsAfterFirstSync + 2);
     });
@@ -1124,7 +1160,10 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
       final storage = _InMemorySecureStorage();
-      await tester.pumpWidget(createSettingsApp(storage: storage));
+      final fileOpener = _FakeFileOpenerService();
+      await tester.pumpWidget(
+        createSettingsApp(storage: storage, fileOpener: fileOpener),
+      );
       await tester.pumpAndSettle();
 
       final container = ProviderScope.containerOf(
@@ -1199,6 +1238,7 @@ void main() {
           find.byKey(const ValueKey('settings_clear_preview_cache_button'));
       await tester.tap(clearBtn);
       await tester.pumpAndSettle();
+      expect(fileOpener.clearRegularPreviewsCalls, 1);
       expect(find.text(l10n.previewCacheClearedFeedback), findsOneWidget);
     });
 
