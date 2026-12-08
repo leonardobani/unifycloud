@@ -29,9 +29,10 @@ stages:
 
 variables:
   GO_VERSION: "1.26.8"
-  ANDROID_COMPILE_SDK: "37"
+  ANDROID_COMPILE_SDK: "37.0"
   ANDROID_BUILD_TOOLS: "36.0.0"
   ANDROID_NDK_VERSION: "28.2.13676358"
+  ANDROID_CMAKE_VERSION: "3.22.1"
   ANDROID_CMDLINE_TOOLS_REV: "11076708"
   PLAY_STORE_TRACK: "internal"
   PUB_CACHE: "$CI_PROJECT_DIR/.ci-cache/pub-cache"
@@ -111,6 +112,31 @@ workflow:
     fi
     echo "==> Resolved release version: ${VERSION}+${BUILD_NUMBER}"
 
+.cache_flutter_sdks: &cache_flutter_sdks
+  key:
+    prefix: flutter-sdks
+    files:
+      - .flutter-version
+      - pubspec.lock
+  paths:
+    - .ci-cache/sdks/
+    - .ci-cache/pub-cache/
+
+.cache_go: &cache_go
+  key:
+    prefix: go-mod
+    files:
+      - go_backend/go.sum
+  paths:
+    - .ci-cache/go/pkg/mod/
+    - .ci-cache/go-build/
+
+.cache_android: &cache_android
+  key: "android-sdk-${ANDROID_COMPILE_SDK}-${ANDROID_BUILD_TOOLS}-${ANDROID_NDK_VERSION}-${ANDROID_CMAKE_VERSION}"
+  paths:
+    - .ci-cache/android-sdk/
+    - .ci-cache/gradle/
+
 # ==============================================================================
 # STAGE 1: TEST (runs on MRs, default branch, and release tags)
 # ==============================================================================
@@ -118,12 +144,7 @@ go_test:
   stage: test
   image: golang:1.26
   cache:
-    key: "go-mod-${CI_COMMIT_REF_SLUG}"
-    fallback_keys:
-      - "go-mod-master"
-    paths:
-      - .ci-cache/go/pkg/mod
-      - .ci-cache/go-build
+    - *cache_go
   script:
     - cd go_backend
     - go test -v -race ./...
@@ -132,16 +153,13 @@ flutter_analyze_and_test:
   stage: test
   image: ubuntu:24.04
   cache:
-    key:
-      files:
-        - .flutter-version
-        - pubspec.lock
-    paths:
-      - .ci-cache/sdks/
-      - .ci-cache/pub-cache/
+    - *cache_flutter_sdks
+    - *cache_go
   script:
     - *install_flutter_and_go
+    - apt-get install -y -qq --no-install-recommends clang pkg-config libgtk-3-dev libx11-dev libxi-dev
     - flutter pub get
+    - (cd go_backend && go build -ldflags="-s -w" -buildmode=c-shared -o librclone_wrapper.so .)
     - flutter analyze
     - flutter test
 
@@ -154,17 +172,9 @@ build_android_release:
   rules:
     - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/
   cache:
-    key:
-      files:
-        - .flutter-version
-        - pubspec.lock
-    paths:
-      - .ci-cache/sdks/
-      - .ci-cache/android-sdk/
-      - .ci-cache/pub-cache/
-      - .ci-cache/gradle/
-      - .ci-cache/go/pkg/mod/
-      - .ci-cache/go-build/
+    - *cache_flutter_sdks
+    - *cache_go
+    - *cache_android
   script:
     - *install_flutter_and_go
     - apt-get install -y -qq --no-install-recommends openjdk-17-jdk-headless
@@ -185,7 +195,7 @@ build_android_release:
         rm -f /tmp/cmdline-tools.zip
       fi
     - yes | sdkmanager --licenses >/dev/null || true
-    - sdkmanager "platform-tools" "platforms;android-${ANDROID_COMPILE_SDK}" "build-tools;${ANDROID_BUILD_TOOLS}" "ndk;${ANDROID_NDK_VERSION}"
+    - sdkmanager "platform-tools" "platforms;android-${ANDROID_COMPILE_SDK}" "build-tools;${ANDROID_BUILD_TOOLS}" "ndk;${ANDROID_NDK_VERSION}" "cmake;${ANDROID_CMAKE_VERSION}"
     # Adjust Gradle JVM memory and JDK path for GitLab Linux CI runners
     - sed -i -e '/org\.gradle\.java\.home/d' -e 's/-Xmx8G/-Xmx3G/' -e 's/-XX:MaxMetaspaceSize=4G/-XX:MaxMetaspaceSize=1G/' android/gradle.properties
     - *resolve_release_version
@@ -198,7 +208,7 @@ build_android_release:
         echo "Ensure the variables are configured and tag '${CI_COMMIT_TAG}' matches a Protected Tag rule (e.g. v*)." >&2
         exit 1
       fi
-      printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/upload-keystore.jks
+      printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > android/upload-keystore.jks
       chmod 600 android/upload-keystore.jks
       umask 077
       cat > android/key.properties <<EOF
@@ -235,18 +245,11 @@ build_linux_release:
   rules:
     - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/
   cache:
-    key:
-      files:
-        - .flutter-version
-        - pubspec.lock
-    paths:
-      - .ci-cache/sdks/
-      - .ci-cache/pub-cache/
-      - .ci-cache/go/pkg/mod/
-      - .ci-cache/go-build/
+    - *cache_flutter_sdks
+    - *cache_go
   script:
     - *install_flutter_and_go
-    - apt-get install -y -qq --no-install-recommends clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev libsecret-1-dev libjson-glib-dev libstdc++-12-dev
+    - apt-get install -y -qq --no-install-recommends clang cmake ninja-build pkg-config libgtk-3-dev libx11-dev libxi-dev liblzma-dev libsecret-1-dev libjson-glib-dev libstdc++-12-dev
     - *resolve_release_version
     - *collect_dart_defines
     - flutter pub get
