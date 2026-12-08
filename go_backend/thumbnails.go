@@ -26,9 +26,12 @@ import (
 )
 
 const (
-	// Hard upper bound on any thumbnail payload downloaded over the network.
+	// Hard upper bound on standard list/grid thumbnail payloads (maxSize <= 512).
 	// Makes accidental full-size file downloads architecturally impossible.
 	maxThumbnailResponseBytes = 512 * 1024 // 512 KB
+
+	// Upper bound on screen-sized QuickPeek HD previews (maxSize > 512, up to 1600 px).
+	maxQuickPeekResponseBytes = 2 * 1024 * 1024 // 2 MB
 
 	// Maximum header range read when extracting embedded EXIF thumbnails on
 	// protocols without server-side thumbnail APIs (S3, SFTP, generic WebDAV).
@@ -39,7 +42,7 @@ const (
 
 	defaultThumbnailMaxSize = 256
 	minThumbnailMaxSize     = 64
-	maxThumbnailMaxSize     = 512
+	maxThumbnailMaxSize     = 1600
 	thumbnailRequestTimeout = 12 * time.Second
 )
 
@@ -101,6 +104,13 @@ func clampThumbnailSize(maxSize int) int {
 		return maxThumbnailMaxSize
 	}
 	return maxSize
+}
+
+func thumbnailResponseLimitForSize(maxSize int) int64 {
+	if maxSize > 512 {
+		return maxQuickPeekResponseBytes
+	}
+	return maxThumbnailResponseBytes
 }
 
 func stripAuthOnCrossHostRedirect(req *http.Request, via []*http.Request) error {
@@ -488,29 +498,30 @@ func fetchDriveThumbnail(ctx context.Context, mem *MemoryStorage, remote, filePa
 		imgBytes []byte
 		status   int
 	)
+	responseLimit := thumbnailResponseLimitForSize(maxSize)
 	if isGoogleUserContentHost(thumbParsed.Host) {
 		// Signed *.googleusercontent.com CDN URLs do not require Authorization: Bearer;
 		// try unauthenticated first to avoid leaking OAuth tokens and halve round-trips.
 		plain := newPlainThumbnailHTTPClient()
-		imgBytes, status, err = downloadThumbnailBytes(ctx, plain, thumbURL)
+		imgBytes, status, err = downloadThumbnailBytes(ctx, plain, thumbURL, responseLimit)
 		if err == nil && status >= 200 && status < 300 {
 			return buildThumbnailResponse(imgBytes, "drive")
 		}
 		if status == http.StatusUnauthorized || status == http.StatusForbidden {
-			imgBytes, status, err = downloadThumbnailBytes(ctx, client, thumbURL)
+			imgBytes, status, err = downloadThumbnailBytes(ctx, client, thumbURL, responseLimit)
 			if err == nil && status >= 200 && status < 300 {
 				return buildThumbnailResponse(imgBytes, "drive")
 			}
 		}
 	} else {
-		imgBytes, status, err = downloadThumbnailBytes(ctx, client, thumbURL)
+		imgBytes, status, err = downloadThumbnailBytes(ctx, client, thumbURL, responseLimit)
 		if err == nil && status >= 200 && status < 300 {
 			return buildThumbnailResponse(imgBytes, "drive")
 		}
 		// Some Drive thumbnail endpoints reject an Authorization header; retry unsigned.
 		if status == http.StatusUnauthorized || status == http.StatusForbidden {
 			plain := newPlainThumbnailHTTPClient()
-			imgBytes, status, err = downloadThumbnailBytes(ctx, plain, thumbURL)
+			imgBytes, status, err = downloadThumbnailBytes(ctx, plain, thumbURL, responseLimit)
 			if err == nil && status >= 200 && status < 300 {
 				return buildThumbnailResponse(imgBytes, "drive")
 			}
@@ -526,7 +537,10 @@ func fetchDriveThumbnail(ctx context.Context, mem *MemoryStorage, remote, filePa
 	return ResponseError(fmt.Errorf("drive thumbnail HTTP %d", status))
 }
 
-func downloadThumbnailBytes(ctx context.Context, client *http.Client, targetURL string) ([]byte, int, error) {
+func downloadThumbnailBytes(ctx context.Context, client *http.Client, targetURL string, maxBytes int64) ([]byte, int, error) {
+	if maxBytes <= 0 {
+		maxBytes = maxThumbnailResponseBytes
+	}
 	initialParsed, err := url.Parse(strings.TrimSpace(targetURL))
 	if err != nil || initialParsed.Host == "" {
 		return nil, 0, fmt.Errorf("invalid thumbnail URL")
@@ -586,7 +600,7 @@ func downloadThumbnailBytes(ctx context.Context, client *http.Client, targetURL 
 			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 			return nil, resp.StatusCode, nil
 		}
-		data, err := readBoundedThumbnail(resp.Body, maxThumbnailResponseBytes)
+		data, err := readBoundedThumbnail(resp.Body, maxBytes)
 		if err != nil {
 			return nil, resp.StatusCode, err
 		}
@@ -635,16 +649,19 @@ func fetchOneDriveThumbnail(ctx context.Context, mem *MemoryStorage, remote, fil
 		return ResponseError(fmt.Errorf("onedrive thumbnail auth error: %w", err))
 	}
 
-	// Microsoft Graph guarantees "medium" (176px) everywhere; try custom c{size}x{size} when larger
-	// and fall back cleanly to "medium" if the tenant rejects custom sizes.
+	// Microsoft Graph guarantees "medium" (176px) everywhere; try custom c{size}x{size}
+	// (plus "large" ~800px for screen-sized QuickPeek requests) and fall back cleanly.
 	sizeCandidates := []string{"medium"}
-	if maxSize > 176 {
+	if maxSize > 512 {
+		sizeCandidates = []string{fmt.Sprintf("c%dx%d", maxSize, maxSize), "large", "medium"}
+	} else if maxSize > 176 {
 		sizeCandidates = []string{fmt.Sprintf("c%dx%d", maxSize, maxSize), "medium"}
 	}
 
+	responseLimit := thumbnailResponseLimitForSize(maxSize)
 	for i, sizeTag := range sizeCandidates {
 		thumbURL := fmt.Sprintf("%s/thumbnails/0/%s/content", itemBase, sizeTag)
-		data, status, err := downloadThumbnailBytes(ctx, client, thumbURL)
+		data, status, err := downloadThumbnailBytes(ctx, client, thumbURL, responseLimit)
 		if err != nil {
 			return ResponseError(fmt.Errorf("onedrive thumbnail fetch failed: %w", err))
 		}
@@ -665,7 +682,7 @@ func fetchOneDriveThumbnail(ctx context.Context, mem *MemoryStorage, remote, fil
 
 func isDropboxThumbnailExtension(filePath string) bool {
 	switch strings.ToLower(path.Ext(filePath)) {
-	case ".jpg", ".jpeg", ".png", ".tiff", ".tif", ".gif", ".webp", ".ppm", ".bmp":
+	case ".jpg", ".jpeg", ".png", ".tiff", ".tif", ".gif", ".webp", ".ppm", ".bmp", ".heic", ".heif":
 		return true
 	default:
 		return false
@@ -698,8 +715,12 @@ func dropboxSizeTag(maxSize int) string {
 		return "w128h128"
 	case maxSize <= 256:
 		return "w256h256"
-	default:
+	case maxSize <= 480:
 		return "w480h320"
+	case maxSize <= 1024:
+		return "w1024h768"
+	default:
+		return "w2048h1536"
 	}
 }
 
@@ -754,7 +775,7 @@ func fetchDropboxThumbnail(ctx context.Context, mem *MemoryStorage, remote, file
 		return ResponseError(fmt.Errorf("dropbox thumbnail HTTP %d", resp.StatusCode))
 	}
 
-	data, err := readBoundedThumbnail(resp.Body, maxThumbnailResponseBytes)
+	data, err := readBoundedThumbnail(resp.Body, thumbnailResponseLimitForSize(maxSize))
 	if err != nil {
 		return ResponseError(err)
 	}
@@ -834,7 +855,7 @@ func fetchNextcloudThumbnail(ctx context.Context, mem *MemoryStorage, remote, fi
 		return ResponseError(fmt.Errorf("nextcloud thumbnail HTTP %d", resp.StatusCode))
 	}
 
-	data, err := readBoundedThumbnail(resp.Body, maxThumbnailResponseBytes)
+	data, err := readBoundedThumbnail(resp.Body, thumbnailResponseLimitForSize(maxSize))
 	if err != nil {
 		return ResponseError(err)
 	}

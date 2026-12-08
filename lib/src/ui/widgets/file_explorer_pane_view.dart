@@ -10,6 +10,7 @@ import '../../models/cloud_error.dart';
 import '../../models/cloud_models.dart';
 import '../../models/device_mount.dart';
 import '../../models/pane_drag_data.dart';
+import '../../models/quick_peek_models.dart';
 import '../../models/settings_models.dart';
 import '../../models/shared_models.dart';
 import '../../providers/clipboard_provider.dart';
@@ -25,6 +26,7 @@ import '../../services/rclone_service.dart';
 import '../../services/storage_permission_service.dart';
 import '../../services/thumbnail_service.dart';
 import '../../utils/url_utils.dart';
+import '../screens/photo_quick_peek_screen.dart';
 import '../theme/app_theme.dart';
 import 'adaptive_draggable.dart';
 import 'breadcrumbs_bar.dart';
@@ -2017,15 +2019,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                 } else if (item.isDir) {
                   ref.read(widget.provider.notifier).navigateTo(item.path);
                 } else {
-                  unawaited(
-                    FileOpenerService.openCloudItemWithProgressDialog(
-                      context: context,
-                      opener: ref.read(fileOpenerServiceProvider),
-                      item: item,
-                      remote: state.currentRemote,
-                      currentPath: state.currentPath,
-                    ),
-                  );
+                  _openItemOrQuickPeek(context, item, state, items);
                 }
               },
             ),
@@ -2144,15 +2138,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                 } else if (item.isDir) {
                   ref.read(widget.provider.notifier).navigateTo(item.path);
                 } else {
-                  unawaited(
-                    FileOpenerService.openCloudItemWithProgressDialog(
-                      context: context,
-                      opener: ref.read(fileOpenerServiceProvider),
-                      item: item,
-                      remote: state.currentRemote,
-                      currentPath: state.currentPath,
-                    ),
-                  );
+                  _openItemOrQuickPeek(context, item, state, items);
                 }
               },
               child: Stack(
@@ -2852,13 +2838,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
         }
         unawaited(ref.read(widget.provider.notifier).openSharedFolder(item));
       } else {
-        unawaited(
-          FileOpenerService.openSharedItemWithProgressDialog(
-            context: context,
-            opener: ref.read(fileOpenerServiceProvider),
-            item: item,
-          ),
-        );
+        _openSharedItemOrQuickPeek(context, item, items, baseRemoteType);
       }
     }
 
@@ -3066,6 +3046,186 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
           ),
         );
       },
+    );
+  }
+
+  void _openItemOrQuickPeek(
+    BuildContext context,
+    CloudItem item,
+    FileExplorerState state,
+    List<CloudItem> visibleItems,
+  ) {
+    final opener = ref.read(fileOpenerServiceProvider);
+    final currentRemote = state.currentRemote ?? '';
+    final quickPeekEnabled = ref.read(settingsProvider).photoQuickPeekEnabled;
+    final remoteType = opener.resolveRemoteType(currentRemote);
+
+    if (quickPeekEnabled &&
+        currentRemote.isNotEmpty &&
+        FileOpenerService.isQuickPeekSupported(item, remoteType: remoteType)) {
+      final isLocal = opener.isLocalRemote(currentRemote);
+      final displaySource = ref
+              .read(deviceMountsProvider)
+              .findByRemoteName(currentRemote)
+              ?.label ??
+          currentRemote;
+
+      final folderPhotos = visibleItems
+          .where(
+            (candidate) => FileOpenerService.isQuickPeekSupported(
+              candidate,
+              remoteType: remoteType,
+            ),
+          )
+          .toList(growable: false);
+      final initialIndex = folderPhotos.indexWhere((c) => c.path == item.path);
+      if (folderPhotos.isNotEmpty && initialIndex >= 0) {
+        final entries = folderPhotos
+            .map(
+              (candidate) => PhotoQuickPeekEntry.fromCloudItem(
+                item: candidate,
+                remote: currentRemote,
+                currentPath: state.currentPath,
+                remoteType: remoteType,
+                displaySourceName: displaySource,
+                isLocal: isLocal,
+              ),
+            )
+            .toList(growable: false);
+
+        final oppositeState = widget.oppositeProvider != null
+            ? ref.read(widget.oppositeProvider!)
+            : null;
+        final hasWritableOpposite = oppositeState?.currentRemote != null &&
+            oppositeState!.currentRemote!.trim().isNotEmpty &&
+            !oppositeState.isSharedMode;
+
+        unawaited(
+          PhotoQuickPeekScreen.open(
+            context,
+            entries: entries,
+            initialIndex: initialIndex,
+            enableCopyToClipboard: true,
+            oppositeRemoteName:
+                hasWritableOpposite ? oppositeState.currentRemote : null,
+            onCopyToOppositePane: hasWritableOpposite
+                ? (entry) async {
+                    await ref
+                        .read(widget.provider.notifier)
+                        .transferItemsDirectly(
+                          items: [entry.item],
+                          dstRemote: oppositeState.currentRemote!,
+                          dstPath: oppositeState.currentPath,
+                        );
+                    if (mounted) {
+                      await ref
+                          .read(widget.oppositeProvider!.notifier)
+                          .refresh();
+                    }
+                  }
+                : null,
+            onRenameEntry: (entry, newName) async {
+              await ref
+                  .read(widget.provider.notifier)
+                  .renameItem(entry.item, newName);
+              return ref
+                  .read(widget.provider)
+                  .items
+                  .where((i) => i.name == newName)
+                  .firstOrNull;
+            },
+            onDeleteEntry: (entry) async {
+              await ref.read(widget.provider.notifier).deleteItem(entry.item);
+            },
+          ),
+        );
+        return;
+      }
+    }
+
+    unawaited(
+      FileOpenerService.openCloudItemWithProgressDialog(
+        context: context,
+        opener: opener,
+        item: item,
+        remote: state.currentRemote,
+        currentPath: state.currentPath,
+      ),
+    );
+  }
+
+  void _openSharedItemOrQuickPeek(
+    BuildContext context,
+    SharedItem item,
+    List<SharedItem> visibleItems,
+    String? baseRemoteType,
+  ) {
+    final opener = ref.read(fileOpenerServiceProvider);
+    final quickPeekEnabled = ref.read(settingsProvider).photoQuickPeekEnabled;
+
+    SharedItem normalizeType(SharedItem raw) {
+      if (raw.remoteType.isNotEmpty || (baseRemoteType ?? '').isEmpty) {
+        return raw;
+      }
+      return SharedItem(
+        remote: raw.remote,
+        remoteType: baseRemoteType!,
+        id: raw.id,
+        remoteDriveId: raw.remoteDriveId,
+        name: raw.name,
+        path: raw.path,
+        isDir: raw.isDir,
+        size: raw.size,
+        modTime: raw.modTime,
+        sharedTime: raw.sharedTime,
+        mimeType: raw.mimeType,
+        sharedBy: raw.sharedBy,
+        sharedByEmail: raw.sharedByEmail,
+        webUrl: raw.webUrl,
+        canWrite: raw.canWrite,
+        isMounted: raw.isMounted,
+        isGoogleNativeDoc: raw.isGoogleNativeDoc,
+        resourceKey: raw.resourceKey,
+      );
+    }
+
+    final normalizedTarget = normalizeType(item);
+    if (quickPeekEnabled &&
+        FileOpenerService.isQuickPeekSupportedShared(normalizedTarget)) {
+      final folderPhotos = visibleItems
+          .map(normalizeType)
+          .where(FileOpenerService.isQuickPeekSupportedShared)
+          .toList(growable: false);
+      final initialIndex = folderPhotos.indexWhere(
+        (c) =>
+            (c.id.isNotEmpty && c.id == normalizedTarget.id) ||
+            c.effectiveStoragePath == normalizedTarget.effectiveStoragePath,
+      );
+      if (folderPhotos.isNotEmpty && initialIndex >= 0) {
+        final entries = folderPhotos
+            .map(
+              (photo) => PhotoQuickPeekEntry.fromSharedItem(
+                sharedItem: photo,
+              ),
+            )
+            .toList(growable: false);
+        unawaited(
+          PhotoQuickPeekScreen.open(
+            context,
+            entries: entries,
+            initialIndex: initialIndex,
+          ),
+        );
+        return;
+      }
+    }
+
+    unawaited(
+      FileOpenerService.openSharedItemWithProgressDialog(
+        context: context,
+        opener: opener,
+        item: normalizedTarget,
+      ),
     );
   }
 

@@ -2976,4 +2976,102 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get openLocallyAction => 'Otwórz lokalnie';
+
+  @override
+  String get photoQuickPeekTitle => 'Wbudowany podgląd zdjęć QuickPeek';
+
+  @override
+  String get photoQuickPeekDesc =>
+      'Otwieraj zdjęcia w natychmiastowej pełnoekranowej przeglądarce w UnifyCloud z przesuwaniem, powiększaniem i szybkimi akcjami. Wyłącz, aby otwierać zdjęcia bezpośrednio w aplikacjach zewnętrznych.';
+
+  @override
+  String get quickPeekQualityTitle => 'Jakość obrazu QuickPeek';
+
+  @override
+  String get quickPeekQualityDesc =>
+      'Wybierz, czy QuickPeek ma od razu pobierać pełną rozdzielczość, czy szybkie podglądy HD w obsługiwanych chmurach.';
+
+  @override
+  String get quickPeekQualityOriginal => 'Pełny oryginał';
+
+  @override
+  String get quickPeekQualityHdPreview =>
+      'Szybki podgląd HD (Oszczędzanie danych)';
+
+  @override
+  String get quickPeekAction => 'QuickPeek';
+
+  @override
+  String get quickPeekPreviewBadge => 'Podgląd';
+
+  @override
+  String get quickPeekOriginalBadge => 'Oryginał';
+
+  @override
+  String get quickPeekLoadOriginal => 'Wczytaj pełną rozdzielczość';
+
+  @override
+  String get quickPeekLoadingOriginal => 'Wczytywanie pełnej rozdzielczości…';
+
+  @override
+  String get quickPeekRotateTooltip => 'Obróć o 90°';
+
+  @override
+  String get quickPeekInfoTitle => 'Szczegóły zdjęcia';
+
+  @override
+  String get quickPeekResolutionLabel => 'Rozdzielczość';
+
+  @override
+  String get quickPeekSourceLabel => 'Źródło';
+
+  @override
+  String get quickPeekPathLabel => 'Ścieżka';
+
+  @override
+  String get quickPeekSizeLabel => 'Rozmiar';
+
+  @override
+  String get quickPeekModifiedLabel => 'Zmodyfikowano';
+
+  @override
+  String get quickPeekSharedByLabel => 'Udostępnione przez';
+
+  @override
+  String get quickPeekMimeTypeLabel => 'Format';
+
+  @override
+  String get quickPeekQualityLabel => 'Wczytana jakość';
+
+  @override
+  String get quickPeekPathCopied => 'Ścieżka skopiowana do schowka';
+
+  @override
+  String get quickPeekCopyPath => 'Kopiuj ścieżkę';
+
+  @override
+  String get quickPeekUnsupportedTitle =>
+      'Podgląd niedostępny dla tego formatu';
+
+  @override
+  String get quickPeekUnsupportedDesc =>
+      'Otwórz zdjęcie w aplikacji zewnętrznej lub pobierz je, aby wyświetlić na urządzeniu.';
+
+  @override
+  String get quickPeekLoadError => 'Nie udało się wczytać zdjęcia';
+
+  @override
+  String get quickPeekOpenContainingFolder => 'Otwórz folder nadrzędny';
+
+  @override
+  String get quickPeekCopyToClipboard => 'Kopiuj do schowka';
+
+  @override
+  String get quickPeekPreviousTooltip => 'Poprzednie zdjęcie';
+
+  @override
+  String get quickPeekNextTooltip => 'Następne zdjęcie';
+
+  @override
+  String get quickPeekVaultBadge => 'Sejf E2E';
 }

@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import '../../../l10n/l10n_extension.dart';
 import '../../models/cloud_models.dart';
 import '../../models/device_mount.dart';
+import '../../models/quick_peek_models.dart';
 import '../../models/search_models.dart';
 import '../../models/shared_models.dart';
 import '../../providers/clipboard_provider.dart';
@@ -21,6 +22,7 @@ import '../../services/directory_cache_service.dart';
 import '../../services/file_opener_service.dart';
 import '../../services/rclone_service.dart';
 import '../../utils/url_utils.dart';
+import '../screens/photo_quick_peek_screen.dart';
 import '../screens/settings/settings_shared_widgets.dart';
 import '../theme/app_theme.dart';
 import 'expandable_error_box.dart';
@@ -441,11 +443,75 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
     final itemKey = '$remote:${item.path}';
     if (_openingItemKey != null) return;
 
+    final opener = ref.read(fileOpenerServiceProvider);
+    final quickPeekEnabled = ref.read(settingsProvider).photoQuickPeekEnabled;
+    final remoteType = opener.resolveRemoteType(remote);
+
+    // In Global Search, QuickPeek opens strictly the single tapped photo
+    // (no cross-folder/cross-cloud swiping) with "Open containing folder" in overflow.
+    if (!forceLocal &&
+        quickPeekEnabled &&
+        remote.isNotEmpty &&
+        FileOpenerService.isQuickPeekSupported(item, remoteType: remoteType)) {
+      final isShared = SharedRemoteKey.isSharedRemote(remote);
+      if (isShared) {
+        final shared = SharedItem.fromCloudItem(
+          item,
+          remote: remote,
+          remoteType: remoteType,
+        );
+        if (FileOpenerService.isQuickPeekSupportedShared(shared)) {
+          await PhotoQuickPeekScreen.open(
+            context,
+            entries: [PhotoQuickPeekEntry.fromSharedItem(sharedItem: shared)],
+            onOpenContainingFolder: () {
+              unawaited(_openContainingFolder(context, ref, item));
+            },
+          );
+          return;
+        }
+      } else {
+        final isLocal = opener.isLocalRemote(remote);
+        final displaySource = ref
+                .read(deviceMountsProvider)
+                .findByRemoteName(remote)
+                ?.label ??
+            remote;
+        final entry = PhotoQuickPeekEntry.fromCloudItem(
+          item: item,
+          remote: remote,
+          currentPath: '',
+          remoteType: remoteType,
+          displaySourceName: displaySource,
+          isLocal: isLocal,
+        );
+        await PhotoQuickPeekScreen.open(
+          context,
+          entries: [entry],
+          onOpenContainingFolder: () {
+            unawaited(_openContainingFolder(context, ref, item));
+          },
+          onDeleteEntry: (deleted) async {
+            await ref
+                .read(rcloneServiceProvider)
+                .deleteFile(remote: deleted.remote, filePath: deleted.canonicalPath);
+            final dirCache = ref.read(directoryCacheServiceProvider);
+            final parentDir = p.posix.dirname(deleted.canonicalPath);
+            final normalizedParent =
+                (parentDir == '.' || parentDir == '/') ? '' : parentDir;
+            dirCache.invalidateDirectory(deleted.remote, normalizedParent);
+            ref.read(searchProvider.notifier).removeResult(item);
+          },
+        );
+        return;
+      }
+    }
+
     setState(() => _openingItemKey = itemKey);
 
     await FileOpenerService.openCloudItemWithProgressDialog(
       context: context,
-      opener: ref.read(fileOpenerServiceProvider),
+      opener: opener,
       item: item,
       remote: remote,
       currentPath: '',

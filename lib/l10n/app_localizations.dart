@@ -5085,6 +5085,192 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Open locally'**
   String get openLocallyAction;
+
+  /// Settings toggle title controlling whether tapping photos opens the built-in QuickPeek viewer.
+  ///
+  /// In en, this message translates to:
+  /// **'Built-in photo QuickPeek'**
+  String get photoQuickPeekTitle;
+
+  /// Settings toggle description for built-in photo QuickPeek.
+  ///
+  /// In en, this message translates to:
+  /// **'Open photos in an instant full-screen viewer inside UnifyCloud with swipe navigation, pinch-to-zoom, and quick actions. Turn off to open photos directly with external apps.'**
+  String get photoQuickPeekDesc;
+
+  /// Settings dropdown title for Photo QuickPeek image resolution strategy.
+  ///
+  /// In en, this message translates to:
+  /// **'QuickPeek image quality'**
+  String get quickPeekQualityTitle;
+
+  /// Settings dropdown subtitle for Photo QuickPeek image resolution strategy.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose whether QuickPeek loads full-resolution originals right away or fast HD previews on supported clouds.'**
+  String get quickPeekQualityDesc;
+
+  /// QuickPeek quality option to load full-resolution originals immediately.
+  ///
+  /// In en, this message translates to:
+  /// **'Full original'**
+  String get quickPeekQualityOriginal;
+
+  /// QuickPeek quality option to load screen-sized server HD previews first.
+  ///
+  /// In en, this message translates to:
+  /// **'Fast HD preview (Data Saver)'**
+  String get quickPeekQualityHdPreview;
+
+  /// Button label to preview a photo inside the built-in QuickPeek viewer.
+  ///
+  /// In en, this message translates to:
+  /// **'QuickPeek'**
+  String get quickPeekAction;
+
+  /// Short pill badge indicating the photo is currently showing an HD preview and can be upgraded to full resolution.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview'**
+  String get quickPeekPreviewBadge;
+
+  /// Short badge indicating the photo is showing the full-resolution original.
+  ///
+  /// In en, this message translates to:
+  /// **'Original'**
+  String get quickPeekOriginalBadge;
+
+  /// Action to upgrade an HD preview to the full-resolution original file.
+  ///
+  /// In en, this message translates to:
+  /// **'Load full resolution'**
+  String get quickPeekLoadOriginal;
+
+  /// Status text shown while upgrading an HD preview to the full original.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading full resolution…'**
+  String get quickPeekLoadingOriginal;
+
+  /// Tooltip for rotating the viewed photo 90 degrees clockwise.
+  ///
+  /// In en, this message translates to:
+  /// **'Rotate 90°'**
+  String get quickPeekRotateTooltip;
+
+  /// Title of the Photo Info bottom sheet inside QuickPeek.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo details'**
+  String get quickPeekInfoTitle;
+
+  /// Metadata row label for decoded pixel dimensions.
+  ///
+  /// In en, this message translates to:
+  /// **'Resolution'**
+  String get quickPeekResolutionLabel;
+
+  /// Metadata row label for the cloud account or local disk source.
+  ///
+  /// In en, this message translates to:
+  /// **'Source'**
+  String get quickPeekSourceLabel;
+
+  /// Metadata row label for the photo file path.
+  ///
+  /// In en, this message translates to:
+  /// **'Path'**
+  String get quickPeekPathLabel;
+
+  /// Metadata row label for file size.
+  ///
+  /// In en, this message translates to:
+  /// **'Size'**
+  String get quickPeekSizeLabel;
+
+  /// Metadata row label for modified or shared timestamp.
+  ///
+  /// In en, this message translates to:
+  /// **'Modified'**
+  String get quickPeekModifiedLabel;
+
+  /// Metadata row label for owner of a shared photo.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared by'**
+  String get quickPeekSharedByLabel;
+
+  /// Metadata row label for MIME type or image format.
+  ///
+  /// In en, this message translates to:
+  /// **'Format'**
+  String get quickPeekMimeTypeLabel;
+
+  /// Metadata row label indicating whether HD preview or full original is loaded.
+  ///
+  /// In en, this message translates to:
+  /// **'Loaded quality'**
+  String get quickPeekQualityLabel;
+
+  /// Snackbar confirmation after copying a photo's path.
+  ///
+  /// In en, this message translates to:
+  /// **'Path copied to clipboard'**
+  String get quickPeekPathCopied;
+
+  /// Tooltip/action to copy the photo's full path.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy path'**
+  String get quickPeekCopyPath;
+
+  /// Title shown in QuickPeek when an image format cannot be decoded in-app.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview not available for this format'**
+  String get quickPeekUnsupportedTitle;
+
+  /// Description shown in QuickPeek when an image format cannot be decoded in-app.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the photo in an external app or download it to view it on your device.'**
+  String get quickPeekUnsupportedDesc;
+
+  /// Title shown in QuickPeek when fetching a photo fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t load photo'**
+  String get quickPeekLoadError;
+
+  /// Menu action to jump to the folder containing a photo opened from Global Search.
+  ///
+  /// In en, this message translates to:
+  /// **'Open containing folder'**
+  String get quickPeekOpenContainingFolder;
+
+  /// Menu action to place the current photo on the Explorer clipboard for pasting elsewhere.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy to clipboard'**
+  String get quickPeekCopyToClipboard;
+
+  /// Tooltip for desktop previous photo navigation arrow.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous photo'**
+  String get quickPeekPreviousTooltip;
+
+  /// Tooltip for desktop next photo navigation arrow.
+  ///
+  /// In en, this message translates to:
+  /// **'Next photo'**
+  String get quickPeekNextTooltip;
+
+  /// Short badge indicating the photo belongs to an encrypted Crypt E2E vault.
+  ///
+  /// In en, this message translates to:
+  /// **'E2E Vault'**
+  String get quickPeekVaultBadge;
 }
 
 class _AppLocalizationsDelegate

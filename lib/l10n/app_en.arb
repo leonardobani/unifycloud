@@ -4084,5 +4084,129 @@
   "openLocallyAction": "Open locally",
   "@openLocallyAction": {
     "description": "Primary action button in the resolved cloud link sheet to download/export and open a file with the local system viewer."
+  },
+  "photoQuickPeekTitle": "Built-in photo QuickPeek",
+  "@photoQuickPeekTitle": {
+    "description": "Settings toggle title controlling whether tapping photos opens the built-in QuickPeek viewer."
+  },
+  "photoQuickPeekDesc": "Open photos in an instant full-screen viewer inside UnifyCloud with swipe navigation, pinch-to-zoom, and quick actions. Turn off to open photos directly with external apps.",
+  "@photoQuickPeekDesc": {
+    "description": "Settings toggle description for built-in photo QuickPeek."
+  },
+  "quickPeekQualityTitle": "QuickPeek image quality",
+  "@quickPeekQualityTitle": {
+    "description": "Settings dropdown title for Photo QuickPeek image resolution strategy."
+  },
+  "quickPeekQualityDesc": "Choose whether QuickPeek loads full-resolution originals right away or fast HD previews on supported clouds.",
+  "@quickPeekQualityDesc": {
+    "description": "Settings dropdown subtitle for Photo QuickPeek image resolution strategy."
+  },
+  "quickPeekQualityOriginal": "Full original",
+  "@quickPeekQualityOriginal": {
+    "description": "QuickPeek quality option to load full-resolution originals immediately."
+  },
+  "quickPeekQualityHdPreview": "Fast HD preview (Data Saver)",
+  "@quickPeekQualityHdPreview": {
+    "description": "QuickPeek quality option to load screen-sized server HD previews first."
+  },
+  "quickPeekAction": "QuickPeek",
+  "@quickPeekAction": {
+    "description": "Button label to preview a photo inside the built-in QuickPeek viewer."
+  },
+  "quickPeekPreviewBadge": "Preview",
+  "@quickPeekPreviewBadge": {
+    "description": "Short pill badge indicating the photo is currently showing an HD preview and can be upgraded to full resolution."
+  },
+  "quickPeekOriginalBadge": "Original",
+  "@quickPeekOriginalBadge": {
+    "description": "Short badge indicating the photo is showing the full-resolution original."
+  },
+  "quickPeekLoadOriginal": "Load full resolution",
+  "@quickPeekLoadOriginal": {
+    "description": "Action to upgrade an HD preview to the full-resolution original file."
+  },
+  "quickPeekLoadingOriginal": "Loading full resolution…",
+  "@quickPeekLoadingOriginal": {
+    "description": "Status text shown while upgrading an HD preview to the full original."
+  },
+  "quickPeekRotateTooltip": "Rotate 90°",
+  "@quickPeekRotateTooltip": {
+    "description": "Tooltip for rotating the viewed photo 90 degrees clockwise."
+  },
+  "quickPeekInfoTitle": "Photo details",
+  "@quickPeekInfoTitle": {
+    "description": "Title of the Photo Info bottom sheet inside QuickPeek."
+  },
+  "quickPeekResolutionLabel": "Resolution",
+  "@quickPeekResolutionLabel": {
+    "description": "Metadata row label for decoded pixel dimensions."
+  },
+  "quickPeekSourceLabel": "Source",
+  "@quickPeekSourceLabel": {
+    "description": "Metadata row label for the cloud account or local disk source."
+  },
+  "quickPeekPathLabel": "Path",
+  "@quickPeekPathLabel": {
+    "description": "Metadata row label for the photo file path."
+  },
+  "quickPeekSizeLabel": "Size",
+  "@quickPeekSizeLabel": {
+    "description": "Metadata row label for file size."
+  },
+  "quickPeekModifiedLabel": "Modified",
+  "@quickPeekModifiedLabel": {
+    "description": "Metadata row label for modified or shared timestamp."
+  },
+  "quickPeekSharedByLabel": "Shared by",
+  "@quickPeekSharedByLabel": {
+    "description": "Metadata row label for owner of a shared photo."
+  },
+  "quickPeekMimeTypeLabel": "Format",
+  "@quickPeekMimeTypeLabel": {
+    "description": "Metadata row label for MIME type or image format."
+  },
+  "quickPeekQualityLabel": "Loaded quality",
+  "@quickPeekQualityLabel": {
+    "description": "Metadata row label indicating whether HD preview or full original is loaded."
+  },
+  "quickPeekPathCopied": "Path copied to clipboard",
+  "@quickPeekPathCopied": {
+    "description": "Snackbar confirmation after copying a photo's path."
+  },
+  "quickPeekCopyPath": "Copy path",
+  "@quickPeekCopyPath": {
+    "description": "Tooltip/action to copy the photo's full path."
+  },
+  "quickPeekUnsupportedTitle": "Preview not available for this format",
+  "@quickPeekUnsupportedTitle": {
+    "description": "Title shown in QuickPeek when an image format cannot be decoded in-app."
+  },
+  "quickPeekUnsupportedDesc": "Open the photo in an external app or download it to view it on your device.",
+  "@quickPeekUnsupportedDesc": {
+    "description": "Description shown in QuickPeek when an image format cannot be decoded in-app."
+  },
+  "quickPeekLoadError": "Couldn't load photo",
+  "@quickPeekLoadError": {
+    "description": "Title shown in QuickPeek when fetching a photo fails."
+  },
+  "quickPeekOpenContainingFolder": "Open containing folder",
+  "@quickPeekOpenContainingFolder": {
+    "description": "Menu action to jump to the folder containing a photo opened from Global Search."
+  },
+  "quickPeekCopyToClipboard": "Copy to clipboard",
+  "@quickPeekCopyToClipboard": {
+    "description": "Menu action to place the current photo on the Explorer clipboard for pasting elsewhere."
+  },
+  "quickPeekPreviousTooltip": "Previous photo",
+  "@quickPeekPreviousTooltip": {
+    "description": "Tooltip for desktop previous photo navigation arrow."
+  },
+  "quickPeekNextTooltip": "Next photo",
+  "@quickPeekNextTooltip": {
+    "description": "Tooltip for desktop next photo navigation arrow."
+  },
+  "quickPeekVaultBadge": "E2E Vault",
+  "@quickPeekVaultBadge": {
+    "description": "Short badge indicating the photo belongs to an encrypted Crypt E2E vault."
   }
 }

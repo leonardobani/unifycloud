@@ -70,6 +70,16 @@ enum ThumbnailMode {
   always,
 }
 
+/// Controls image resolution loading strategy inside the built-in Photo QuickPeek viewer.
+enum QuickPeekQualityMode {
+  /// Always loads full-resolution original image files immediately (default).
+  original,
+
+  /// Loads fast ~1600 px server-side HD previews on supported clouds (Data Saver),
+  /// upgrading to the full original on zoom (> 1.8x) or on demand.
+  hdPreview,
+}
+
 /// Representation of user-configurable application preferences.
 class AppSettings {
   static const Set<SidebarShortcut> defaultSidebarShortcuts = {
@@ -105,6 +115,8 @@ class AppSettings {
     this.previewCacheMaxAgeHours = 24,
     this.previewCacheMaxSizeMb = 250,
     this.openInNativeWebApps = true,
+    this.photoQuickPeekEnabled = true,
+    this.quickPeekQualityMode = QuickPeekQualityMode.original,
     this.searchIncludeCloudsByDefault = true,
     this.searchIncludeSharedByDefault = true,
     this.searchIncludeLocalByDefault = false,
@@ -157,6 +169,15 @@ class AppSettings {
     for (final candidate in ThumbnailMode.values) {
       if (candidate.name == thumbStr) {
         thumbnailMode = candidate;
+        break;
+      }
+    }
+
+    QuickPeekQualityMode quickPeekQualityMode = QuickPeekQualityMode.original;
+    final quickPeekQualityStr = json['quick_peek_quality_mode'] as String?;
+    for (final candidate in QuickPeekQualityMode.values) {
+      if (candidate.name == quickPeekQualityStr) {
+        quickPeekQualityMode = candidate;
         break;
       }
     }
@@ -240,6 +261,9 @@ class AppSettings {
       previewCacheMaxAgeHours: clampedAgeHours,
       previewCacheMaxSizeMb: clampedSizeMb,
       openInNativeWebApps: json['open_in_native_web_apps'] as bool? ?? true,
+      photoQuickPeekEnabled:
+          json['photo_quick_peek_enabled'] as bool? ?? true,
+      quickPeekQualityMode: quickPeekQualityMode,
       searchIncludeCloudsByDefault:
           json['search_include_clouds_by_default'] as bool? ?? true,
       searchIncludeSharedByDefault:
@@ -274,6 +298,8 @@ class AppSettings {
   final int previewCacheMaxAgeHours;
   final int previewCacheMaxSizeMb;
   final bool openInNativeWebApps;
+  final bool photoQuickPeekEnabled;
+  final QuickPeekQualityMode quickPeekQualityMode;
   final bool searchIncludeCloudsByDefault;
   final bool searchIncludeSharedByDefault;
   final bool searchIncludeLocalByDefault;
@@ -372,6 +398,8 @@ class AppSettings {
     int? previewCacheMaxAgeHours,
     int? previewCacheMaxSizeMb,
     bool? openInNativeWebApps,
+    bool? photoQuickPeekEnabled,
+    QuickPeekQualityMode? quickPeekQualityMode,
     bool? searchIncludeCloudsByDefault,
     bool? searchIncludeSharedByDefault,
     bool? searchIncludeLocalByDefault,
@@ -424,6 +452,9 @@ class AppSettings {
             )
           : this.previewCacheMaxSizeMb,
       openInNativeWebApps: openInNativeWebApps ?? this.openInNativeWebApps,
+      photoQuickPeekEnabled:
+          photoQuickPeekEnabled ?? this.photoQuickPeekEnabled,
+      quickPeekQualityMode: quickPeekQualityMode ?? this.quickPeekQualityMode,
       searchIncludeCloudsByDefault:
           searchIncludeCloudsByDefault ?? this.searchIncludeCloudsByDefault,
       searchIncludeSharedByDefault:
@@ -463,6 +494,8 @@ class AppSettings {
       'preview_cache_max_age_hours': previewCacheMaxAgeHours,
       'preview_cache_max_size_mb': previewCacheMaxSizeMb,
       'open_in_native_web_apps': openInNativeWebApps,
+      'photo_quick_peek_enabled': photoQuickPeekEnabled,
+      'quick_peek_quality_mode': quickPeekQualityMode.name,
       'search_include_clouds_by_default': searchIncludeCloudsByDefault,
       'search_include_shared_by_default': searchIncludeSharedByDefault,
       'search_include_local_by_default': searchIncludeLocalByDefault,
@@ -499,6 +532,8 @@ class AppSettings {
         other.previewCacheMaxAgeHours == previewCacheMaxAgeHours &&
         other.previewCacheMaxSizeMb == previewCacheMaxSizeMb &&
         other.openInNativeWebApps == openInNativeWebApps &&
+        other.photoQuickPeekEnabled == photoQuickPeekEnabled &&
+        other.quickPeekQualityMode == quickPeekQualityMode &&
         other.searchIncludeCloudsByDefault == searchIncludeCloudsByDefault &&
         other.searchIncludeSharedByDefault == searchIncludeSharedByDefault &&
         other.searchIncludeLocalByDefault == searchIncludeLocalByDefault &&
@@ -535,6 +570,8 @@ class AppSettings {
         previewCacheMaxAgeHours,
         previewCacheMaxSizeMb,
         openInNativeWebApps,
+        photoQuickPeekEnabled,
+        quickPeekQualityMode,
         searchIncludeCloudsByDefault,
         searchIncludeSharedByDefault,
         searchIncludeLocalByDefault,

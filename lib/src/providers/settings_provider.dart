@@ -261,6 +261,16 @@ class SettingsNotifier extends Notifier<AppSettings> {
     await _persist(state.copyWith(openInNativeWebApps: enabled));
   }
 
+  /// Enables or disables opening supported photos in the built-in QuickPeek viewer on tap.
+  Future<void> setPhotoQuickPeekEnabled(bool enabled) async {
+    await _persist(state.copyWith(photoQuickPeekEnabled: enabled));
+  }
+
+  /// Updates the default image loading quality mode inside Photo QuickPeek.
+  Future<void> setQuickPeekQualityMode(QuickPeekQualityMode mode) async {
+    await _persist(state.copyWith(quickPeekQualityMode: mode));
+  }
+
   /// Updates the default Global Search scope (per-category defaults and per-drive overrides).
   Future<void> setDefaultSearchScope({
     bool? includeClouds,

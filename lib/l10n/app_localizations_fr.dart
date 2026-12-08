@@ -3009,4 +3009,101 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get openLocallyAction => 'Ouvrir localement';
+
+  @override
+  String get photoQuickPeekTitle => 'QuickPeek photo intégré';
+
+  @override
+  String get photoQuickPeekDesc =>
+      'Ouvrez les photos dans une visionneuse plein écran instantanée dans UnifyCloud avec balayage, pincement pour zoomer et actions rapides. Désactivez pour ouvrir directement avec des applications externes.';
+
+  @override
+  String get quickPeekQualityTitle => 'Qualité d\'image QuickPeek';
+
+  @override
+  String get quickPeekQualityDesc =>
+      'Choisissez si QuickPeek charge immédiatement les originaux en pleine résolution ou des aperçus HD rapides sur les clouds pris en charge.';
+
+  @override
+  String get quickPeekQualityOriginal => 'Original complet';
+
+  @override
+  String get quickPeekQualityHdPreview =>
+      'Aperçu HD rapide (Économie de données)';
+
+  @override
+  String get quickPeekAction => 'QuickPeek';
+
+  @override
+  String get quickPeekPreviewBadge => 'Aperçu';
+
+  @override
+  String get quickPeekOriginalBadge => 'Original';
+
+  @override
+  String get quickPeekLoadOriginal => 'Charger la pleine résolution';
+
+  @override
+  String get quickPeekLoadingOriginal => 'Chargement de la pleine résolution…';
+
+  @override
+  String get quickPeekRotateTooltip => 'Pivoter de 90°';
+
+  @override
+  String get quickPeekInfoTitle => 'Détails de la photo';
+
+  @override
+  String get quickPeekResolutionLabel => 'Résolution';
+
+  @override
+  String get quickPeekSourceLabel => 'Source';
+
+  @override
+  String get quickPeekPathLabel => 'Chemin';
+
+  @override
+  String get quickPeekSizeLabel => 'Taille';
+
+  @override
+  String get quickPeekModifiedLabel => 'Modifié';
+
+  @override
+  String get quickPeekSharedByLabel => 'Partagé par';
+
+  @override
+  String get quickPeekMimeTypeLabel => 'Format';
+
+  @override
+  String get quickPeekQualityLabel => 'Qualité chargée';
+
+  @override
+  String get quickPeekPathCopied => 'Chemin copié dans le presse-papiers';
+
+  @override
+  String get quickPeekCopyPath => 'Copier le chemin';
+
+  @override
+  String get quickPeekUnsupportedTitle => 'Aperçu indisponible pour ce format';
+
+  @override
+  String get quickPeekUnsupportedDesc =>
+      'Ouvrez la photo dans une application externe ou téléchargez-la pour l\'afficher sur votre appareil.';
+
+  @override
+  String get quickPeekLoadError => 'Impossible de charger la photo';
+
+  @override
+  String get quickPeekOpenContainingFolder => 'Ouvrir le dossier parent';
+
+  @override
+  String get quickPeekCopyToClipboard => 'Copier dans le presse-papiers';
+
+  @override
+  String get quickPeekPreviousTooltip => 'Photo précédente';
+
+  @override
+  String get quickPeekNextTooltip => 'Photo suivante';
+
+  @override
+  String get quickPeekVaultBadge => 'Coffre E2E';
 }

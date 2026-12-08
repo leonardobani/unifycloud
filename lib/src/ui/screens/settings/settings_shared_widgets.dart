@@ -136,6 +136,18 @@ String thumbnailModeDesc(ThumbnailMode mode, AppLocalizations l10n) {
   }
 }
 
+String quickPeekQualityLabel(
+  QuickPeekQualityMode mode,
+  AppLocalizations l10n,
+) {
+  switch (mode) {
+    case QuickPeekQualityMode.original:
+      return l10n.quickPeekQualityOriginal;
+    case QuickPeekQualityMode.hdPreview:
+      return l10n.quickPeekQualityHdPreview;
+  }
+}
+
 String sidebarShortcutLabel(SidebarShortcut shortcut, AppLocalizations l10n) {
   switch (shortcut) {
     case SidebarShortcut.globalSearch:

@@ -2986,4 +2986,102 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get openLocallyAction => 'Apri in locale';
+
+  @override
+  String get photoQuickPeekTitle => 'QuickPeek foto integrato';
+
+  @override
+  String get photoQuickPeekDesc =>
+      'Apri le foto in un visualizzatore a schermo intero istantaneo in UnifyCloud con scorrimento, pinch-to-zoom e azioni rapide. Disattiva per aprire direttamente con app esterne.';
+
+  @override
+  String get quickPeekQualityTitle => 'Qualità immagine QuickPeek';
+
+  @override
+  String get quickPeekQualityDesc =>
+      'Scegli se QuickPeek carica subito gli originali a piena risoluzione o anteprime HD rapide sui cloud supportati.';
+
+  @override
+  String get quickPeekQualityOriginal => 'Originale completo';
+
+  @override
+  String get quickPeekQualityHdPreview =>
+      'Anteprima HD rapida (Risparmio dati)';
+
+  @override
+  String get quickPeekAction => 'QuickPeek';
+
+  @override
+  String get quickPeekPreviewBadge => 'Anteprima';
+
+  @override
+  String get quickPeekOriginalBadge => 'Originale';
+
+  @override
+  String get quickPeekLoadOriginal => 'Carica risoluzione originale';
+
+  @override
+  String get quickPeekLoadingOriginal => 'Caricamento risoluzione originale…';
+
+  @override
+  String get quickPeekRotateTooltip => 'Ruota di 90°';
+
+  @override
+  String get quickPeekInfoTitle => 'Dettagli foto';
+
+  @override
+  String get quickPeekResolutionLabel => 'Risoluzione';
+
+  @override
+  String get quickPeekSourceLabel => 'Origine';
+
+  @override
+  String get quickPeekPathLabel => 'Percorso';
+
+  @override
+  String get quickPeekSizeLabel => 'Dimensione';
+
+  @override
+  String get quickPeekModifiedLabel => 'Modificato';
+
+  @override
+  String get quickPeekSharedByLabel => 'Condiviso da';
+
+  @override
+  String get quickPeekMimeTypeLabel => 'Formato';
+
+  @override
+  String get quickPeekQualityLabel => 'Qualità caricata';
+
+  @override
+  String get quickPeekPathCopied => 'Percorso copiato negli appunti';
+
+  @override
+  String get quickPeekCopyPath => 'Copia percorso';
+
+  @override
+  String get quickPeekUnsupportedTitle =>
+      'Anteprima non disponibile per questo formato';
+
+  @override
+  String get quickPeekUnsupportedDesc =>
+      'Apri la foto con un\'app esterna o scaricala per visualizzarla sul dispositivo.';
+
+  @override
+  String get quickPeekLoadError => 'Impossibile caricare la foto';
+
+  @override
+  String get quickPeekOpenContainingFolder => 'Apri cartella contenitore';
+
+  @override
+  String get quickPeekCopyToClipboard => 'Copia negli appunti';
+
+  @override
+  String get quickPeekPreviousTooltip => 'Foto precedente';
+
+  @override
+  String get quickPeekNextTooltip => 'Foto successiva';
+
+  @override
+  String get quickPeekVaultBadge => 'Vault E2E';
 }

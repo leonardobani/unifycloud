@@ -702,13 +702,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(container.read(settingsProvider).confirmDelete, isFalse);
 
+      await tester.ensureVisible(find.text(l10n.dualPaneMode));
+      await tester.pumpAndSettle();
       await tester.tap(find.text(l10n.dualPaneMode));
       await tester.pumpAndSettle();
       expect(container.read(settingsProvider).dualPaneEnabled, isFalse);
 
-      await tester.tap(
-        find.byKey(const ValueKey('settings_sidebar_shortcuts_tile')),
-      );
+      final sidebarShortcutsTile =
+          find.byKey(const ValueKey('settings_sidebar_shortcuts_tile'));
+      await tester.ensureVisible(sidebarShortcutsTile);
+      await tester.pumpAndSettle();
+      await tester.tap(sidebarShortcutsTile);
       await tester.pumpAndSettle();
       expect(find.text(l10n.sidebarShortcutsDialogDescription), findsOneWidget);
       await tester.tap(
@@ -731,6 +735,8 @@ void main() {
       // Verify long-press dropdown label right-aligns cleanly on wide rows
       final longPressDropdown =
           find.byKey(const ValueKey('settings_long_press_dropdown'));
+      await tester.ensureVisible(longPressDropdown);
+      await tester.pumpAndSettle();
       final longPressLabelRight = tester
           .getTopRight(
             find.descendant(

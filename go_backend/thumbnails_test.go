@@ -580,4 +580,143 @@ func TestOAuthClientCache_ReusesAndInvalidatesOnConfigChange(t *testing.T) {
 	}
 }
 
+func TestGetThumbnail_QuickPeekHDPreview_AllProvidersAndLimits(t *testing.T) {
+	// 1. Verify clamping & response limit tiers.
+	if got := clampThumbnailSize(2400); got != 1600 {
+		t.Fatalf("expected maxSize=2400 to clamp to 1600, got %d", got)
+	}
+	if got := thumbnailResponseLimitForSize(256); got != maxThumbnailResponseBytes {
+		t.Fatalf("expected 512 KB cap for maxSize=256, got %d", got)
+	}
+	if got := thumbnailResponseLimitForSize(1600); got != maxQuickPeekResponseBytes {
+		t.Fatalf("expected 2 MB cap for maxSize=1600, got %d", got)
+	}
+	if got := dropboxSizeTag(1024); got != "w1024h768" {
+		t.Fatalf("expected w1024h768 for 1024, got %s", got)
+	}
+	if got := dropboxSizeTag(1600); got != "w2048h1536" {
+		t.Fatalf("expected w2048h1536 for 1600, got %s", got)
+	}
+
+	// 2. Google Drive =s1600 + allows >512 KB (<= 2 MB) payload.
+	hdPayload := sampleValidJPEG(700 * 1024) // 700 KB: exceeds 512 KB thumb cap, within 2 MB HD cap
+	var gotDrivePath string
+	driveSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/drive/v3/files/hdfile1"):
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"hasThumbnail":  true,
+				"thumbnailLink": "http://" + r.Host + "/cdn/photo=s220",
+			})
+		case strings.HasPrefix(r.URL.Path, "/cdn/photo"):
+			gotDrivePath = r.URL.Path
+			w.Header().Set("Content-Type", "image/jpeg")
+			_, _ = w.Write(hdPayload)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer driveSrv.Close()
+
+	prevDrive := driveAPIBaseURL
+	driveAPIBaseURL = driveSrv.URL
+	defer func() { driveAPIBaseURL = prevDrive }()
+
+	mem := ensureMemStorageInstalled()
+	mem.ReplaceSection("test_gdrive_hd", map[string]string{
+		"type":  "drive",
+		"token": validTestOAuthTokenJSON(),
+	})
+	defer mem.DeleteSection("test_gdrive_hd")
+
+	driveResp := GetThumbnailInternal("test_gdrive_hd", "Photos/sunset.heic", "hdfile1", 1600, false)
+	if !driveResp.Success {
+		t.Fatalf("expected Drive HD preview success, got error: %s", driveResp.Error)
+	}
+	if gotDrivePath != "/cdn/photo=s1600" {
+		t.Fatalf("expected =s1600 resize for HD preview, got %q", gotDrivePath)
+	}
+	decodedDrive, err := base64.StdEncoding.DecodeString(driveResp.Data.(ThumbnailResult).BytesBase64)
+	if err != nil || len(decodedDrive) != len(hdPayload) {
+		t.Fatalf("expected 700 KB HD preview bytes, got len=%d err=%v", len(decodedDrive), err)
+	}
+
+	// 3. OneDrive c1600x1600 -> large fallback chain.
+	var odRequestedPaths []string
+	odSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		odRequestedPaths = append(odRequestedPaths, r.URL.Path)
+		if strings.Contains(r.URL.Path, "/thumbnails/0/c1600x1600/content") {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if strings.Contains(r.URL.Path, "/thumbnails/0/large/content") {
+			w.Header().Set("Content-Type", "image/jpeg")
+			_, _ = w.Write(hdPayload)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer odSrv.Close()
+
+	prevOD := oneDriveGraphBase["global"]
+	oneDriveGraphBase["global"] = odSrv.URL
+	defer func() { oneDriveGraphBase["global"] = prevOD }()
+
+	mem.ReplaceSection("test_od_hd", map[string]string{
+		"type":     "onedrive",
+		"drive_id": "drv_hd",
+		"token":    validTestOAuthTokenJSON(),
+	})
+	defer mem.DeleteSection("test_od_hd")
+
+	odResp := GetThumbnailInternal("test_od_hd", "Photos/pic.jpg", "itm_hd", 1600, false)
+	if !odResp.Success {
+		t.Fatalf("expected OneDrive HD preview success, got error: %s", odResp.Error)
+	}
+	if len(odRequestedPaths) != 2 ||
+		!strings.HasSuffix(odRequestedPaths[0], "/thumbnails/0/c1600x1600/content") ||
+		!strings.HasSuffix(odRequestedPaths[1], "/thumbnails/0/large/content") {
+		t.Fatalf("expected c1600x1600 -> large fallback sequence, got %v", odRequestedPaths)
+	}
+
+	// 4. Dropbox w2048h1536 + enforces hard 2 MB cap on HD requests.
+	var dbxArg string
+	serveTooBig := false
+	dbxSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		dbxArg = r.Header.Get("Dropbox-API-Arg")
+		w.Header().Set("Content-Type", "image/jpeg")
+		if serveTooBig {
+			_, _ = w.Write(sampleValidJPEG(maxQuickPeekResponseBytes + 1024))
+			return
+		}
+		_, _ = w.Write(hdPayload)
+	}))
+	defer dbxSrv.Close()
+
+	prevDbx := dropboxContentURL
+	dropboxContentURL = dbxSrv.URL
+	defer func() { dropboxContentURL = prevDbx }()
+
+	mem.ReplaceSection("test_dbx_hd", map[string]string{
+		"type":  "dropbox",
+		"token": validTestOAuthTokenJSON(),
+	})
+	defer mem.DeleteSection("test_dbx_hd")
+
+	dbxResp := GetThumbnailInternal("test_dbx_hd", "Photos/iphone.heic", "", 1600, false)
+	if !dbxResp.Success {
+		t.Fatalf("expected Dropbox HD preview success, got error: %s", dbxResp.Error)
+	}
+	if !strings.Contains(dbxArg, "w2048h1536") {
+		t.Fatalf("expected w2048h1536 tag in Dropbox-API-Arg, got %s", dbxArg)
+	}
+
+	serveTooBig = true
+	overCapResp := GetThumbnailInternal("test_dbx_hd", "Photos/huge.jpg", "", 1600, false)
+	if overCapResp.Success {
+		t.Fatal("expected HD preview exceeding 2 MB cap to be rejected")
+	}
+}
+
+
 

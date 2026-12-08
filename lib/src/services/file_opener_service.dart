@@ -48,6 +48,45 @@ class _OpenOperationToken {
   bool cancelled = false;
 }
 
+/// Independent cancellation token for in-app preview fetches (e.g. Photo QuickPeek).
+class PreviewFetchCancellationToken {
+  bool _cancelled = false;
+  final List<Future<void> Function()> _listeners = [];
+
+  bool get isCancelled => _cancelled;
+
+  void addCancelListener(Future<void> Function() listener) {
+    if (_cancelled) {
+      unawaited(listener());
+      return;
+    }
+    _listeners.add(listener);
+  }
+
+  Future<void> cancel() async {
+    if (_cancelled) return;
+    _cancelled = true;
+    final callbacks = List<Future<void> Function()>.from(_listeners);
+    _listeners.clear();
+    for (final cb in callbacks) {
+      try {
+        await cb();
+      } catch (_) {}
+    }
+  }
+}
+
+class _InflightPreviewFetch {
+  _InflightPreviewFetch({
+    required this.token,
+    required this.future,
+  });
+
+  final _OpenOperationToken token;
+  final Future<File?> future;
+  int subscribers = 1;
+}
+
 final RegExp _leadingSlashRegex = RegExp('^/+');
 final RegExp _trailingSlashRegex = RegExp(r'/+$');
 final RegExp _unsafeRemoteCharRegex = RegExp('[^a-zA-Z0-9_-]');
@@ -138,6 +177,51 @@ class FileOpenerService {
     '.onetoc2',
   };
 
+  static const Set<String> _flutterDecodableImageExts = {
+    '.jpg',
+    '.jpeg',
+    '.png',
+    '.gif',
+    '.webp',
+    '.bmp',
+    '.wbmp',
+  };
+
+  static const Set<String> _flutterDecodableImageMimes = {
+    'image/jpeg',
+    'image/jpg',
+    'image/png',
+    'image/gif',
+    'image/webp',
+    'image/bmp',
+    'image/x-ms-bmp',
+    'image/vnd.wap.wbmp',
+  };
+
+  static const Set<String> _serverPreviewImageExts = {
+    '.heic',
+    '.heif',
+    '.tif',
+    '.tiff',
+    '.dng',
+    '.raw',
+    '.cr2',
+    '.nef',
+    '.arw',
+  };
+
+  static const Set<String> _serverPreviewImageMimes = {
+    'image/heic',
+    'image/heif',
+    'image/heic-sequence',
+    'image/heif-sequence',
+    'image/tiff',
+    'image/x-adobe-dng',
+    'image/x-canon-cr2',
+    'image/x-nikon-nef',
+    'image/x-sony-arw',
+  };
+
   final RcloneService rcloneService;
   final Ref? ref;
   final Future<Directory> Function() _getTempDir;
@@ -147,6 +231,8 @@ class FileOpenerService {
   final DateTime Function() _clock;
 
   _OpenOperationToken? _currentOperation;
+  final Map<String, _InflightPreviewFetch> _inflightPreviewFetches = {};
+  int _partFileCounter = 0;
 
   static Future<Directory> defaultCacheBaseDir() => _defaultCacheDir();
 
@@ -200,6 +286,70 @@ class FileOpenerService {
     return ext == '.pdf' ||
         name.endsWith('.pdf') ||
         item.mimeType?.toLowerCase() == 'application/pdf';
+  }
+
+  /// Whether Flutter's built-in image codec can natively decode [item] from raw bytes/file.
+  static bool isFlutterDecodableImage(CloudItem item) {
+    if (item.isDir || SharedItem.isGoogleNativeMime(item.mimeType)) {
+      return false;
+    }
+    final ext = p.extension(item.name).toLowerCase();
+    if (_flutterDecodableImageExts.contains(ext)) return true;
+    final mime = (item.mimeType ?? '').trim().toLowerCase();
+    return _flutterDecodableImageMimes.contains(mime);
+  }
+
+  /// Whether [item] is a photo format (e.g. HEIC/HEIF/RAW/TIFF) that can be rendered
+  /// in-app via a cloud provider's server-side JPEG preview API.
+  static bool isServerPreviewableImage(CloudItem item) {
+    if (item.isDir || SharedItem.isGoogleNativeMime(item.mimeType)) {
+      return false;
+    }
+    final ext = p.extension(item.name).toLowerCase();
+    if (_serverPreviewImageExts.contains(ext)) return true;
+    final mime = (item.mimeType ?? '').trim().toLowerCase();
+    return _serverPreviewImageMimes.contains(mime);
+  }
+
+  /// Whether [remoteType] provides a server-side 1600 px HD preview endpoint.
+  static bool supportsServerHdPreview(String? remoteType) {
+    switch ((remoteType ?? '').trim().toLowerCase()) {
+      case 'drive':
+      case 'onedrive':
+      case 'dropbox':
+      case 'webdav':
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  /// Whether [item] is eligible to open in UnifyCloud's built-in Photo QuickPeek viewer.
+  static bool isQuickPeekSupported(
+    CloudItem item, {
+    String? remoteType,
+  }) {
+    if (item.isDir || SharedItem.isGoogleNativeMime(item.mimeType)) {
+      return false;
+    }
+    if (isFlutterDecodableImage(item)) {
+      return true;
+    }
+    if (isServerPreviewableImage(item)) {
+      return supportsServerHdPreview(remoteType);
+    }
+    return false;
+  }
+
+  /// Whether a [SharedItem] is eligible to open in Photo QuickPeek.
+  static bool isQuickPeekSupportedShared(SharedItem item) {
+    if (item.isDir || item.isGoogleNativeDoc || !item.supportsDirectDownload) {
+      return false;
+    }
+    return isQuickPeekSupported(
+      item.toCloudItem(),
+      remoteType: item.remoteType,
+    );
   }
 
   /// Whether [item] on [remoteType] is eligible to open directly in its native
@@ -1051,22 +1201,39 @@ class FileOpenerService {
     required _OpenOperationToken token,
     required File cachedFile,
     required Future<TransferJob> Function() startJob,
+    bool Function()? isCancelled,
   }) async {
     token.partialFile = cachedFile;
     token.jobId = null;
+
+    bool checkCancelled() => token.cancelled || (isCancelled?.call() ?? false);
 
     try {
       final job = await startJob();
       token.jobId = job.id;
 
-      if (token.cancelled) {
+      if (checkCancelled()) {
         await _cancelToken(token);
         return false;
       }
+      if (job.status == TransferStatus.completed) {
+        return true;
+      }
+      if (job.status == TransferStatus.cancelled) {
+        if (await cachedFile.exists()) {
+          try {
+            await cachedFile.delete();
+          } catch (_) {}
+        }
+        return false;
+      }
+      if (job.status == TransferStatus.failed) {
+        throw Exception(job.error ?? 'Transfer failed');
+      }
 
-      while (!token.cancelled) {
+      while (!checkCancelled()) {
         await Future<void>.delayed(const Duration(milliseconds: 200));
-        if (token.cancelled) {
+        if (checkCancelled()) {
           await _cancelToken(token);
           return false;
         }
@@ -1308,6 +1475,314 @@ class FileOpenerService {
     } finally {
       if (identical(_currentOperation, token)) {
         _currentOperation = null;
+      }
+    }
+  }
+
+  /// Opens an already-present local [file] directly with the host platform's default app.
+  Future<void> openLocalFileWithSystemApp({
+    BuildContext? context,
+    required File file,
+    required CloudItem item,
+  }) async {
+    final result = await _openFile(file.path);
+    if (context != null && context.mounted) {
+      _handleOpenResult(context, item, result);
+    }
+  }
+
+  /// Read-only lookup returning either a direct local disk [File] or an already-cached
+  /// regular cloud preview [File] without performing any network I/O or touching vaults.
+  Future<File?> findCachedPreviewFile({
+    required CloudItem item,
+    required String remote,
+    String? currentPath,
+    SharedItem? sharedItem,
+  }) async {
+    if (item.isDir) return null;
+
+    if (sharedItem != null || SharedRemoteKey.isSharedRemote(remote)) {
+      final effectiveShared = sharedItem ??
+          SharedItem.fromCloudItem(
+            item,
+            remote: remote,
+            remoteType: resolveRemoteType(remote),
+          );
+      final downloadItem = CloudItem(
+        name: effectiveShared.effectiveDownloadName,
+        path: effectiveShared.effectiveStoragePath,
+        isDir: false,
+        size: effectiveShared.isGoogleNativeDoc ? 0 : effectiveShared.size,
+        modTime: effectiveShared.modTime ?? effectiveShared.sharedTime,
+        mimeType: effectiveShared.mimeType,
+        id: effectiveShared.id,
+        remote: effectiveShared.virtualRemote,
+      );
+      return findCachedRegularPreview(
+        remote: effectiveShared.virtualRemote,
+        item: downloadItem,
+        fullSrcPath: effectiveShared.effectiveStoragePath,
+      );
+    }
+
+    final localPath = await resolveLocalFilePathAsync(
+      remote: remote,
+      item: item,
+      currentPath: currentPath,
+    );
+    if (localPath != null) {
+      return File(localPath);
+    }
+
+    final remoteType = resolveRemoteType(remote);
+    if (remoteType == 'crypt') return null;
+
+    final fullSrcPath = resolveRemoteItemPath(item.path, currentPath);
+    return findCachedRegularPreview(
+      remote: remote,
+      item: item,
+      fullSrcPath: fullSrcPath,
+    );
+  }
+
+  /// Fetches [item] to a local file suitable for in-app viewing (e.g. Photo QuickPeek)
+  /// without launching an external OS app.
+  ///
+  /// - Local files return their direct on-disk [File] with zero copy.
+  /// - Regular cloud & shared items reuse/populate `unifycloud_previews`.
+  /// - Crypt E2E vault items decrypt strictly into the `0700` ephemeral
+  ///   `unifycloud_vault_previews` directory.
+  /// - Concurrent requests for the exact same cached target share one transfer and
+  ///   use atomic `.part_` -> final rename so partial downloads never corrupt the cache.
+  Future<File?> fetchPreviewFile({
+    required CloudItem item,
+    required String remote,
+    String? currentPath,
+    SharedItem? sharedItem,
+    PreviewFetchCancellationToken? cancelToken,
+    bool Function()? isCancelled,
+  }) async {
+    if (item.isDir) return null;
+    if ((cancelToken?.isCancelled ?? false) || (isCancelled?.call() ?? false)) {
+      return null;
+    }
+
+    final isShared = sharedItem != null || SharedRemoteKey.isSharedRemote(remote);
+    if (isShared) {
+      final resolvedType = (sharedItem?.remoteType.isNotEmpty ?? false)
+          ? sharedItem!.remoteType.toLowerCase()
+          : (resolveRemoteType(remote) ?? '');
+      final effectiveShared = sharedItem ??
+          SharedItem.fromCloudItem(
+            item,
+            remote: remote,
+            remoteType: resolvedType,
+          );
+      if (!effectiveShared.supportsDirectDownload) {
+        return null;
+      }
+
+      final downloadItem = CloudItem(
+        name: effectiveShared.effectiveDownloadName,
+        path: effectiveShared.effectiveStoragePath,
+        isDir: false,
+        size: effectiveShared.isGoogleNativeDoc ? 0 : effectiveShared.size,
+        modTime: effectiveShared.modTime ?? effectiveShared.sharedTime,
+        mimeType: effectiveShared.mimeType,
+        id: effectiveShared.id,
+        remote: effectiveShared.virtualRemote,
+      );
+      final cachedFile = await getCachedFile(
+        remote: effectiveShared.virtualRemote,
+        item: downloadItem,
+        fullSrcPath: effectiveShared.effectiveStoragePath,
+        isCryptVaultOverride: false,
+      );
+      if (_isCacheValid(cachedFile, downloadItem, allowZeroRemoteSize: true)) {
+        try {
+          await cachedFile.setLastModified(_clock());
+        } catch (_) {}
+        return cachedFile;
+      }
+      return _coalescedPreviewDownload(
+        cachedFile: cachedFile,
+        isVault: false,
+        cancelToken: cancelToken,
+        isCancelled: isCancelled,
+        startJob: (partPath) => rcloneService.startSharedTransfer(
+          SharedTransferRequest.fromSharedItem(
+            item: effectiveShared,
+            dstRemote: '',
+            dstPath: partPath,
+          ),
+        ),
+      );
+    }
+
+    final localPath = await resolveLocalFilePathAsync(
+      remote: remote,
+      item: item,
+      currentPath: currentPath,
+    );
+    if (localPath != null) {
+      return File(localPath);
+    }
+
+    if (remote.trim().isEmpty) return null;
+
+    final fullSrcPath = resolveRemoteItemPath(item.path, currentPath);
+    final remoteType = resolveRemoteType(remote);
+    final isVault = remoteType == 'crypt';
+
+    final cachedFile = await getCachedFile(
+      remote: remote,
+      item: item,
+      fullSrcPath: fullSrcPath,
+      isCryptVaultOverride: isVault,
+    );
+
+    if (!isVault &&
+        _isCacheValid(
+          cachedFile,
+          item,
+          allowZeroRemoteSize: SharedItem.isGoogleNativeMime(item.mimeType),
+        )) {
+      try {
+        await cachedFile.setLastModified(_clock());
+      } catch (_) {}
+      return cachedFile;
+    }
+
+    return _coalescedPreviewDownload(
+      cachedFile: cachedFile,
+      isVault: isVault,
+      cancelToken: cancelToken,
+      isCancelled: isCancelled,
+      startJob: (partPath) => rcloneService.startTransfer(
+        srcRemote: remote,
+        srcPath: fullSrcPath,
+        dstRemote: '',
+        dstPath: partPath,
+      ),
+    );
+  }
+
+  Future<File?> _coalescedPreviewDownload({
+    required File cachedFile,
+    required bool isVault,
+    required Future<TransferJob> Function(String partPath) startJob,
+    PreviewFetchCancellationToken? cancelToken,
+    bool Function()? isCancelled,
+  }) async {
+    final key = cachedFile.path;
+    final existing = _inflightPreviewFetches[key];
+    if (existing != null) {
+      existing.subscribers++;
+      var callerCancelled = false;
+      void handleCancel() {
+        if (callerCancelled) return;
+        callerCancelled = true;
+        existing.subscribers--;
+        if (existing.subscribers <= 0) {
+          unawaited(_cancelToken(existing.token));
+        }
+      }
+
+      cancelToken?.addCancelListener(() async => handleCancel());
+      try {
+        final result = await existing.future;
+        if (callerCancelled || (isCancelled?.call() ?? false)) return null;
+        return result;
+      } finally {
+        if (!callerCancelled) {
+          existing.subscribers--;
+        }
+      }
+    }
+
+    final opToken = _OpenOperationToken();
+    final partFile = File('${cachedFile.path}.part_${++_partFileCounter}');
+
+    late final _InflightPreviewFetch entry;
+    final completer = Completer<File?>();
+    completer.future.ignore();
+    entry = _InflightPreviewFetch(token: opToken, future: completer.future);
+    _inflightPreviewFetches[key] = entry;
+
+    var callerCancelled = false;
+    void handleCancel() {
+      if (callerCancelled) return;
+      callerCancelled = true;
+      entry.subscribers--;
+      if (entry.subscribers <= 0) {
+        unawaited(_cancelToken(opToken));
+      }
+    }
+
+    cancelToken?.addCancelListener(() async => handleCancel());
+
+    try {
+      final completed = await _pollPreviewTransfer(
+        token: opToken,
+        cachedFile: partFile,
+        startJob: () => startJob(partFile.path),
+        isCancelled: () =>
+            opToken.cancelled ||
+            entry.subscribers <= 0 ||
+            (entry.subscribers == 1 && (isCancelled?.call() ?? false)),
+      );
+      if (!completed || opToken.cancelled) {
+        if (await partFile.exists()) {
+          try {
+            await partFile.delete();
+          } catch (_) {}
+        }
+        completer.complete(null);
+        return null;
+      }
+      if (await partFile.exists()) {
+        try {
+          if (await cachedFile.exists()) {
+            await cachedFile.delete();
+          }
+          await partFile.rename(cachedFile.path);
+        } catch (_) {
+          // Cross-device or race fallback: copy then delete part.
+          await partFile.copy(cachedFile.path);
+          try {
+            await partFile.delete();
+          } catch (_) {}
+        }
+      }
+      if (!await cachedFile.exists()) {
+        completer.complete(null);
+        return null;
+      }
+      if (!isVault) {
+        try {
+          await cachedFile.setLastModified(_clock());
+        } catch (_) {}
+        unawaited(enforcePreviewCachePolicy());
+      }
+      completer.complete(cachedFile);
+      if (callerCancelled || (isCancelled?.call() ?? false)) return null;
+      return cachedFile;
+    } catch (e) {
+      if (await partFile.exists()) {
+        try {
+          await partFile.delete();
+        } catch (_) {}
+      }
+      if (!completer.isCompleted) {
+        completer.completeError(e);
+      }
+      rethrow;
+    } finally {
+      if (identical(_inflightPreviewFetches[key], entry)) {
+        _inflightPreviewFetches.remove(key);
+      }
+      if (!callerCancelled) {
+        entry.subscribers--;
       }
     }
   }

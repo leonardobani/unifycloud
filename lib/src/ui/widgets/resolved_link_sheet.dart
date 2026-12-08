@@ -5,11 +5,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/l10n_extension.dart';
 import '../../models/cloud_models.dart';
+import '../../models/quick_peek_models.dart';
 import '../../models/shared_models.dart';
 import '../../providers/favorites_provider.dart';
 import '../../providers/transfer_provider.dart';
 import '../../services/file_opener_service.dart';
 import '../../utils/url_utils.dart';
+import '../screens/photo_quick_peek_screen.dart';
 import '../theme/app_theme.dart';
 import 'file_thumbnail.dart';
 import 'shared_copy_to_cloud_dialog.dart';
@@ -64,6 +66,7 @@ class ResolvedLinkSheet extends ConsumerWidget {
     );
     final canDownload = item.supportsDirectDownload;
     final hasWebUrl = (item.webUrl?.trim().isNotEmpty ?? false);
+    final isQuickPeekPhoto = FileOpenerService.isQuickPeekSupportedShared(item);
 
     final subtitleParts = <String>[
       if (item.sharedBy != null && item.sharedBy!.trim().isNotEmpty)
@@ -191,24 +194,63 @@ class ResolvedLinkSheet extends ConsumerWidget {
             spacing: 10,
             runSpacing: 10,
             children: [
-              if (canDownload)
+              if (isQuickPeekPhoto)
                 FilledButton.icon(
-                  key: const ValueKey('resolved_link_open_local'),
+                  key: const ValueKey('resolved_link_quick_peek'),
                   onPressed: () {
                     Navigator.of(context).pop();
                     if (!parentContext.mounted) return;
                     unawaited(
-                      FileOpenerService.openSharedItemWithProgressDialog(
-                        context: parentContext,
-                        opener: parentRef.read(fileOpenerServiceProvider),
-                        item: item,
-                        forceLocal: true,
+                      PhotoQuickPeekScreen.open(
+                        parentContext,
+                        entries: [
+                          PhotoQuickPeekEntry.fromSharedItem(
+                            sharedItem: item,
+                            sourceKind: QuickPeekSourceKind.resolvedLink,
+                          ),
+                        ],
                       ),
                     );
                   },
-                  icon: const Icon(Icons.file_open_outlined, size: 18),
-                  label: Text(l10n.openLocallyAction),
+                  icon: const Icon(Icons.photo_outlined, size: 18),
+                  label: Text(l10n.quickPeekAction),
                 ),
+              if (canDownload)
+                isQuickPeekPhoto
+                    ? FilledButton.tonalIcon(
+                        key: const ValueKey('resolved_link_open_local'),
+                        onPressed: () {
+                          Navigator.of(context).pop();
+                          if (!parentContext.mounted) return;
+                          unawaited(
+                            FileOpenerService.openSharedItemWithProgressDialog(
+                              context: parentContext,
+                              opener: parentRef.read(fileOpenerServiceProvider),
+                              item: item,
+                              forceLocal: true,
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.file_open_outlined, size: 18),
+                        label: Text(l10n.openLocallyAction),
+                      )
+                    : FilledButton.icon(
+                        key: const ValueKey('resolved_link_open_local'),
+                        onPressed: () {
+                          Navigator.of(context).pop();
+                          if (!parentContext.mounted) return;
+                          unawaited(
+                            FileOpenerService.openSharedItemWithProgressDialog(
+                              context: parentContext,
+                              opener: parentRef.read(fileOpenerServiceProvider),
+                              item: item,
+                              forceLocal: true,
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.file_open_outlined, size: 18),
+                        label: Text(l10n.openLocallyAction),
+                      ),
               if (webAppEligible || (!canDownload && hasWebUrl))
                 FilledButton.tonalIcon(
                   key: const ValueKey('resolved_link_open_web_app'),

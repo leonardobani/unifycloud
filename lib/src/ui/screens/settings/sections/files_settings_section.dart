@@ -58,6 +58,58 @@ class FilesSettingsSection extends ConsumerWidget {
             onChanged: notifier.setOpenInNativeWebApps,
           ),
           const Divider(height: 1),
+          SwitchListTile(
+            key: const ValueKey('settings_photo_quick_peek_switch'),
+            title: Text(l10n.photoQuickPeekTitle),
+            subtitle: Text(l10n.photoQuickPeekDesc),
+            secondary: const Icon(Icons.photo_library_outlined),
+            value: settings.photoQuickPeekEnabled,
+            onChanged: notifier.setPhotoQuickPeekEnabled,
+          ),
+          if (settings.photoQuickPeekEnabled) ...[
+            const Divider(height: 1),
+            ResponsiveSettingRow(
+              leadingIcon: Icons.high_quality_outlined,
+              title: l10n.quickPeekQualityTitle,
+              subtitle: Text(
+                l10n.quickPeekQualityDesc,
+                style: const TextStyle(fontSize: 12),
+              ),
+              controlBuilder: (isCompact) => CompactDropdownWrapper(
+                isCompact: isCompact,
+                child: DropdownButton<QuickPeekQualityMode>(
+                  key: const ValueKey('settings_quick_peek_quality_dropdown'),
+                  value: settings.quickPeekQualityMode,
+                  isExpanded: isCompact,
+                  alignment: isCompact
+                      ? AlignmentDirectional.centerStart
+                      : AlignmentDirectional.centerEnd,
+                  underline: const SizedBox.shrink(),
+                  selectedItemBuilder: (context) => buildDropdownSelectedItems(
+                    QuickPeekQualityMode.values
+                        .map((mode) => quickPeekQualityLabel(mode, l10n))
+                        .toList(),
+                    isCompact: isCompact,
+                  ),
+                  items: QuickPeekQualityMode.values.map((mode) {
+                    return DropdownMenuItem<QuickPeekQualityMode>(
+                      value: mode,
+                      child: Text(
+                        quickPeekQualityLabel(mode, l10n),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    );
+                  }).toList(),
+                  onChanged: (val) {
+                    if (val != null) {
+                      notifier.setQuickPeekQualityMode(val);
+                    }
+                  },
+                ),
+              ),
+            ),
+          ],
+          const Divider(height: 1),
           ListTile(
             key: const ValueKey('settings_default_search_scope_tile'),
             leading: const Icon(Icons.manage_search_outlined),

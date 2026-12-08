@@ -2960,4 +2960,100 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get openLocallyAction => 'فتح محلياً';
+
+  @override
+  String get photoQuickPeekTitle => 'معاينة الصور المدمجة QuickPeek';
+
+  @override
+  String get photoQuickPeekDesc =>
+      'افتح الصور في عارض فوري بملء الشاشة داخل UnifyCloud مع التمرير والتكبير والإجراءات السريعة. أوقفه لفتح الصور مباشرة بالتطبيقات الخارجية.';
+
+  @override
+  String get quickPeekQualityTitle => 'جودة صور QuickPeek';
+
+  @override
+  String get quickPeekQualityDesc =>
+      'اختر ما إذا كان QuickPeek يحمّل الصور الأصلية بالدقة الكاملة فوراً أم معاينات HD سريعة على السحابات المدعومة.';
+
+  @override
+  String get quickPeekQualityOriginal => 'الأصل الكامل';
+
+  @override
+  String get quickPeekQualityHdPreview => 'معاينة HD سريعة (توفير البيانات)';
+
+  @override
+  String get quickPeekAction => 'معاينة سريعة';
+
+  @override
+  String get quickPeekPreviewBadge => 'معاينة';
+
+  @override
+  String get quickPeekOriginalBadge => 'الأصل';
+
+  @override
+  String get quickPeekLoadOriginal => 'تحميل الدقة الكاملة';
+
+  @override
+  String get quickPeekLoadingOriginal => 'جارٍ تحميل الدقة الكاملة…';
+
+  @override
+  String get quickPeekRotateTooltip => 'تدوير 90°';
+
+  @override
+  String get quickPeekInfoTitle => 'تفاصيل الصورة';
+
+  @override
+  String get quickPeekResolutionLabel => 'الدقة';
+
+  @override
+  String get quickPeekSourceLabel => 'المصدر';
+
+  @override
+  String get quickPeekPathLabel => 'المسار';
+
+  @override
+  String get quickPeekSizeLabel => 'الحجم';
+
+  @override
+  String get quickPeekModifiedLabel => 'تاريخ التعديل';
+
+  @override
+  String get quickPeekSharedByLabel => 'مشارك بواسطة';
+
+  @override
+  String get quickPeekMimeTypeLabel => 'التنسيق';
+
+  @override
+  String get quickPeekQualityLabel => 'الجودة المحمّلة';
+
+  @override
+  String get quickPeekPathCopied => 'تم نسخ المسار إلى الحافظة';
+
+  @override
+  String get quickPeekCopyPath => 'نسخ المسار';
+
+  @override
+  String get quickPeekUnsupportedTitle => 'المعاينة غير متاحة لهذا التنسيق';
+
+  @override
+  String get quickPeekUnsupportedDesc =>
+      'افتح الصورة بتطبيق خارجي أو قم بتنزيلها لعرضها على جهازك.';
+
+  @override
+  String get quickPeekLoadError => 'تعذر تحميل الصورة';
+
+  @override
+  String get quickPeekOpenContainingFolder => 'فتح المجلد الحاوي';
+
+  @override
+  String get quickPeekCopyToClipboard => 'نسخ إلى الحافظة';
+
+  @override
+  String get quickPeekPreviousTooltip => 'الصورة السابقة';
+
+  @override
+  String get quickPeekNextTooltip => 'الصورة التالية';
+
+  @override
+  String get quickPeekVaultBadge => 'خزنة E2E';
 }

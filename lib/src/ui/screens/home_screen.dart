@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +9,7 @@ import '../../../l10n/l10n_extension.dart';
 import '../../models/cloud_models.dart';
 import '../../models/device_mount.dart';
 import '../../models/favorite_item.dart';
+import '../../models/quick_peek_models.dart';
 import '../../models/shared_models.dart';
 import '../../providers/cloud_accounts_provider.dart';
 import '../../providers/device_mounts_provider.dart';
@@ -21,6 +24,7 @@ import '../widgets/file_type_icon.dart';
 import '../widgets/open_cloud_link_dialog.dart';
 import '../widgets/unify_cloud_logo.dart';
 import 'add_cloud_screen.dart';
+import 'photo_quick_peek_screen.dart';
 
 /// Home screen showing the aggregated storage overview and list of connected cloud providers.
 class HomeScreen extends ConsumerWidget {
@@ -928,22 +932,66 @@ class _PinnedFavoritesCard extends ConsumerWidget {
       return;
     }
 
+    final opener = ref.read(fileOpenerServiceProvider);
+    final quickPeekEnabled = ref.read(settingsProvider).photoQuickPeekEnabled;
+
     if (fav.isDir) {
       _openInExplorer(context, ref, fav);
     } else if (fav.isShared) {
       final sharedItem = fav.toSharedItem(
         fallbackRemoteType: remoteObj?.type ?? '',
       );
+      if (quickPeekEnabled &&
+          FileOpenerService.isQuickPeekSupportedShared(sharedItem)) {
+        unawaited(
+          PhotoQuickPeekScreen.open(
+            context,
+            entries: [PhotoQuickPeekEntry.fromSharedItem(sharedItem: sharedItem)],
+          ),
+        );
+        return;
+      }
       FileOpenerService.openSharedItemWithProgressDialog(
         context: context,
-        opener: ref.read(fileOpenerServiceProvider),
+        opener: opener,
         item: sharedItem,
       );
     } else {
+      final cloudItem = fav.toCloudItem();
+      final remoteType = remoteObj?.type.toLowerCase() ??
+          opener.resolveRemoteType(fav.remote);
+      if (quickPeekEnabled &&
+          FileOpenerService.isQuickPeekSupported(
+            cloudItem,
+            remoteType: remoteType,
+          )) {
+        final isLocal = opener.isLocalRemote(fav.remote);
+        final displaySource = ref
+                .read(deviceMountsProvider)
+                .findByRemoteName(fav.remote)
+                ?.label ??
+            fav.remote;
+        unawaited(
+          PhotoQuickPeekScreen.open(
+            context,
+            entries: [
+              PhotoQuickPeekEntry.fromCloudItem(
+                item: cloudItem,
+                remote: fav.remote,
+                currentPath: '',
+                remoteType: remoteType,
+                displaySourceName: displaySource,
+                isLocal: isLocal,
+              ),
+            ],
+          ),
+        );
+        return;
+      }
       FileOpenerService.openCloudItemWithProgressDialog(
         context: context,
-        opener: ref.read(fileOpenerServiceProvider),
-        item: fav.toCloudItem(),
+        opener: opener,
+        item: cloudItem,
         remote: fav.remote,
         currentPath: '',
       );
