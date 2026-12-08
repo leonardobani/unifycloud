@@ -3,6 +3,7 @@ package dev.leonardobani.unifycloud
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -33,12 +34,17 @@ class MainActivity : FlutterFragmentActivity() {
     companion object {
         private const val CHANNEL = "dev.leonardobani.unifycloud/storage_permission"
         private const val THUMBNAILS_CHANNEL = "dev.leonardobani.unifycloud/thumbnails"
+        private const val DEEP_LINKS_CHANNEL = "dev.leonardobani.unifycloud/deep_links"
         private const val TRANSFER_NOTIFICATION_CHANNEL_ID = "unifycloud_transfers"
         private const val REQUEST_CODE_MANAGE_STORAGE = 4101
         private const val REQUEST_CODE_LEGACY_STORAGE = 4102
+        private val URL_EXTRACT_REGEX = Regex("""https?://[^\s<>"']+""", RegexOption.IGNORE_CASE)
     }
 
     private var pendingPermissionResult: MethodChannel.Result? = null
+    private var deepLinksChannel: MethodChannel? = null
+    private var pendingDeepLink: String? = null
+    private var deepLinkListenerReady: Boolean = false
     private val thumbnailExecutor = Executors.newFixedThreadPool(2)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -50,6 +56,27 @@ class MainActivity : FlutterFragmentActivity() {
         } catch (_: Throwable) {
         }
         createTransferNotificationChannel()
+        extractUrlFromIntent(intent)?.let { url ->
+            pendingDeepLink = url
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val url = extractUrlFromIntent(intent) ?: return
+        val channel = deepLinksChannel
+        if (deepLinkListenerReady && channel != null) {
+            runOnUiThread {
+                try {
+                    channel.invokeMethod("onDeepLink", url)
+                } catch (_: Throwable) {
+                    pendingDeepLink = url
+                }
+            }
+        } else {
+            pendingDeepLink = url
+        }
     }
 
     private fun createTransferNotificationChannel() {
@@ -106,6 +133,111 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        deepLinksChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, DEEP_LINKS_CHANNEL)
+        deepLinksChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getInitialLink" -> {
+                    deepLinkListenerReady = true
+                    val link = pendingDeepLink
+                    pendingDeepLink = null
+                    result.success(link)
+                }
+                "openInExternalBrowser" -> {
+                    val rawUrl = (call.arguments as? String)?.trim().orEmpty()
+                    result.success(openInExternalBrowser(rawUrl))
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun extractUrlFromIntent(intent: Intent?): String? {
+        if (intent == null) return null
+        return when (intent.action) {
+            Intent.ACTION_VIEW -> {
+                val data = intent.dataString?.trim().orEmpty()
+                if (data.startsWith("https://", ignoreCase = true) ||
+                    data.startsWith("http://", ignoreCase = true)
+                ) {
+                    data
+                } else {
+                    null
+                }
+            }
+            Intent.ACTION_SEND -> {
+                val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+                if (text.isEmpty()) return null
+                val match = URL_EXTRACT_REGEX.find(text)?.value ?: return null
+                match.trimEnd('.', ',', ';', ')', ']', '}')
+            }
+            else -> null
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun openInExternalBrowser(rawUrl: String): Boolean {
+        if (!rawUrl.startsWith("https://", ignoreCase = true) &&
+            !rawUrl.startsWith("http://", ignoreCase = true)
+        ) {
+            return false
+        }
+        return try {
+            val uri = Uri.parse(rawUrl)
+            val viewIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val candidates = packageManager.queryIntentActivities(
+                viewIntent,
+                PackageManager.MATCH_DEFAULT_ONLY
+            ).filter { it.activityInfo?.packageName != packageName }
+
+            if (candidates.isEmpty()) {
+                return false
+            }
+
+            if (candidates.size == 1) {
+                val only = candidates.first().activityInfo
+                val direct = Intent(viewIntent).setClassName(only.packageName, only.name)
+                startActivity(direct)
+                return true
+            }
+
+            // Prefer the system's default web browser so opening a web app never loops
+            // back into UnifyCloud even if UnifyCloud is set as default for Drive/OneDrive.
+            val probeBrowser = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com"))
+                .addCategory(Intent.CATEGORY_BROWSABLE)
+            val resolvedBrowser = packageManager.resolveActivity(
+                probeBrowser,
+                PackageManager.MATCH_DEFAULT_ONLY
+            )?.activityInfo
+            val browserPkg = resolvedBrowser?.packageName
+            if (!browserPkg.isNullOrEmpty() &&
+                browserPkg != "android" &&
+                browserPkg != packageName &&
+                candidates.any { it.activityInfo?.packageName == browserPkg }
+            ) {
+                val browserIntent = Intent(viewIntent).setPackage(browserPkg)
+                startActivity(browserIntent)
+                return true
+            }
+
+            // Fallback: chooser explicitly excluding UnifyCloud's MainActivity.
+            val chooser = Intent.createChooser(viewIntent, null).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    putExtra(
+                        Intent.EXTRA_EXCLUDE_COMPONENTS,
+                        arrayOf(ComponentName(this@MainActivity, MainActivity::class.java))
+                    )
+                }
+            }
+            startActivity(chooser)
+            true
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     private fun setSecureFlag(secure: Boolean) {
@@ -120,6 +252,9 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onDestroy() {
         pendingPermissionResult = null
+        deepLinksChannel?.setMethodCallHandler(null)
+        deepLinksChannel = null
+        deepLinkListenerReady = false
         thumbnailExecutor.shutdownNow()
         super.onDestroy()
     }

@@ -17,6 +17,8 @@ namespace {
 
 constexpr char kAutostartChannelName[] =
     "dev.leonardobani.unifycloud/desktop_autostart";
+constexpr char kDeepLinksChannelName[] =
+    "dev.leonardobani.unifycloud/deep_links";
 constexpr char kPortalBusName[] = "org.freedesktop.portal.Desktop";
 constexpr char kPortalObjectPath[] = "/org/freedesktop/portal/desktop";
 constexpr char kBackgroundPortalInterface[] =
@@ -34,6 +36,17 @@ bool HasStartHiddenFlag(char* const* args) {
     }
   }
   return false;
+}
+
+const char* FindFirstHttpUrl(char* const* args) {
+  if (!args) return nullptr;
+  for (int i = 0; args[i] != nullptr; ++i) {
+    if (g_ascii_strncasecmp(args[i], "https://", 8) == 0 ||
+        g_ascii_strncasecmp(args[i], "http://", 7) == 0) {
+      return args[i];
+    }
+  }
+  return nullptr;
 }
 
 std::string SanitizeDbusUniqueName(const char* unique_name) {
@@ -217,6 +230,9 @@ struct _MyApplication {
   char** dart_entrypoint_arguments;
   GtkWindow* window;
   FlMethodChannel* autostart_channel;
+  FlMethodChannel* deep_links_channel;
+  gchar* pending_deep_link;
+  gboolean deep_link_listener_ready;
   GCancellable* portal_cancellable;
   GPtrArray* active_portal_requests;
   gboolean start_hidden;
@@ -242,6 +258,28 @@ static std::string GetParentWindowHandle(MyApplication* self) {
   (void)self;
 #endif
   return "";
+}
+
+static void HandleDeepLinksMethodCall(FlMethodChannel*,
+                                      FlMethodCall* method_call,
+                                      gpointer user_data) {
+  MyApplication* self = MY_APPLICATION(user_data);
+  const gchar* method = fl_method_call_get_name(method_call);
+
+  if (g_strcmp0(method, "getInitialLink") == 0) {
+    self->deep_link_listener_ready = TRUE;
+    g_autoptr(FlValue) response =
+        self->pending_deep_link != nullptr
+            ? fl_value_new_string(self->pending_deep_link)
+            : fl_value_new_null();
+    g_clear_pointer(&self->pending_deep_link, g_free);
+    g_autoptr(GError) error = nullptr;
+    fl_method_call_respond_success(method_call, response, &error);
+    return;
+  }
+
+  g_autoptr(GError) error = nullptr;
+  fl_method_call_respond_not_implemented(method_call, &error);
 }
 
 static void HandleAutostartMethodCall(FlMethodChannel*,
@@ -459,8 +497,45 @@ static void my_application_activate(GApplication* application) {
   fl_method_channel_set_method_call_handler(
       self->autostart_channel, HandleAutostartMethodCall, self, nullptr);
 
+  g_clear_object(&self->deep_links_channel);
+  self->deep_links_channel = fl_method_channel_new(
+      messenger, kDeepLinksChannelName, FL_METHOD_CODEC(codec));
+  fl_method_channel_set_method_call_handler(
+      self->deep_links_channel, HandleDeepLinksMethodCall, self, nullptr);
+
   if (!self->start_hidden) {
     gtk_widget_grab_focus(GTK_WIDGET(view));
+  }
+}
+
+// Implements GApplication::open (receives URLs on cold start or single-instance forwarding).
+static void my_application_open(GApplication* application,
+                                GFile** files,
+                                gint n_files,
+                                const gchar*) {
+  MyApplication* self = MY_APPLICATION(application);
+  self->start_hidden = FALSE;
+  my_application_activate(application);
+
+  if (files == nullptr || n_files <= 0) {
+    return;
+  }
+  g_autofree gchar* uri = g_file_get_uri(files[0]);
+  if (uri == nullptr) {
+    return;
+  }
+  if (g_ascii_strncasecmp(uri, "https://", 8) != 0 &&
+      g_ascii_strncasecmp(uri, "http://", 7) != 0) {
+    return;
+  }
+
+  if (self->deep_link_listener_ready && self->deep_links_channel != nullptr) {
+    g_autoptr(FlValue) arg = fl_value_new_string(uri);
+    fl_method_channel_invoke_method(self->deep_links_channel, "onDeepLink", arg,
+                                    nullptr, nullptr, nullptr);
+  } else {
+    g_clear_pointer(&self->pending_deep_link, g_free);
+    self->pending_deep_link = g_strdup(uri);
   }
 }
 
@@ -478,6 +553,15 @@ static gboolean my_application_local_command_line(GApplication* application,
   if (!g_application_register(application, nullptr, &error)) {
     g_warning("Failed to register: %s", error->message);
     *exit_status = 1;
+    return TRUE;
+  }
+
+  const char* cli_url = FindFirstHttpUrl(self->dart_entrypoint_arguments);
+  if (cli_url != nullptr) {
+    GFile* file = g_file_new_for_uri(cli_url);
+    g_application_open(application, &file, 1, "");
+    g_object_unref(file);
+    *exit_status = 0;
     return TRUE;
   }
 
@@ -525,6 +609,13 @@ static void my_application_dispose(GObject* object) {
                                               nullptr, nullptr);
     g_clear_object(&self->autostart_channel);
   }
+  if (self->deep_links_channel != nullptr) {
+    fl_method_channel_set_method_call_handler(self->deep_links_channel, nullptr,
+                                              nullptr, nullptr);
+    g_clear_object(&self->deep_links_channel);
+  }
+  g_clear_pointer(&self->pending_deep_link, g_free);
+  self->deep_link_listener_ready = FALSE;
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
   self->window = nullptr;
   G_OBJECT_CLASS(my_application_parent_class)->dispose(object);
@@ -532,6 +623,7 @@ static void my_application_dispose(GObject* object) {
 
 static void my_application_class_init(MyApplicationClass* klass) {
   G_APPLICATION_CLASS(klass)->activate = my_application_activate;
+  G_APPLICATION_CLASS(klass)->open = my_application_open;
   G_APPLICATION_CLASS(klass)->local_command_line =
       my_application_local_command_line;
   G_APPLICATION_CLASS(klass)->startup = my_application_startup;
@@ -543,6 +635,9 @@ static void my_application_init(MyApplication* self) {
   self->dart_entrypoint_arguments = nullptr;
   self->window = nullptr;
   self->autostart_channel = nullptr;
+  self->deep_links_channel = nullptr;
+  self->pending_deep_link = nullptr;
+  self->deep_link_listener_ready = FALSE;
   self->portal_cancellable = g_cancellable_new();
   self->active_portal_requests = g_ptr_array_new();
   self->start_hidden = FALSE;
@@ -557,12 +652,13 @@ MyApplication* my_application_new() {
 
 #ifdef NDEBUG
   // Release builds run as a single instance so relaunching UnifyCloud raises
-  // an already-running tray instance instead of spawning a duplicate process.
-  const GApplicationFlags app_flags = G_APPLICATION_DEFAULT_FLAGS;
+  // an already-running tray instance and forwards CLI URLs via GApplication::open.
+  const GApplicationFlags app_flags = G_APPLICATION_HANDLES_OPEN;
 #else
   // Keep debug builds non-unique so `flutter run -d linux` works smoothly even
   // while a Flatpak release instance is already running in the tray.
-  const GApplicationFlags app_flags = G_APPLICATION_NON_UNIQUE;
+  const GApplicationFlags app_flags = static_cast<GApplicationFlags>(
+      G_APPLICATION_NON_UNIQUE | G_APPLICATION_HANDLES_OPEN);
 #endif
 
   return MY_APPLICATION(g_object_new(my_application_get_type(),

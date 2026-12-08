@@ -600,6 +600,30 @@ class RcloneBindings {
           ffi.Pointer<ffi.Char>,
         )
       >();
+
+  ffi.Pointer<ffi.Char> ResolveCloudLink(
+    ffi.Pointer<ffi.Char> rawUrl,
+    ffi.Pointer<ffi.Char> preferredRemote,
+  ) {
+    return _ResolveCloudLink(rawUrl, preferredRemote);
+  }
+
+  late final _ResolveCloudLinkPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+          )
+        >
+      >('ResolveCloudLink');
+  late final _ResolveCloudLink =
+      _ResolveCloudLinkPtr.asFunction<
+        ffi.Pointer<ffi.Char> Function(
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+        )
+      >();
 }
 
 typedef GoChan = ffi.Pointer<ffi.Void>;

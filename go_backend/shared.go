@@ -32,8 +32,9 @@ const (
 	maxSharedMetadataPayloadSize = 4 * 1024 * 1024 // 4 MB safety cap for JSON API pages
 )
 
-// Package-level Dropbox API base overridable in unit tests.
+// Package-level Dropbox API bases overridable in unit tests.
 var dropboxAPIBaseURL = "https://api.dropboxapi.com"
+var dropboxContentAPIBaseURL = "https://content.dropboxapi.com"
 
 // SharedItem represents a file or folder shared with the user on a supported cloud provider.
 type SharedItem struct {
@@ -54,6 +55,7 @@ type SharedItem struct {
 	CanWrite          bool   `json:"can_write"`
 	IsMounted         bool   `json:"is_mounted"`
 	IsGoogleNativeDoc bool   `json:"is_google_native_doc,omitempty"`
+	ResourceKey       string `json:"resource_key,omitempty"`
 }
 
 // SharedListResponse is returned by ListSharedWithMeInternal.
@@ -73,6 +75,8 @@ type SharedTransferRequest struct {
 	MimeType      string `json:"mime_type,omitempty"`
 	Size          int64  `json:"size,omitempty"`
 	IsMounted     bool   `json:"is_mounted,omitempty"`
+	WebURL        string `json:"web_url,omitempty"`
+	ResourceKey   string `json:"resource_key,omitempty"`
 	DstRemote     string `json:"dst_remote"`
 	DstPath       string `json:"dst_path"`
 }
@@ -236,11 +240,11 @@ func listSharedForRemote(
 ) (SharedListResponse, error) {
 	switch remoteType {
 	case "drive":
-		return listDriveSharedItems(ctx, mem, remote, folderID, folderPath)
+		return listDriveSharedItems(ctx, mem, remote, folderID, remoteDriveID, folderPath)
 	case "onedrive":
 		return listOneDriveSharedItems(ctx, mem, remote, folderID, remoteDriveID, folderPath)
 	case "dropbox":
-		return listDropboxSharedItems(ctx, mem, remote, folderPath)
+		return listDropboxSharedItems(ctx, mem, remote, remoteDriveID, folderPath)
 	case "webdav":
 		return listNextcloudSharedItems(ctx, mem, remote, folderPath)
 	default:
@@ -257,11 +261,15 @@ func escapeDriveQueryLiteral(s string) string {
 func listDriveSharedItems(
 	ctx context.Context,
 	mem *MemoryStorage,
-	remote, folderID, parentPath string,
+	remote, folderID, remoteDriveID, parentPath string,
 ) (SharedListResponse, error) {
 	client, err := buildOAuthRemoteClient(ctx, remote, mem, "drive", sharedListRequestTimeout)
 	if err != nil {
 		return SharedListResponse{}, fmt.Errorf("drive shared auth error: %w", err)
+	}
+	folderResourceKey := ""
+	if strings.HasPrefix(remoteDriveID, driveResourceKeyPrefix) {
+		folderResourceKey = strings.TrimSpace(strings.TrimPrefix(remoteDriveID, driveResourceKeyPrefix))
 	}
 
 	var q string
@@ -295,6 +303,9 @@ func listDriveSharedItems(
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 		if err != nil {
 			return SharedListResponse{}, err
+		}
+		if folderID != "" && folderResourceKey != "" {
+			req.Header.Set("X-Goog-Drive-Resource-Keys", folderID+"/"+folderResourceKey)
 		}
 		resp, err := client.Do(req)
 		if err != nil {
@@ -699,8 +710,13 @@ func dropboxPostJSON(ctx context.Context, client *http.Client, endpoint string, 
 func listDropboxSharedItems(
 	ctx context.Context,
 	mem *MemoryStorage,
-	remote, folderPath string,
+	remote, sharedLinkOrDriveID, folderPath string,
 ) (SharedListResponse, error) {
+	// If browsing an unmounted Dropbox shared folder link (e.g. opened from a pasted URL),
+	// list its children via Dropbox's /2/files/list_folder endpoint with shared_link.url.
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(sharedLinkOrDriveID)), "https://") {
+		return listDropboxSharedLinkFolder(ctx, mem, remote, strings.TrimSpace(sharedLinkOrDriveID), folderPath)
+	}
 	// Inside a mounted Dropbox shared folder, list contents via rclone directly.
 	if strings.Trim(folderPath, "/") != "" {
 		return listRcloneSharedSubdir(ctx, remote, "dropbox", folderPath)
@@ -839,6 +855,72 @@ func listDropboxSharedItems(
 		Items:   items,
 		Warning: strings.Join(warnings, "; "),
 	}, nil
+}
+
+func listDropboxSharedLinkFolder(
+	ctx context.Context,
+	mem *MemoryStorage,
+	remote, sharedLinkURL, subPath string,
+) (SharedListResponse, error) {
+	client, err := buildOAuthRemoteClient(ctx, remote, mem, "dropbox", sharedListRequestTimeout)
+	if err != nil {
+		return SharedListResponse{}, fmt.Errorf("dropbox shared link auth error: %w", err)
+	}
+	apiBase := strings.TrimRight(dropboxAPIBaseURL, "/")
+	cleanSub := strings.Trim(subPath, "/")
+	apiPath := ""
+	if cleanSub != "" {
+		apiPath = "/" + cleanSub
+	}
+
+	body, status, err := dropboxPostJSON(ctx, client, apiBase+"/2/files/list_folder", map[string]interface{}{
+		"path":        apiPath,
+		"shared_link": map[string]string{"url": sharedLinkURL},
+		"limit":       sharedMaxItemsPerFolder,
+	})
+	if err != nil {
+		return SharedListResponse{}, fmt.Errorf("dropbox shared folder list failed: %w", err)
+	}
+	if status < 200 || status >= 300 {
+		return SharedListResponse{}, fmt.Errorf("dropbox shared folder list HTTP %d", status)
+	}
+
+	var res struct {
+		Entries []struct {
+			Tag            string `json:".tag"`
+			ID             string `json:"id"`
+			Name           string `json:"name"`
+			Size           int64  `json:"size"`
+			ServerModified string `json:"server_modified"`
+		} `json:"entries"`
+	}
+	if err := json.Unmarshal(body, &res); err != nil {
+		return SharedListResponse{}, fmt.Errorf("failed to decode dropbox shared folder: %w", err)
+	}
+
+	items := make([]SharedItem, 0, len(res.Entries))
+	for _, e := range res.Entries {
+		isDir := strings.EqualFold(e.Tag, "folder")
+		entryPath := e.Name
+		if cleanSub != "" {
+			entryPath = cleanSub + "/" + e.Name
+		}
+		items = append(items, SharedItem{
+			Remote:        remote,
+			RemoteType:    "dropbox",
+			ID:            e.ID,
+			RemoteDriveID: sharedLinkURL,
+			Name:          e.Name,
+			Path:          entryPath,
+			IsDir:         isDir,
+			Size:          e.Size,
+			ModTime:       e.ServerModified,
+			WebURL:        sharedLinkURL,
+			CanWrite:      false,
+			IsMounted:     false,
+		})
+	}
+	return SharedListResponse{Items: items}, nil
 }
 
 func buildNextcloudOCSSharesURL(rawRemoteURL string) (string, string, bool) {
@@ -1349,7 +1431,12 @@ func (p *jobProgressReader) Read(buf []byte) (int, error) {
 	return n, err
 }
 
-func openHTTPStreamWithCleanRedirect(ctx context.Context, client *http.Client, targetURL string) (*http.Response, error) {
+func openHTTPStreamWithCleanRedirect(
+	ctx context.Context,
+	client *http.Client,
+	targetURL string,
+	extraHeaders map[string]string,
+) (*http.Response, error) {
 	initialParsed, err := url.Parse(strings.TrimSpace(targetURL))
 	if err != nil || initialParsed.Host == "" {
 		return nil, fmt.Errorf("invalid shared download URL")
@@ -1367,6 +1454,11 @@ func openHTTPStreamWithCleanRedirect(ctx context.Context, client *http.Client, t
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, curURL, nil)
 		if err != nil {
 			return nil, err
+		}
+		if hop == 0 {
+			for k, v := range extraHeaders {
+				req.Header.Set(k, v)
+			}
 		}
 		resp, err := curClient.Do(req)
 		if err != nil {
@@ -1453,10 +1545,11 @@ func StartSharedTransferInternal(requestJson string) Response {
 		return StartTransferInternal(baseRemote, req.ItemPath, dstRemote, dstPath, false)
 	}
 
-	if remoteType != "drive" && remoteType != "onedrive" {
+	isDropboxSharedLink := remoteType == "dropbox" && !req.IsMounted && strings.TrimSpace(req.WebURL) != ""
+	if remoteType != "drive" && remoteType != "onedrive" && !isDropboxSharedLink {
 		return ResponseError(fmt.Errorf("direct download is not supported for this shared item; open it in browser instead"))
 	}
-	if strings.TrimSpace(req.ItemID) == "" {
+	if !isDropboxSharedLink && strings.TrimSpace(req.ItemID) == "" {
 		return ResponseError(fmt.Errorf("item_id is required for shared transfer on %s", remoteType))
 	}
 
@@ -1548,55 +1641,99 @@ func executeSharedStreamTransfer(
 		return fmt.Errorf("%s shared download auth error: %w", remoteType, err)
 	}
 
-	var downloadURL string
-	switch remoteType {
-	case "drive":
-		if isGoogleNativeDocMime(req.MimeType) {
-			exportMime, _ := googleDocExportSpec(req.MimeType)
-			downloadURL = fmt.Sprintf(
-				"%s/drive/v3/files/%s/export?mimeType=%s",
-				strings.TrimRight(driveAPIBaseURL, "/"),
-				url.PathEscape(strings.TrimSpace(req.ItemID)),
-				url.QueryEscape(exportMime),
-			)
-		} else {
-			downloadURL = fmt.Sprintf(
-				"%s/drive/v3/files/%s?alt=media&supportsAllDrives=true",
-				strings.TrimRight(driveAPIBaseURL, "/"),
-				url.PathEscape(strings.TrimSpace(req.ItemID)),
-			)
+	var resp *http.Response
+	if remoteType == "dropbox" {
+		sharedLinkURL := strings.TrimSpace(req.WebURL)
+		if sharedLinkURL == "" {
+			return fmt.Errorf("dropbox shared link URL is required")
 		}
-	case "onedrive":
-		graphRoot := resolveOneDriveGraphRoot(mem, baseRemote)
-		driveID := strings.TrimSpace(req.RemoteDriveID)
-		itemID := strings.TrimSpace(req.ItemID)
-		if idx := strings.Index(itemID, "#"); idx > 0 && idx < len(itemID)-1 {
-			if driveID == "" {
-				driveID = itemID[:idx]
+		argPayload := map[string]string{"url": sharedLinkURL}
+		if strings.TrimSpace(req.RemoteDriveID) == sharedLinkURL && strings.TrimSpace(req.ItemPath) != "" {
+			argPayload["path"] = "/" + strings.TrimLeft(sanitizeRelativePath(req.ItemPath), "/")
+		}
+		var argBuf bytes.Buffer
+		enc := json.NewEncoder(&argBuf)
+		enc.SetEscapeHTML(false)
+		if marshalErr := enc.Encode(argPayload); marshalErr != nil {
+			return marshalErr
+		}
+		endpoint := strings.TrimRight(dropboxContentAPIBaseURL, "/") + "/2/sharing/get_shared_link_file"
+		dbxReq, reqErr := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, nil)
+		if reqErr != nil {
+			return reqErr
+		}
+		dbxReq.Header.Set("Dropbox-API-Arg", escapeDropboxHeaderJSON(strings.TrimSpace(argBuf.String())))
+		dbxResp, doErr := client.Do(dbxReq)
+		if doErr != nil {
+			return fmt.Errorf("dropbox shared file download failed: %w", doErr)
+		}
+		if dbxResp.StatusCode < 200 || dbxResp.StatusCode >= 300 {
+			_, _ = io.Copy(io.Discard, io.LimitReader(dbxResp.Body, 4096))
+			dbxResp.Body.Close()
+			return fmt.Errorf("dropbox shared file download HTTP %d", dbxResp.StatusCode)
+		}
+		resp = dbxResp
+	} else {
+		var downloadURL string
+		var extraHeaders map[string]string
+		switch remoteType {
+		case "drive":
+			resKey := strings.TrimSpace(req.ResourceKey)
+			if resKey == "" && strings.HasPrefix(strings.TrimSpace(req.RemoteDriveID), driveResourceKeyPrefix) {
+				resKey = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(req.RemoteDriveID), driveResourceKeyPrefix))
 			}
-			itemID = itemID[idx+1:]
+			if resKey != "" && strings.TrimSpace(req.ItemID) != "" {
+				extraHeaders = map[string]string{
+					"X-Goog-Drive-Resource-Keys": strings.TrimSpace(req.ItemID) + "/" + resKey,
+				}
+			}
+			if isGoogleNativeDocMime(req.MimeType) {
+				exportMime, _ := googleDocExportSpec(req.MimeType)
+				downloadURL = fmt.Sprintf(
+					"%s/drive/v3/files/%s/export?mimeType=%s",
+					strings.TrimRight(driveAPIBaseURL, "/"),
+					url.PathEscape(strings.TrimSpace(req.ItemID)),
+					url.QueryEscape(exportMime),
+				)
+			} else {
+				downloadURL = fmt.Sprintf(
+					"%s/drive/v3/files/%s?alt=media&supportsAllDrives=true",
+					strings.TrimRight(driveAPIBaseURL, "/"),
+					url.PathEscape(strings.TrimSpace(req.ItemID)),
+				)
+			}
+		case "onedrive":
+			graphRoot := resolveOneDriveGraphRoot(mem, baseRemote)
+			driveID := strings.TrimSpace(req.RemoteDriveID)
+			itemID := strings.TrimSpace(req.ItemID)
+			if idx := strings.Index(itemID, "#"); idx > 0 && idx < len(itemID)-1 {
+				if driveID == "" {
+					driveID = itemID[:idx]
+				}
+				itemID = itemID[idx+1:]
+			}
+			if driveID != "" {
+				downloadURL = fmt.Sprintf(
+					"%s/drives/%s/items/%s/content",
+					graphRoot,
+					url.PathEscape(driveID),
+					url.PathEscape(itemID),
+				)
+			} else {
+				downloadURL = fmt.Sprintf(
+					"%s/me/drive/items/%s/content",
+					graphRoot,
+					url.PathEscape(itemID),
+				)
+			}
+		default:
+			return fmt.Errorf("unsupported shared stream provider %q", remoteType)
 		}
-		if driveID != "" {
-			downloadURL = fmt.Sprintf(
-				"%s/drives/%s/items/%s/content",
-				graphRoot,
-				url.PathEscape(driveID),
-				url.PathEscape(itemID),
-			)
-		} else {
-			downloadURL = fmt.Sprintf(
-				"%s/me/drive/items/%s/content",
-				graphRoot,
-				url.PathEscape(itemID),
-			)
-		}
-	default:
-		return fmt.Errorf("unsupported shared stream provider %q", remoteType)
-	}
 
-	resp, err := openHTTPStreamWithCleanRedirect(ctx, client, downloadURL)
-	if err != nil {
-		return err
+		resp, err = openHTTPStreamWithCleanRedirect(ctx, client, downloadURL, extraHeaders)
+		if err != nil {
+			return err
+		}
 	}
 	defer resp.Body.Close()
 

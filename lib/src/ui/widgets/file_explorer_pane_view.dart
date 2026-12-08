@@ -2835,7 +2835,15 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
 
     void handleTap(SharedItem item) {
       if (item.isDir) {
-        if (item.remoteType == 'dropbox' && !item.isMounted && item.webUrl != null) {
+        final hasDropboxSharedLink = item.remoteDriveId
+                ?.trim()
+                .toLowerCase()
+                .startsWith('https://') ??
+            false;
+        if (item.remoteType == 'dropbox' &&
+            !item.isMounted &&
+            !hasDropboxSharedLink &&
+            item.webUrl != null) {
           final uri = Uri.tryParse(item.webUrl!);
           if (uri != null) {
             unawaited(UrlUtils.openWebUrl(uri));

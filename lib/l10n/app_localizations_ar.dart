@@ -2911,4 +2911,53 @@ class AppLocalizationsAr extends AppLocalizations {
   String scanningMultipleDrivesProgress(int count, int files, int dirs) {
     return 'جارٍ فحص $count محركات بالتوازي… ($files ملف، $dirs مجلد)';
   }
+
+  @override
+  String get openCloudLink => 'فتح رابط سحابي';
+
+  @override
+  String get openCloudLinkSubtitle =>
+      'الصق رابط Google Drive أو OneDrive / SharePoint أو Dropbox أو Nextcloud لفتحه مباشرة في UnifyCloud.';
+
+  @override
+  String get openCloudLinkHint =>
+      'https://drive.google.com/... أو https://1drv.ms/...';
+
+  @override
+  String get pasteFromClipboard => 'لصق';
+
+  @override
+  String get cloudLinkAccountLabel => 'الحساب';
+
+  @override
+  String get cloudLinkAutoDetectAccount => 'اكتشاف تلقائي';
+
+  @override
+  String get resolvingCloudLink => 'جارٍ معالجة الرابط…';
+
+  @override
+  String get cloudLinkInvalidUrl => 'يرجى إدخال رابط http:// أو https:// صالح.';
+
+  @override
+  String get cloudLinkUnsupportedUrl =>
+      'هذا الرابط لا ينتمي إلى مزوّد سحابي مدعوم (Google Drive أو OneDrive / SharePoint أو Dropbox أو خادم Nextcloud متصل).';
+
+  @override
+  String cloudLinkNoAccount(String provider) {
+    return 'اربط حساب $provider لفتح هذا الرابط في UnifyCloud، أو افتحه في المتصفح.';
+  }
+
+  @override
+  String get cloudLinkAccessDenied =>
+      'حسابك المتصل لا يملك إذن الوصول إلى هذا الرابط. جرّب حساباً آخر أو افتحه في المتصفح.';
+
+  @override
+  String get cloudLinkNotFound =>
+      'تعذر العثور على هذا الملف أو المجلد، أو أن الوصول مقيّد.';
+
+  @override
+  String get connectCloudAction => 'ربط سحابة';
+
+  @override
+  String get openLocallyAction => 'فتح محلياً';
 }

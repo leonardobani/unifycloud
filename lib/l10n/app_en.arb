@@ -4023,5 +4023,66 @@
         "type": "int"
       }
     }
+  },
+  "openCloudLink": "Open cloud link",
+  "@openCloudLink": {
+    "description": "Tooltip and dialog title for opening a cloud link (Google Drive, OneDrive, Dropbox, Nextcloud) in UnifyCloud."
+  },
+  "openCloudLinkSubtitle": "Paste a Google Drive, OneDrive / SharePoint, Dropbox, or Nextcloud link to open it directly in UnifyCloud.",
+  "@openCloudLinkSubtitle": {
+    "description": "Helper description inside the Open Cloud Link dialog."
+  },
+  "openCloudLinkHint": "https://drive.google.com/... or https://1drv.ms/...",
+  "@openCloudLinkHint": {
+    "description": "Placeholder text inside the Open Cloud Link URL input field."
+  },
+  "pasteFromClipboard": "Paste",
+  "@pasteFromClipboard": {
+    "description": "Tooltip/label for pasting a URL from the system clipboard."
+  },
+  "cloudLinkAccountLabel": "Account",
+  "@cloudLinkAccountLabel": {
+    "description": "Dropdown label for choosing which connected cloud account to resolve a link with."
+  },
+  "cloudLinkAutoDetectAccount": "Auto-detect",
+  "@cloudLinkAutoDetectAccount": {
+    "description": "Default dropdown option that tries matching connected accounts automatically."
+  },
+  "resolvingCloudLink": "Resolving link…",
+  "@resolvingCloudLink": {
+    "description": "Progress text shown while resolving a pasted or deep-linked cloud URL."
+  },
+  "cloudLinkInvalidUrl": "Please enter a valid http:// or https:// cloud link.",
+  "@cloudLinkInvalidUrl": {
+    "description": "Validation error when pasted text does not contain a valid HTTP/HTTPS URL."
+  },
+  "cloudLinkUnsupportedUrl": "This link is not from a supported cloud provider (Google Drive, OneDrive / SharePoint, Dropbox, or a connected Nextcloud server).",
+  "@cloudLinkUnsupportedUrl": {
+    "description": "Error shown when a pasted URL does not belong to any supported cloud provider."
+  },
+  "cloudLinkNoAccount": "Connect a {provider} account to open this link in UnifyCloud, or open it in your browser.",
+  "@cloudLinkNoAccount": {
+    "description": "Error shown when no account of the detected cloud provider is connected.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "cloudLinkAccessDenied": "Your connected account doesn't have permission to access this link. Try another account or open it in your browser.",
+  "@cloudLinkAccessDenied": {
+    "description": "Error shown when the cloud provider returns 401/403 for the link."
+  },
+  "cloudLinkNotFound": "This file or folder could not be found, or access is restricted.",
+  "@cloudLinkNotFound": {
+    "description": "Error shown when the cloud provider returns 404 for the link."
+  },
+  "connectCloudAction": "Connect cloud",
+  "@connectCloudAction": {
+    "description": "Action button to launch AddCloudScreen when a link's provider is not connected yet."
+  },
+  "openLocallyAction": "Open locally",
+  "@openLocallyAction": {
+    "description": "Primary action button in the resolved cloud link sheet to download/export and open a file with the local system viewer."
   }
 }

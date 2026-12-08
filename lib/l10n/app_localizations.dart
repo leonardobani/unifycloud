@@ -5001,6 +5001,90 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Scanning {count} drives in parallel… ({files} files, {dirs} folders)'**
   String scanningMultipleDrivesProgress(int count, int files, int dirs);
+
+  /// Tooltip and dialog title for opening a cloud link (Google Drive, OneDrive, Dropbox, Nextcloud) in UnifyCloud.
+  ///
+  /// In en, this message translates to:
+  /// **'Open cloud link'**
+  String get openCloudLink;
+
+  /// Helper description inside the Open Cloud Link dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste a Google Drive, OneDrive / SharePoint, Dropbox, or Nextcloud link to open it directly in UnifyCloud.'**
+  String get openCloudLinkSubtitle;
+
+  /// Placeholder text inside the Open Cloud Link URL input field.
+  ///
+  /// In en, this message translates to:
+  /// **'https://drive.google.com/... or https://1drv.ms/...'**
+  String get openCloudLinkHint;
+
+  /// Tooltip/label for pasting a URL from the system clipboard.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste'**
+  String get pasteFromClipboard;
+
+  /// Dropdown label for choosing which connected cloud account to resolve a link with.
+  ///
+  /// In en, this message translates to:
+  /// **'Account'**
+  String get cloudLinkAccountLabel;
+
+  /// Default dropdown option that tries matching connected accounts automatically.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-detect'**
+  String get cloudLinkAutoDetectAccount;
+
+  /// Progress text shown while resolving a pasted or deep-linked cloud URL.
+  ///
+  /// In en, this message translates to:
+  /// **'Resolving link…'**
+  String get resolvingCloudLink;
+
+  /// Validation error when pasted text does not contain a valid HTTP/HTTPS URL.
+  ///
+  /// In en, this message translates to:
+  /// **'Please enter a valid http:// or https:// cloud link.'**
+  String get cloudLinkInvalidUrl;
+
+  /// Error shown when a pasted URL does not belong to any supported cloud provider.
+  ///
+  /// In en, this message translates to:
+  /// **'This link is not from a supported cloud provider (Google Drive, OneDrive / SharePoint, Dropbox, or a connected Nextcloud server).'**
+  String get cloudLinkUnsupportedUrl;
+
+  /// Error shown when no account of the detected cloud provider is connected.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect a {provider} account to open this link in UnifyCloud, or open it in your browser.'**
+  String cloudLinkNoAccount(String provider);
+
+  /// Error shown when the cloud provider returns 401/403 for the link.
+  ///
+  /// In en, this message translates to:
+  /// **'Your connected account doesn\'t have permission to access this link. Try another account or open it in your browser.'**
+  String get cloudLinkAccessDenied;
+
+  /// Error shown when the cloud provider returns 404 for the link.
+  ///
+  /// In en, this message translates to:
+  /// **'This file or folder could not be found, or access is restricted.'**
+  String get cloudLinkNotFound;
+
+  /// Action button to launch AddCloudScreen when a link's provider is not connected yet.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect cloud'**
+  String get connectCloudAction;
+
+  /// Primary action button in the resolved cloud link sheet to download/export and open a file with the local system viewer.
+  ///
+  /// In en, this message translates to:
+  /// **'Open locally'**
+  String get openLocallyAction;
 }
 
 class _AppLocalizationsDelegate

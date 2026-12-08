@@ -12,6 +12,7 @@ import 'src/providers/sync_provider.dart';
 import 'src/router/app_router.dart';
 import 'src/services/background_service.dart';
 import 'src/services/bug_report_service.dart';
+import 'src/services/cloud_link_service.dart';
 import 'src/services/desktop_autostart_service.dart';
 import 'src/services/file_opener_service.dart';
 import 'src/services/notification_service.dart';
@@ -188,6 +189,16 @@ void main([List<String> args = const []]) async {
   if (trayService.isSupported) {
     await trayService.initialize(startHidden: startHidden);
   }
+
+  // Listen for incoming cloud deep links (Android ACTION_VIEW/ACTION_SEND,
+  // Linux GApplication::open, and desktop CLI URL args).
+  final cloudLinkService = container.read(cloudLinkServiceProvider);
+  await cloudLinkService.initialize(
+    startupArgs: args,
+    onLinkReceived: (url) {
+      container.read(pendingCloudLinkProvider.notifier).enqueue(url);
+    },
+  );
 
   runApp(
     UncontrolledProviderScope(

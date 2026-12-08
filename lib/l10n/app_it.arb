@@ -815,5 +815,19 @@
   "defaultSearchScopeCustomOverrides": "{count} personalizzati",
   "defaultSearchScopeDefaultOption": "Ambito predefinito",
   "configureDefaultSearchScope": "Configura ambito predefinito",
-  "scanningMultipleDrivesProgress": "Scansione di {count} unità in parallelo… ({files} file, {dirs} cartelle)"
+  "scanningMultipleDrivesProgress": "Scansione di {count} unità in parallelo… ({files} file, {dirs} cartelle)",
+  "openCloudLink": "Apri link cloud",
+  "openCloudLinkSubtitle": "Incolla un link di Google Drive, OneDrive / SharePoint, Dropbox o Nextcloud per aprirlo direttamente in UnifyCloud.",
+  "openCloudLinkHint": "https://drive.google.com/... o https://1drv.ms/...",
+  "pasteFromClipboard": "Incolla",
+  "cloudLinkAccountLabel": "Account",
+  "cloudLinkAutoDetectAccount": "Rileva automaticamente",
+  "resolvingCloudLink": "Risoluzione link…",
+  "cloudLinkInvalidUrl": "Inserisci un link cloud http:// o https:// valido.",
+  "cloudLinkUnsupportedUrl": "Questo link non appartiene a un provider cloud supportato (Google Drive, OneDrive / SharePoint, Dropbox o un server Nextcloud collegato).",
+  "cloudLinkNoAccount": "Collega un account {provider} per aprire questo link in UnifyCloud, oppure aprilo nel browser.",
+  "cloudLinkAccessDenied": "L'account collegato non dispone dei permessi per accedere a questo link. Prova un altro account o aprilo nel browser.",
+  "cloudLinkNotFound": "Impossibile trovare questo file o cartella, oppure l'accesso è limitato.",
+  "connectCloudAction": "Collega cloud",
+  "openLocallyAction": "Apri in locale"
 }

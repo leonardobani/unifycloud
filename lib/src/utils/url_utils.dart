@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 /// Utility methods for safely launching web URLs across desktop and mobile platforms.
 class UrlUtils {
   static const Duration _processTimeout = Duration(seconds: 5);
+  static const MethodChannel _deepLinksChannel =
+      MethodChannel('dev.leonardobani.unifycloud/deep_links');
 
   static bool _containsControlChars(String s) =>
       s.contains('\r') || s.contains('\n') || s.contains('\x00');
@@ -135,6 +138,17 @@ class UrlUtils {
       }
     } else if (Platform.isMacOS) {
       if (await _runWithTimeout('open', [urlStr])) return true;
+    }
+
+    // 1.5 On Android, launch explicitly in an external browser / non-UnifyCloud app so
+    //     "Open in Browser / Web App" never loops back into UnifyCloud even if the user
+    //     assigned UnifyCloud as default handler for Drive/OneDrive URLs.
+    if (Platform.isAndroid) {
+      try {
+        final opened = await _deepLinksChannel
+            .invokeMethod<bool>('openInExternalBrowser', urlStr);
+        if (opened == true) return true;
+      } catch (_) {}
     }
 
     // 2. Standard url_launcher across mobile (Android, iOS), Windows (Win32 ShellExecuteW),

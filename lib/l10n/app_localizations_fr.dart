@@ -2959,4 +2959,54 @@ class AppLocalizationsFr extends AppLocalizations {
   String scanningMultipleDrivesProgress(int count, int files, int dirs) {
     return 'Analyse de $count lecteurs en parallèle… ($files fichiers, $dirs dossiers)';
   }
+
+  @override
+  String get openCloudLink => 'Ouvrir un lien cloud';
+
+  @override
+  String get openCloudLinkSubtitle =>
+      'Collez un lien Google Drive, OneDrive / SharePoint, Dropbox ou Nextcloud pour l\'ouvrir directement dans UnifyCloud.';
+
+  @override
+  String get openCloudLinkHint =>
+      'https://drive.google.com/... ou https://1drv.ms/...';
+
+  @override
+  String get pasteFromClipboard => 'Coller';
+
+  @override
+  String get cloudLinkAccountLabel => 'Compte';
+
+  @override
+  String get cloudLinkAutoDetectAccount => 'Détection automatique';
+
+  @override
+  String get resolvingCloudLink => 'Résolution du lien…';
+
+  @override
+  String get cloudLinkInvalidUrl =>
+      'Veuillez saisir un lien http:// ou https:// valide.';
+
+  @override
+  String get cloudLinkUnsupportedUrl =>
+      'Ce lien ne provient pas d\'un fournisseur cloud pris en charge (Google Drive, OneDrive / SharePoint, Dropbox ou un serveur Nextcloud connecté).';
+
+  @override
+  String cloudLinkNoAccount(String provider) {
+    return 'Connectez un compte $provider pour ouvrir ce lien dans UnifyCloud, ou ouvrez-le dans votre navigateur.';
+  }
+
+  @override
+  String get cloudLinkAccessDenied =>
+      'Votre compte connecté n\'a pas l\'autorisation d\'accéder à ce lien. Essayez un autre compte ou ouvrez-le dans votre navigateur.';
+
+  @override
+  String get cloudLinkNotFound =>
+      'Ce fichier ou dossier est introuvable, ou l\'accès est restreint.';
+
+  @override
+  String get connectCloudAction => 'Connecter un cloud';
+
+  @override
+  String get openLocallyAction => 'Ouvrir localement';
 }

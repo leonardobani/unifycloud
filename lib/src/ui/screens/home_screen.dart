@@ -18,6 +18,7 @@ import '../../services/file_opener_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/expandable_error_box.dart';
 import '../widgets/file_type_icon.dart';
+import '../widgets/open_cloud_link_dialog.dart';
 import '../widgets/unify_cloud_logo.dart';
 import 'add_cloud_screen.dart';
 
@@ -74,6 +75,12 @@ class HomeScreen extends ConsumerWidget {
               ref.read(searchProvider.notifier).requestOpenGlobalSearch();
               context.go('/explorer');
             },
+          ),
+          IconButton(
+            key: const ValueKey('home_open_link_button'),
+            icon: const Icon(Icons.add_link_rounded),
+            tooltip: l10n.openCloudLink,
+            onPressed: () => OpenCloudLinkDialog.show(context, ref),
           ),
           IconButton(
             icon: const Icon(Icons.refresh),

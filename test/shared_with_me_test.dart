@@ -352,17 +352,29 @@ void main() {
       expect(roundTripped.remoteDriveId, 'drv_42');
       expect(roundTripped.sharedBy, 'Bob');
 
-      const unmountedDropbox = SharedItem(
+      const unmountedDropboxPreview = SharedItem(
         remote: 'PersonalDropbox',
         remoteType: 'dropbox',
         id: 'dbx_1',
-        name: 'Shared Link Only.pdf',
+        name: 'Preview Only.pdf',
         path: '',
         isDir: false,
         size: 1024,
-        webUrl: 'https://www.dropbox.com/scl/fi/abc/Shared.pdf',
+        webUrl: 'https://www.dropbox.com/preview/PreviewOnly.pdf',
       );
-      expect(unmountedDropbox.supportsDirectDownload, isFalse);
+      expect(unmountedDropboxPreview.supportsDirectDownload, isFalse);
+
+      const unmountedDropboxSharedLink = SharedItem(
+        remote: 'PersonalDropbox',
+        remoteType: 'dropbox',
+        id: 'dbx_2',
+        name: 'Shared Link File.pdf',
+        path: '',
+        isDir: false,
+        size: 2048,
+        webUrl: 'https://www.dropbox.com/scl/fi/abc/Shared.pdf?rlkey=xyz',
+      );
+      expect(unmountedDropboxSharedLink.supportsDirectDownload, isTrue);
     });
 
     test('CloudRemote parses supports_shared flag and defaults to false', () {

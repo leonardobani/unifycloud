@@ -54,6 +54,7 @@ class SharedItem {
     this.canWrite = false,
     this.isMounted = false,
     this.isGoogleNativeDoc = false,
+    this.resourceKey,
   });
 
   factory SharedItem.fromJson(Map<String, dynamic> json) {
@@ -80,6 +81,7 @@ class SharedItem {
       canWrite: json['can_write'] as bool? ?? false,
       isMounted: json['is_mounted'] as bool? ?? false,
       isGoogleNativeDoc: rawNative ?? isGoogleNativeMime(mime),
+      resourceKey: _nonEmpty(json['resource_key'] as String?),
     );
   }
 
@@ -141,6 +143,7 @@ class SharedItem {
   final bool canWrite;
   final bool isMounted;
   final bool isGoogleNativeDoc;
+  final String? resourceKey;
 
   static String? _nonEmpty(String? raw) {
     final trimmed = raw?.trim();
@@ -162,9 +165,11 @@ class SharedItem {
   String? get effectiveThumbnailId {
     final cleanId = id.trim();
     if (cleanId.isEmpty) return null;
-    final cleanDrive = remoteDriveId?.trim() ?? '';
-    if (cleanDrive.isNotEmpty && !cleanId.contains('#')) {
-      return '$cleanDrive#$cleanId';
+    if (remoteType.toLowerCase() == 'onedrive') {
+      final cleanDrive = remoteDriveId?.trim() ?? '';
+      if (cleanDrive.isNotEmpty && !cleanId.contains('#')) {
+        return '$cleanDrive#$cleanId';
+      }
     }
     return cleanId;
   }
@@ -213,7 +218,12 @@ class SharedItem {
       return path.trim().isNotEmpty;
     }
     if (type == 'dropbox') {
-      return isMounted && path.trim().isNotEmpty;
+      if (isMounted && path.trim().isNotEmpty) return true;
+      final lowerUrl = (webUrl ?? '').toLowerCase();
+      return lowerUrl.contains('dropbox.com/s/') ||
+          lowerUrl.contains('dropbox.com/scl/fi/') ||
+          lowerUrl.contains('dropbox.com/scl/fo/') ||
+          lowerUrl.contains('dropbox.com/sh/');
     }
     return false;
   }
@@ -255,6 +265,7 @@ class SharedItem {
         'can_write': canWrite,
         'is_mounted': isMounted,
         if (isGoogleNativeDoc) 'is_google_native_doc': true,
+        if (resourceKey != null) 'resource_key': resourceKey,
       };
 }
 
@@ -312,6 +323,8 @@ class SharedTransferRequest {
     this.mimeType,
     this.size = 0,
     this.isMounted = false,
+    this.webUrl,
+    this.resourceKey,
     required this.dstRemote,
     required this.dstPath,
   });
@@ -331,6 +344,8 @@ class SharedTransferRequest {
       mimeType: item.mimeType,
       size: item.size,
       isMounted: item.isMounted,
+      webUrl: item.webUrl,
+      resourceKey: item.resourceKey,
       dstRemote: dstRemote,
       dstPath: dstPath,
     );
@@ -345,6 +360,8 @@ class SharedTransferRequest {
   final String? mimeType;
   final int size;
   final bool isMounted;
+  final String? webUrl;
+  final String? resourceKey;
   final String dstRemote;
   final String dstPath;
 
@@ -360,6 +377,9 @@ class SharedTransferRequest {
         if (mimeType != null && mimeType!.isNotEmpty) 'mime_type': mimeType,
         if (size > 0) 'size': size,
         if (isMounted) 'is_mounted': true,
+        if (webUrl != null && webUrl!.isNotEmpty) 'web_url': webUrl,
+        if (resourceKey != null && resourceKey!.isNotEmpty)
+          'resource_key': resourceKey,
         'dst_remote': dstRemote,
         'dst_path': dstPath,
       };

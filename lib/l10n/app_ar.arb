@@ -815,5 +815,19 @@
   "defaultSearchScopeCustomOverrides": "{count} مخصص",
   "defaultSearchScopeDefaultOption": "النطاق الافتراضي",
   "configureDefaultSearchScope": "إعداد النطاق الافتراضي",
-  "scanningMultipleDrivesProgress": "جارٍ فحص {count} محركات بالتوازي… ({files} ملف، {dirs} مجلد)"
+  "scanningMultipleDrivesProgress": "جارٍ فحص {count} محركات بالتوازي… ({files} ملف، {dirs} مجلد)",
+  "openCloudLink": "فتح رابط سحابي",
+  "openCloudLinkSubtitle": "الصق رابط Google Drive أو OneDrive / SharePoint أو Dropbox أو Nextcloud لفتحه مباشرة في UnifyCloud.",
+  "openCloudLinkHint": "https://drive.google.com/... أو https://1drv.ms/...",
+  "pasteFromClipboard": "لصق",
+  "cloudLinkAccountLabel": "الحساب",
+  "cloudLinkAutoDetectAccount": "اكتشاف تلقائي",
+  "resolvingCloudLink": "جارٍ معالجة الرابط…",
+  "cloudLinkInvalidUrl": "يرجى إدخال رابط http:// أو https:// صالح.",
+  "cloudLinkUnsupportedUrl": "هذا الرابط لا ينتمي إلى مزوّد سحابي مدعوم (Google Drive أو OneDrive / SharePoint أو Dropbox أو خادم Nextcloud متصل).",
+  "cloudLinkNoAccount": "اربط حساب {provider} لفتح هذا الرابط في UnifyCloud، أو افتحه في المتصفح.",
+  "cloudLinkAccessDenied": "حسابك المتصل لا يملك إذن الوصول إلى هذا الرابط. جرّب حساباً آخر أو افتحه في المتصفح.",
+  "cloudLinkNotFound": "تعذر العثور على هذا الملف أو المجلد، أو أن الوصول مقيّد.",
+  "connectCloudAction": "ربط سحابة",
+  "openLocallyAction": "فتح محلياً"
 }

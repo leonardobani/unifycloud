@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../ffi/rclone_bindings.dart';
+import '../models/cloud_link_models.dart';
 import '../models/cloud_models.dart';
 import '../models/search_models.dart';
 import '../models/shared_models.dart';
@@ -37,6 +38,7 @@ const String _opClearSearch = 'clearSearch';
 const String _opGetThumbnail = 'getThumbnail';
 const String _opListSharedWithMe = 'listSharedWithMe';
 const String _opGetWebOpenUrl = 'getWebOpenUrl';
+const String _opResolveCloudLink = 'resolveCloudLink';
 
 void _ffiWorkerMain(SendPort mainPort) {
   final receivePort = ReceivePort();
@@ -131,6 +133,10 @@ void _ffiWorkerMain(SendPort mainPort) {
             filePath: args[1]! as String,
             fileId: args[2]! as String,
             remoteDriveId: args[3]! as String,
+          ),
+        _opResolveCloudLink => worker._resolveCloudLinkInternal(
+            rawUrl: args[0]! as String,
+            preferredRemote: args[1]! as String,
           ),
         _ => throw UnsupportedError('Unknown FFI worker op: $op'),
       };
@@ -1461,6 +1467,49 @@ class RcloneService {
         throw Exception('GetWebOpenURL failed: ${response.error}');
       }
       return response.data ?? const WebOpenUrlResult();
+    });
+  }
+
+  /// Resolves a pasted or OS-dispatched cloud link (Google Drive/Docs, OneDrive/SharePoint,
+  /// Dropbox, or connected Nextcloud/ownCloud) into a browsable folder or actionable [SharedItem].
+  Future<CloudLinkResolutionResult> resolveCloudLink({
+    required String url,
+    String preferredRemote = '',
+  }) async {
+    if (_isCustomDylib) {
+      return _resolveCloudLinkInternal(
+        rawUrl: url,
+        preferredRemote: preferredRemote,
+      );
+    }
+    return _pool.enqueue<CloudLinkResolutionResult>(
+      op: _opResolveCloudLink,
+      args: [url, preferredRemote],
+    );
+  }
+
+  CloudLinkResolutionResult _resolveCloudLinkInternal({
+    required String rawUrl,
+    String preferredRemote = '',
+  }) {
+    return using((Arena arena) {
+      final cUrl = rawUrl.toNativeUtf8(allocator: arena).cast<ffi.Char>();
+      final cPref =
+          preferredRemote.toNativeUtf8(allocator: arena).cast<ffi.Char>();
+
+      final raw = _invokeAndFree(() => _bindings.ResolveCloudLink(cUrl, cPref));
+
+      final response = RcloneResponse.fromJson(
+        raw,
+        (data) => CloudLinkResolutionResult.fromJson(
+          data as Map<String, dynamic>,
+        ),
+      );
+
+      if (!response.success || response.data == null) {
+        throw Exception('ResolveCloudLink failed: ${response.error}');
+      }
+      return response.data!;
     });
   }
 }

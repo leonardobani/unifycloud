@@ -2927,4 +2927,19 @@ func GetWebOpenURL(remote *C.char, filePath *C.char, fileID *C.char, remoteDrive
 	})
 }
 
+//export ResolveCloudLink
+func ResolveCloudLink(rawUrl *C.char, preferredRemote *C.char) *C.char {
+	u := ""
+	if rawUrl != nil {
+		u = C.GoString(rawUrl)
+	}
+	pref := ""
+	if preferredRemote != nil {
+		pref = C.GoString(preferredRemote)
+	}
+	return safeCResponse(func() Response {
+		return ResolveCloudLinkInternal(u, pref)
+	})
+}
+
 func main() {}
