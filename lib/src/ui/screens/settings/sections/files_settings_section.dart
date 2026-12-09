@@ -90,13 +90,85 @@ class FilesSettingsSection extends ConsumerWidget {
             ),
           ),
           const Divider(height: 1),
-          SwitchListTile(
-            key: const ValueKey('settings_photo_quick_peek_switch'),
-            title: Text(l10n.photoQuickPeekTitle),
-            subtitle: Text(l10n.photoQuickPeekDesc),
-            secondary: const Icon(Icons.photo_library_outlined),
-            value: settings.photoQuickPeekEnabled,
-            onChanged: notifier.setPhotoQuickPeekEnabled,
+          Padding(
+            key: const ValueKey('settings_quick_peek_types_row'),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.preview_outlined),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            l10n.quickPeekViewerTitle,
+                            style: Theme.of(context).textTheme.bodyLarge,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            settings.quickPeekEnabledTypes.isEmpty
+                                ? l10n.quickPeekDisabledSummary
+                                : l10n.quickPeekViewerDesc,
+                            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
+                                ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Padding(
+                  padding: const EdgeInsets.only(left: 40),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      FilterChip(
+                        key: const ValueKey('settings_quick_peek_chip_photos'),
+                        avatar: const Icon(Icons.photo_outlined, size: 16),
+                        label: Text(l10n.quickPeekTypePhotos),
+                        selected: settings.photoQuickPeekEnabled,
+                        onSelected: (selected) => notifier
+                            .toggleQuickPeekMediaType(
+                              QuickPeekMediaType.photos,
+                              selected,
+                            ),
+                      ),
+                      FilterChip(
+                        key: const ValueKey('settings_quick_peek_chip_videos'),
+                        avatar: const Icon(Icons.movie_outlined, size: 16),
+                        label: Text(l10n.quickPeekTypeVideos),
+                        selected: settings.videoQuickPeekEnabled,
+                        onSelected: (selected) => notifier
+                            .toggleQuickPeekMediaType(
+                              QuickPeekMediaType.videos,
+                              selected,
+                            ),
+                      ),
+                      FilterChip(
+                        key: const ValueKey('settings_quick_peek_chip_pdfs'),
+                        avatar: const Icon(Icons.picture_as_pdf_outlined, size: 16),
+                        label: Text(l10n.quickPeekTypePdfs),
+                        selected: settings.pdfQuickPeekEnabled,
+                        onSelected: (selected) => notifier
+                            .toggleQuickPeekMediaType(
+                              QuickPeekMediaType.pdfs,
+                              selected,
+                            ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
           if (settings.photoQuickPeekEnabled) ...[
             const Divider(height: 1),

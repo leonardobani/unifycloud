@@ -39,6 +39,8 @@ const String _opGetThumbnail = 'getThumbnail';
 const String _opListSharedWithMe = 'listSharedWithMe';
 const String _opGetWebOpenUrl = 'getWebOpenUrl';
 const String _opResolveCloudLink = 'resolveCloudLink';
+const String _opStartMediaStream = 'startMediaStream';
+const String _opStopMediaStream = 'stopMediaStream';
 
 void _ffiWorkerMain(SendPort mainPort) {
   final receivePort = ReceivePort();
@@ -137,6 +139,12 @@ void _ffiWorkerMain(SendPort mainPort) {
         _opResolveCloudLink => worker._resolveCloudLinkInternal(
             rawUrl: args[0]! as String,
             preferredRemote: args[1]! as String,
+          ),
+        _opStartMediaStream => worker._startMediaStreamInternal(
+            args[0]! as String,
+          ),
+        _opStopMediaStream => worker._stopMediaStreamInternal(
+            args[0]! as String,
           ),
         _ => throw UnsupportedError('Unknown FFI worker op: $op'),
       };
@@ -1512,4 +1520,85 @@ class RcloneService {
       return response.data!;
     });
   }
+
+  /// Starts an authenticated loopback HTTP Range stream for a cloud, shared, or
+  /// Crypt E2E vault media item.
+  Future<MediaStreamInfo> startMediaStream(
+    Map<String, dynamic> requestPayload,
+  ) async {
+    final encoded = jsonEncode(requestPayload);
+    if (_isCustomDylib) {
+      return _startMediaStreamInternal(encoded);
+    }
+    return _pool.enqueue<MediaStreamInfo>(
+      op: _opStartMediaStream,
+      args: [encoded],
+    );
+  }
+
+  MediaStreamInfo _startMediaStreamInternal(String requestJson) {
+    return using((Arena arena) {
+      final cReq = requestJson.toNativeUtf8(allocator: arena).cast<ffi.Char>();
+      final raw = _invokeAndFree(() => _bindings.StartMediaStream(cReq));
+      final response = RcloneResponse.fromJson(
+        raw,
+        (data) => MediaStreamInfo.fromJson(data as Map<String, dynamic>),
+      );
+      if (!response.success || response.data == null) {
+        throw Exception('StartMediaStream failed: ${response.error}');
+      }
+      return response.data!;
+    });
+  }
+
+  /// Revokes a loopback media stream token and cancels any active upstream reads.
+  Future<bool> stopMediaStream(String streamId) async {
+    if (streamId.trim().isEmpty) return false;
+    if (_isCustomDylib) {
+      return _stopMediaStreamInternal(streamId);
+    }
+    return _pool.enqueue<bool>(
+      op: _opStopMediaStream,
+      args: [streamId],
+    );
+  }
+
+  bool _stopMediaStreamInternal(String streamId) {
+    return using((Arena arena) {
+      final cId = streamId.toNativeUtf8(allocator: arena).cast<ffi.Char>();
+      final raw = _invokeAndFree(() => _bindings.StopMediaStream(cId));
+      final response = RcloneResponse.fromJson(
+        raw,
+        (data) => data as Map<String, dynamic>,
+      );
+      return response.success && (response.data?['stopped'] as bool? ?? false);
+    });
+  }
+}
+
+/// Loopback HTTP Range stream descriptor returned by [RcloneService.startMediaStream].
+class MediaStreamInfo {
+  const MediaStreamInfo({
+    required this.streamId,
+    required this.url,
+    required this.size,
+    required this.mimeType,
+    required this.supportsRange,
+  });
+
+  factory MediaStreamInfo.fromJson(Map<String, dynamic> json) {
+    return MediaStreamInfo(
+      streamId: json['stream_id'] as String? ?? '',
+      url: json['url'] as String? ?? '',
+      size: (json['size'] as num?)?.toInt() ?? 0,
+      mimeType: json['mime_type'] as String? ?? 'application/octet-stream',
+      supportsRange: json['supports_range'] as bool? ?? false,
+    );
+  }
+
+  final String streamId;
+  final String url;
+  final int size;
+  final String mimeType;
+  final bool supportsRange;
 }

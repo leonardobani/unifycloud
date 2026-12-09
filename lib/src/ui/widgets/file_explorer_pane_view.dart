@@ -26,6 +26,7 @@ import '../../services/rclone_service.dart';
 import '../../services/storage_permission_service.dart';
 import '../../services/thumbnail_service.dart';
 import '../../utils/url_utils.dart';
+import '../screens/pdf_quick_peek_screen.dart';
 import '../screens/photo_quick_peek_screen.dart';
 import '../theme/app_theme.dart';
 import 'adaptive_draggable.dart';
@@ -3070,30 +3071,84 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
   ) {
     final opener = ref.read(fileOpenerServiceProvider);
     final currentRemote = state.currentRemote ?? '';
-    final quickPeekEnabled = ref.read(settingsProvider).photoQuickPeekEnabled;
+    final settings = ref.read(settingsProvider);
     final remoteType = opener.resolveRemoteType(currentRemote);
+    final mediaType = FileOpenerService.classifyQuickPeekMedia(
+      item,
+      remoteType: remoteType,
+    );
 
-    if (quickPeekEnabled &&
+    if (mediaType != null &&
         currentRemote.isNotEmpty &&
-        FileOpenerService.isQuickPeekSupported(item, remoteType: remoteType)) {
+        settings.quickPeekEnabledTypes.contains(mediaType)) {
       final isLocal = opener.isLocalRemote(currentRemote);
       final displaySource = ref
               .read(deviceMountsProvider)
               .findByRemoteName(currentRemote)
               ?.label ??
           currentRemote;
+      final oppositeState = widget.oppositeProvider != null
+          ? ref.read(widget.oppositeProvider!)
+          : null;
+      final hasWritableOpposite = oppositeState?.currentRemote != null &&
+          oppositeState!.currentRemote!.trim().isNotEmpty &&
+          !oppositeState.isSharedMode;
 
-      final folderPhotos = visibleItems
-          .where(
-            (candidate) => FileOpenerService.isQuickPeekSupported(
-              candidate,
-              remoteType: remoteType,
-            ),
-          )
-          .toList(growable: false);
-      final initialIndex = folderPhotos.indexWhere((c) => c.path == item.path);
-      if (folderPhotos.isNotEmpty && initialIndex >= 0) {
-        final entries = folderPhotos
+      final Future<void> Function(QuickPeekEntry)? copyOppositeCb =
+          hasWritableOpposite
+          ? (entry) async {
+              await ref
+                  .read(widget.provider.notifier)
+                  .transferItemsDirectly(
+                    items: [entry.item],
+                    dstRemote: oppositeState.currentRemote!,
+                    dstPath: oppositeState.currentPath,
+                  );
+              if (mounted) {
+                await ref.read(widget.oppositeProvider!.notifier).refresh();
+              }
+            }
+          : null;
+
+      if (mediaType == QuickPeekMediaType.pdfs) {
+        final pdfEntry = PhotoQuickPeekEntry.fromCloudItem(
+          item: item,
+          remote: currentRemote,
+          currentPath: state.currentPath,
+          remoteType: remoteType,
+          displaySourceName: displaySource,
+          isLocal: isLocal,
+        );
+        unawaited(
+          PdfQuickPeekScreen.open(
+            context,
+            entry: pdfEntry,
+            enableCopyToClipboard: true,
+            oppositeRemoteName:
+                hasWritableOpposite ? oppositeState.currentRemote : null,
+            onCopyToOppositePane: copyOppositeCb,
+            onDeleteEntry: (entry) async {
+              await ref.read(widget.provider.notifier).deleteItem(entry.item);
+            },
+          ),
+        );
+        return;
+      }
+
+      // Unified Google Photos-style Photo + Video carousel for the current folder only
+      final folderMedia = visibleItems.where((candidate) {
+        final t = FileOpenerService.classifyQuickPeekMedia(
+          candidate,
+          remoteType: remoteType,
+        );
+        return (t == QuickPeekMediaType.photos ||
+                t == QuickPeekMediaType.videos) &&
+            settings.quickPeekEnabledTypes.contains(t);
+      }).toList(growable: false);
+
+      final initialIndex = folderMedia.indexWhere((c) => c.path == item.path);
+      if (folderMedia.isNotEmpty && initialIndex >= 0) {
+        final entries = folderMedia
             .map(
               (candidate) => PhotoQuickPeekEntry.fromCloudItem(
                 item: candidate,
@@ -3106,13 +3161,6 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
             )
             .toList(growable: false);
 
-        final oppositeState = widget.oppositeProvider != null
-            ? ref.read(widget.oppositeProvider!)
-            : null;
-        final hasWritableOpposite = oppositeState?.currentRemote != null &&
-            oppositeState!.currentRemote!.trim().isNotEmpty &&
-            !oppositeState.isSharedMode;
-
         unawaited(
           PhotoQuickPeekScreen.open(
             context,
@@ -3121,22 +3169,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
             enableCopyToClipboard: true,
             oppositeRemoteName:
                 hasWritableOpposite ? oppositeState.currentRemote : null,
-            onCopyToOppositePane: hasWritableOpposite
-                ? (entry) async {
-                    await ref
-                        .read(widget.provider.notifier)
-                        .transferItemsDirectly(
-                          items: [entry.item],
-                          dstRemote: oppositeState.currentRemote!,
-                          dstPath: oppositeState.currentPath,
-                        );
-                    if (mounted) {
-                      await ref
-                          .read(widget.oppositeProvider!.notifier)
-                          .refresh();
-                    }
-                  }
-                : null,
+            onCopyToOppositePane: copyOppositeCb,
             onRenameEntry: (entry, newName) async {
               await ref
                   .read(widget.provider.notifier)
@@ -3174,7 +3207,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
     String? baseRemoteType,
   ) {
     final opener = ref.read(fileOpenerServiceProvider);
-    final quickPeekEnabled = ref.read(settingsProvider).photoQuickPeekEnabled;
+    final settings = ref.read(settingsProvider);
 
     SharedItem normalizeType(SharedItem raw) {
       if (raw.remoteType.isNotEmpty || (baseRemoteType ?? '').isEmpty) {
@@ -3203,22 +3236,38 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
     }
 
     final normalizedTarget = normalizeType(item);
-    if (quickPeekEnabled &&
-        FileOpenerService.isQuickPeekSupportedShared(normalizedTarget)) {
-      final folderPhotos = visibleItems
-          .map(normalizeType)
-          .where(FileOpenerService.isQuickPeekSupportedShared)
-          .toList(growable: false);
-      final initialIndex = folderPhotos.indexWhere(
+    final mediaType =
+        FileOpenerService.classifyQuickPeekSharedMedia(normalizedTarget);
+    if (mediaType != null &&
+        settings.quickPeekEnabledTypes.contains(mediaType)) {
+      if (mediaType == QuickPeekMediaType.pdfs) {
+        unawaited(
+          PdfQuickPeekScreen.open(
+            context,
+            entry: PhotoQuickPeekEntry.fromSharedItem(
+              sharedItem: normalizedTarget,
+            ),
+          ),
+        );
+        return;
+      }
+
+      final folderMedia = visibleItems.map(normalizeType).where((candidate) {
+        final t = FileOpenerService.classifyQuickPeekSharedMedia(candidate);
+        return (t == QuickPeekMediaType.photos ||
+                t == QuickPeekMediaType.videos) &&
+            settings.quickPeekEnabledTypes.contains(t);
+      }).toList(growable: false);
+      final initialIndex = folderMedia.indexWhere(
         (c) =>
             (c.id.isNotEmpty && c.id == normalizedTarget.id) ||
             c.effectiveStoragePath == normalizedTarget.effectiveStoragePath,
       );
-      if (folderPhotos.isNotEmpty && initialIndex >= 0) {
-        final entries = folderPhotos
+      if (folderMedia.isNotEmpty && initialIndex >= 0) {
+        final entries = folderMedia
             .map(
-              (photo) => PhotoQuickPeekEntry.fromSharedItem(
-                sharedItem: photo,
+              (media) => PhotoQuickPeekEntry.fromSharedItem(
+                sharedItem: media,
               ),
             )
             .toList(growable: false);

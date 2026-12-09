@@ -3145,4 +3145,76 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get quickGuideAppLockConfigured => 'تم تفعيل قفل PIN';
+
+  @override
+  String get quickPeekViewerTitle => 'عارض QuickPeek المدمج';
+
+  @override
+  String get quickPeekViewerDesc =>
+      'اختر أنواع الملفات التي تُفتح في العارض الفوري داخل UnifyCloud بدلاً من التطبيقات الخارجية.';
+
+  @override
+  String get quickPeekTypePhotos => 'الصور';
+
+  @override
+  String get quickPeekTypeVideos => 'الفيديوهات';
+
+  @override
+  String get quickPeekTypePdfs => 'ملفات PDF';
+
+  @override
+  String get quickPeekDisabledSummary =>
+      'معطّل (استخدام التطبيقات الخارجية دائماً)';
+
+  @override
+  String get quickPeekVideoUnavailableTitle =>
+      'تشغيل الفيديو داخل التطبيق غير متاح';
+
+  @override
+  String get quickPeekVideoUnavailableDesc =>
+      'افتح هذا الفيديو في مشغل الوسائط بالنظام أو قم بتنزيله على جهازك.';
+
+  @override
+  String get quickPeekVideoSpeed => 'سرعة التشغيل';
+
+  @override
+  String get quickPeekVideoLoop => 'تكرار الفيديو';
+
+  @override
+  String get quickPeekVideoMute => 'كتم الصوت';
+
+  @override
+  String get quickPeekVideoUnmute => 'إلغاء الكتم';
+
+  @override
+  String get quickPeekDurationLabel => 'المدة';
+
+  @override
+  String get quickPeekPlaybackLabel => 'التشغيل';
+
+  @override
+  String get quickPeekPdfPagesLabel => 'الصفحات';
+
+  @override
+  String quickPeekPdfPageIndicator(int current, int total) {
+    return 'صفحة $current / $total';
+  }
+
+  @override
+  String get quickPeekPdfJumpTitle => 'الانتقال إلى صفحة';
+
+  @override
+  String quickPeekPdfJumpHint(int total) {
+    return 'أدخل رقم الصفحة (1–$total)';
+  }
+
+  @override
+  String get quickPeekPdfPasswordTitle => 'ملف PDF محمي بكلمة مرور';
+
+  @override
+  String get quickPeekPdfPasswordDesc =>
+      'هذا الملف مشفر. افتحه في عارض PDF الخارجي لفك قفله وقراءته.';
+
+  @override
+  String get quickPeekPdfUnavailableTitle => 'معاينة PDF غير متاحة';
 }

@@ -80,6 +80,13 @@ enum QuickPeekQualityMode {
   hdPreview,
 }
 
+/// Media types that can open inside UnifyCloud's built-in QuickPeek viewer on tap.
+enum QuickPeekMediaType {
+  photos,
+  videos,
+  pdfs,
+}
+
 /// Controls where eligible Google Workspace & Microsoft Office documents (and
 /// downloaded/synced local cloud shortcuts) open in native web apps by default.
 enum NativeWebAppMode {
@@ -103,6 +110,12 @@ class AppSettings {
     SidebarShortcut.addCloud,
     SidebarShortcut.dualPaneMode,
     SidebarShortcut.settings,
+  };
+
+  static const Set<QuickPeekMediaType> defaultQuickPeekEnabledTypes = {
+    QuickPeekMediaType.photos,
+    QuickPeekMediaType.videos,
+    QuickPeekMediaType.pdfs,
   };
 
   const AppSettings({
@@ -132,16 +145,24 @@ class AppSettings {
     this.previewCacheMaxSizeMb = 250,
     NativeWebAppMode? nativeWebAppMode,
     bool? openInNativeWebApps,
-    this.photoQuickPeekEnabled = true,
+    Set<QuickPeekMediaType>? quickPeekEnabledTypes,
+    bool? photoQuickPeekEnabled,
     this.quickPeekQualityMode = QuickPeekQualityMode.original,
     this.searchIncludeCloudsByDefault = true,
     this.searchIncludeSharedByDefault = true,
     this.searchIncludeLocalByDefault = false,
     this.searchDefaultDriveOverrides = const {},
-  }) : nativeWebAppMode = nativeWebAppMode ??
+  })  : nativeWebAppMode = nativeWebAppMode ??
             (openInNativeWebApps == false
                 ? NativeWebAppMode.off
-                : NativeWebAppMode.cloudAndLocal);
+                : NativeWebAppMode.cloudAndLocal),
+        quickPeekEnabledTypes = quickPeekEnabledTypes ??
+            (photoQuickPeekEnabled == false
+                ? const <QuickPeekMediaType>{
+                    QuickPeekMediaType.videos,
+                    QuickPeekMediaType.pdfs,
+                  }
+                : defaultQuickPeekEnabledTypes);
 
   static const int minPreviewCacheAgeHours = 1;
   static const int maxPreviewCacheAgeHours = 720;
@@ -191,6 +212,30 @@ class AppSettings {
         thumbnailMode = candidate;
         break;
       }
+    }
+
+    Set<QuickPeekMediaType> quickPeekEnabledTypes =
+        defaultQuickPeekEnabledTypes;
+    final rawQuickPeekTypes = json['quick_peek_enabled_types'];
+    if (rawQuickPeekTypes is List) {
+      final parsed = <QuickPeekMediaType>{};
+      for (final item in rawQuickPeekTypes) {
+        if (item is String) {
+          for (final candidate in QuickPeekMediaType.values) {
+            if (candidate.name == item) {
+              parsed.add(candidate);
+              break;
+            }
+          }
+        }
+      }
+      quickPeekEnabledTypes = Set<QuickPeekMediaType>.unmodifiable(parsed);
+    } else if (json['photo_quick_peek_enabled'] == false) {
+      // Legacy migration: users who previously turned off Photo QuickPeek keep photos off.
+      quickPeekEnabledTypes = const <QuickPeekMediaType>{
+        QuickPeekMediaType.videos,
+        QuickPeekMediaType.pdfs,
+      };
     }
 
     QuickPeekQualityMode quickPeekQualityMode = QuickPeekQualityMode.original;
@@ -293,8 +338,7 @@ class AppSettings {
       previewCacheMaxAgeHours: clampedAgeHours,
       previewCacheMaxSizeMb: clampedSizeMb,
       nativeWebAppMode: nativeWebAppMode,
-      photoQuickPeekEnabled:
-          json['photo_quick_peek_enabled'] as bool? ?? true,
+      quickPeekEnabledTypes: quickPeekEnabledTypes,
       quickPeekQualityMode: quickPeekQualityMode,
       searchIncludeCloudsByDefault:
           json['search_include_clouds_by_default'] as bool? ?? true,
@@ -330,8 +374,23 @@ class AppSettings {
   final int previewCacheMaxAgeHours;
   final int previewCacheMaxSizeMb;
   final NativeWebAppMode nativeWebAppMode;
-  final bool photoQuickPeekEnabled;
+  final Set<QuickPeekMediaType> quickPeekEnabledTypes;
   final QuickPeekQualityMode quickPeekQualityMode;
+
+  /// Whether at least one media type is configured to open in QuickPeek on tap.
+  bool get isQuickPeekEnabled => quickPeekEnabledTypes.isNotEmpty;
+
+  /// Whether tapping supported photos opens them in QuickPeek.
+  bool get photoQuickPeekEnabled =>
+      quickPeekEnabledTypes.contains(QuickPeekMediaType.photos);
+
+  /// Whether tapping supported videos opens them in QuickPeek.
+  bool get videoQuickPeekEnabled =>
+      quickPeekEnabledTypes.contains(QuickPeekMediaType.videos);
+
+  /// Whether tapping PDFs opens them in QuickPeek.
+  bool get pdfQuickPeekEnabled =>
+      quickPeekEnabledTypes.contains(QuickPeekMediaType.pdfs);
 
   /// Whether native web apps are enabled for cloud accounts and Shared with me.
   bool get openInNativeWebApps => nativeWebAppMode != NativeWebAppMode.off;
@@ -439,6 +498,7 @@ class AppSettings {
     int? previewCacheMaxSizeMb,
     NativeWebAppMode? nativeWebAppMode,
     bool? openInNativeWebApps,
+    Set<QuickPeekMediaType>? quickPeekEnabledTypes,
     bool? photoQuickPeekEnabled,
     QuickPeekQualityMode? quickPeekQualityMode,
     bool? searchIncludeCloudsByDefault,
@@ -498,8 +558,17 @@ class AppSettings {
                   ? NativeWebAppMode.cloudAndLocal
                   : NativeWebAppMode.off)
               : this.nativeWebAppMode),
-      photoQuickPeekEnabled:
-          photoQuickPeekEnabled ?? this.photoQuickPeekEnabled,
+      quickPeekEnabledTypes: quickPeekEnabledTypes != null
+          ? Set<QuickPeekMediaType>.unmodifiable(quickPeekEnabledTypes)
+          : (photoQuickPeekEnabled != null
+              ? Set<QuickPeekMediaType>.unmodifiable(
+                  photoQuickPeekEnabled
+                      ? {...this.quickPeekEnabledTypes, QuickPeekMediaType.photos}
+                      : this.quickPeekEnabledTypes.where(
+                            (t) => t != QuickPeekMediaType.photos,
+                          ),
+                )
+              : this.quickPeekEnabledTypes),
       quickPeekQualityMode: quickPeekQualityMode ?? this.quickPeekQualityMode,
       searchIncludeCloudsByDefault:
           searchIncludeCloudsByDefault ?? this.searchIncludeCloudsByDefault,
@@ -541,6 +610,8 @@ class AppSettings {
       'preview_cache_max_size_mb': previewCacheMaxSizeMb,
       'native_web_app_mode': nativeWebAppMode.name,
       'open_in_native_web_apps': openInNativeWebApps,
+      'quick_peek_enabled_types':
+          quickPeekEnabledTypes.map((t) => t.name).toList(),
       'photo_quick_peek_enabled': photoQuickPeekEnabled,
       'quick_peek_quality_mode': quickPeekQualityMode.name,
       'search_include_clouds_by_default': searchIncludeCloudsByDefault,
@@ -579,7 +650,7 @@ class AppSettings {
         other.previewCacheMaxAgeHours == previewCacheMaxAgeHours &&
         other.previewCacheMaxSizeMb == previewCacheMaxSizeMb &&
         other.nativeWebAppMode == nativeWebAppMode &&
-        other.photoQuickPeekEnabled == photoQuickPeekEnabled &&
+        setEquals(other.quickPeekEnabledTypes, quickPeekEnabledTypes) &&
         other.quickPeekQualityMode == quickPeekQualityMode &&
         other.searchIncludeCloudsByDefault == searchIncludeCloudsByDefault &&
         other.searchIncludeSharedByDefault == searchIncludeSharedByDefault &&
@@ -617,7 +688,7 @@ class AppSettings {
         previewCacheMaxAgeHours,
         previewCacheMaxSizeMb,
         nativeWebAppMode,
-        photoQuickPeekEnabled,
+        Object.hashAllUnordered(quickPeekEnabledTypes),
         quickPeekQualityMode,
         searchIncludeCloudsByDefault,
         searchIncludeSharedByDefault,

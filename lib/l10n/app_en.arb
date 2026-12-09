@@ -4312,5 +4312,102 @@
   "quickGuideAppLockConfigured": "App Lock PIN enabled",
   "@quickGuideAppLockConfigured": {
     "description": "Status label on Quick Guide page 4 when App Lock PIN is already enabled."
+  },
+  "quickPeekViewerTitle": "Built-in QuickPeek viewer",
+  "@quickPeekViewerTitle": {
+    "description": "Settings row title for selecting which media types open in QuickPeek on tap."
+  },
+  "quickPeekViewerDesc": "Choose which file types open inside UnifyCloud's instant viewer instead of external apps.",
+  "@quickPeekViewerDesc": {
+    "description": "Settings row description for QuickPeek media type selection."
+  },
+  "quickPeekTypePhotos": "Photos",
+  "@quickPeekTypePhotos": {
+    "description": "Chip label for Photos in QuickPeek settings."
+  },
+  "quickPeekTypeVideos": "Videos",
+  "@quickPeekTypeVideos": {
+    "description": "Chip label for Videos in QuickPeek settings."
+  },
+  "quickPeekTypePdfs": "PDFs",
+  "@quickPeekTypePdfs": {
+    "description": "Chip label for PDFs in QuickPeek settings."
+  },
+  "quickPeekDisabledSummary": "Off (always use external apps)",
+  "@quickPeekDisabledSummary": {
+    "description": "Summary shown when all QuickPeek media types are turned off."
+  },
+  "quickPeekVideoUnavailableTitle": "In-app video playback unavailable",
+  "@quickPeekVideoUnavailableTitle": {
+    "description": "Title shown when native video playback is unavailable or codec is unsupported."
+  },
+  "quickPeekVideoUnavailableDesc": "Open this video in your system media player or download it to your device.",
+  "@quickPeekVideoUnavailableDesc": {
+    "description": "Description shown when native video playback is unavailable."
+  },
+  "quickPeekVideoSpeed": "Playback speed",
+  "@quickPeekVideoSpeed": {
+    "description": "Tooltip/label for video playback speed selector."
+  },
+  "quickPeekVideoLoop": "Loop video",
+  "@quickPeekVideoLoop": {
+    "description": "Tooltip for toggling video looping."
+  },
+  "quickPeekVideoMute": "Mute",
+  "@quickPeekVideoMute": {
+    "description": "Tooltip for muting video audio."
+  },
+  "quickPeekVideoUnmute": "Unmute",
+  "@quickPeekVideoUnmute": {
+    "description": "Tooltip for unmuting video audio."
+  },
+  "quickPeekDurationLabel": "Duration",
+  "@quickPeekDurationLabel": {
+    "description": "Metadata row label for video duration."
+  },
+  "quickPeekPlaybackLabel": "Playback",
+  "@quickPeekPlaybackLabel": {
+    "description": "Metadata row label for video playback source (Live stream / Local / Cached)."
+  },
+  "quickPeekPdfPagesLabel": "Pages",
+  "@quickPeekPdfPagesLabel": {
+    "description": "Metadata row label for PDF total page count."
+  },
+  "quickPeekPdfPageIndicator": "Page {current} / {total}",
+  "@quickPeekPdfPageIndicator": {
+    "description": "Page counter badge inside PDF QuickPeek.",
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "quickPeekPdfJumpTitle": "Go to page",
+  "@quickPeekPdfJumpTitle": {
+    "description": "Dialog title for jumping to a specific PDF page."
+  },
+  "quickPeekPdfJumpHint": "Enter page number (1–{total})",
+  "@quickPeekPdfJumpHint": {
+    "description": "Hint text inside Jump to Page dialog.",
+    "placeholders": {
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "quickPeekPdfPasswordTitle": "Password-protected PDF",
+  "@quickPeekPdfPasswordTitle": {
+    "description": "Title shown when a PDF requires a password."
+  },
+  "quickPeekPdfPasswordDesc": "This PDF is encrypted. Open it in your external PDF viewer to unlock and read it.",
+  "@quickPeekPdfPasswordDesc": {
+    "description": "Description shown when a PDF requires a password."
+  },
+  "quickPeekPdfUnavailableTitle": "PDF preview unavailable",
+  "@quickPeekPdfUnavailableTitle": {
+    "description": "Title shown when no PDF renderer is available on the system."
   }
 }

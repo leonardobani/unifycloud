@@ -5,9 +5,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:unifycloud/l10n/l10n_extension.dart';
 import 'package:unifycloud/src/models/cloud_models.dart';
 import 'package:unifycloud/src/models/favorite_item.dart';
+import 'package:unifycloud/src/models/settings_models.dart';
 import 'package:unifycloud/src/providers/cloud_accounts_provider.dart';
 import 'package:unifycloud/src/providers/favorites_provider.dart';
 import 'package:unifycloud/src/providers/file_explorer_provider.dart';
+import 'package:unifycloud/src/providers/settings_provider.dart';
 import 'package:unifycloud/src/services/file_opener_service.dart';
 import 'package:unifycloud/src/services/rclone_service.dart';
 import 'package:unifycloud/src/ui/screens/add_cloud_screen.dart';
@@ -15,6 +17,11 @@ import 'package:unifycloud/src/ui/screens/file_explorer_screen.dart';
 import 'package:unifycloud/src/ui/screens/home_screen.dart';
 import 'package:unifycloud/src/ui/widgets/file_type_icon.dart';
 import 'package:unifycloud/src/ui/widgets/unify_cloud_logo.dart';
+
+class _ExternalOpenSettingsNotifier extends SettingsNotifier {
+  @override
+  AppSettings build() => const AppSettings(quickPeekEnabledTypes: {});
+}
 
 class _CloudAccountsRecorder extends Notifier<CloudAccountsState>
     implements CloudAccountsNotifier {
@@ -210,6 +217,9 @@ void main() {
             cloudAccountsProvider.overrideWith(() => accounts),
             favoritesProvider.overrideWith(() => favs),
             fileExplorerProvider.overrideWith(() => explorer),
+            settingsProvider.overrideWith(
+              () => _ExternalOpenSettingsNotifier(),
+            ),
           ],
           child: MaterialApp.router(
             routerConfig: router,

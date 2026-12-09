@@ -2942,4 +2942,26 @@ func ResolveCloudLink(rawUrl *C.char, preferredRemote *C.char) *C.char {
 	})
 }
 
+//export StartMediaStream
+func StartMediaStream(requestJson *C.char) *C.char {
+	reqStr := ""
+	if requestJson != nil {
+		reqStr = C.GoString(requestJson)
+	}
+	return safeCResponse(func() Response {
+		return StartMediaStreamInternal(reqStr)
+	})
+}
+
+//export StopMediaStream
+func StopMediaStream(streamId *C.char) *C.char {
+	id := ""
+	if streamId != nil {
+		id = C.GoString(streamId)
+	}
+	return safeCResponse(func() Response {
+		return StopMediaStreamInternal(id)
+	})
+}
+
 func main() {}

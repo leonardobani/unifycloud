@@ -3163,4 +3163,76 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get quickGuideAppLockConfigured => 'PIN blokady włączony';
+
+  @override
+  String get quickPeekViewerTitle => 'Wbudowana przeglądarka QuickPeek';
+
+  @override
+  String get quickPeekViewerDesc =>
+      'Wybierz typy plików otwierane w natychmiastowej przeglądarce UnifyCloud zamiast aplikacji zewnętrznych.';
+
+  @override
+  String get quickPeekTypePhotos => 'Zdjęcia';
+
+  @override
+  String get quickPeekTypeVideos => 'Wideo';
+
+  @override
+  String get quickPeekTypePdfs => 'PDF';
+
+  @override
+  String get quickPeekDisabledSummary =>
+      'Wyłączone (zawsze używaj zewnętrznych aplikacji)';
+
+  @override
+  String get quickPeekVideoUnavailableTitle =>
+      'Odtwarzanie wideo w aplikacji niedostępne';
+
+  @override
+  String get quickPeekVideoUnavailableDesc =>
+      'Otwórz ten film w systemowym odtwarzaczu lub pobierz go na urządzenie.';
+
+  @override
+  String get quickPeekVideoSpeed => 'Prędkość odtwarzania';
+
+  @override
+  String get quickPeekVideoLoop => 'Zapętl wideo';
+
+  @override
+  String get quickPeekVideoMute => 'Wycisz';
+
+  @override
+  String get quickPeekVideoUnmute => 'Włącz dźwięk';
+
+  @override
+  String get quickPeekDurationLabel => 'Czas trwania';
+
+  @override
+  String get quickPeekPlaybackLabel => 'Odtwarzanie';
+
+  @override
+  String get quickPeekPdfPagesLabel => 'Strony';
+
+  @override
+  String quickPeekPdfPageIndicator(int current, int total) {
+    return 'Strona $current / $total';
+  }
+
+  @override
+  String get quickPeekPdfJumpTitle => 'Przejdź do strony';
+
+  @override
+  String quickPeekPdfJumpHint(int total) {
+    return 'Wpisz numer strony (1–$total)';
+  }
+
+  @override
+  String get quickPeekPdfPasswordTitle => 'PDF chroniony hasłem';
+
+  @override
+  String get quickPeekPdfPasswordDesc =>
+      'Ten plik PDF jest zaszyfrowany. Otwórz go w zewnętrznej przeglądarce PDF.';
+
+  @override
+  String get quickPeekPdfUnavailableTitle => 'Podgląd PDF niedostępny';
 }

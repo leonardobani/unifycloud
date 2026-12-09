@@ -880,7 +880,15 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.byKey(const ValueKey('settings_photo_quick_peek_switch')),
+        find.byKey(const ValueKey('settings_quick_peek_chip_photos')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('settings_quick_peek_chip_videos')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('settings_quick_peek_chip_pdfs')),
         findsOneWidget,
       );
       expect(
@@ -908,13 +916,13 @@ void main() {
         QuickPeekQualityMode.hdPreview,
       );
 
-      // Disable QuickPeek -> hides quality dropdown cleanly
-      final quickPeekSwitch = find.byKey(
-        const ValueKey('settings_photo_quick_peek_switch'),
+      // Disable Photos QuickPeek -> hides quality dropdown cleanly
+      final photosChip = find.byKey(
+        const ValueKey('settings_quick_peek_chip_photos'),
       );
-      await tester.ensureVisible(quickPeekSwitch);
+      await tester.ensureVisible(photosChip);
       await tester.pumpAndSettle();
-      await tester.tap(quickPeekSwitch);
+      await tester.tap(photosChip);
       await tester.pumpAndSettle();
       expect(capturedRef.read(settingsProvider).photoQuickPeekEnabled, isFalse);
       expect(
@@ -935,12 +943,12 @@ void main() {
         isDir: false,
         size: 1024,
       );
-      const pdfLink = SharedItem(
+      const zipLink = SharedItem(
         remote: 'MyDrive',
         remoteType: 'drive',
-        id: 'pdf_link_1',
-        name: 'report.pdf',
-        path: 'report.pdf',
+        id: 'zip_link_1',
+        name: 'archive.zip',
+        path: 'archive.zip',
         isDir: false,
         size: 1024,
       );
@@ -959,8 +967,8 @@ void main() {
                   ),
                   ElevatedButton(
                     onPressed: () =>
-                        ResolvedLinkSheet.show(ctx, ref, item: pdfLink),
-                    child: const Text('ShowPdf'),
+                        ResolvedLinkSheet.show(ctx, ref, item: zipLink),
+                    child: const Text('ShowZip'),
                   ),
                 ],
               ),
@@ -975,7 +983,7 @@ void main() {
       Navigator.of(tester.element(find.byKey(const ValueKey('resolved_link_quick_peek')))).pop();
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('ShowPdf'));
+      await tester.tap(find.text('ShowZip'));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('resolved_link_quick_peek')), findsNothing);
       expect(find.byKey(const ValueKey('resolved_link_open_local')), findsOneWidget);

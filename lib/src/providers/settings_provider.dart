@@ -268,9 +268,28 @@ class SettingsNotifier extends Notifier<AppSettings> {
     );
   }
 
+  /// Updates which media types open in the built-in QuickPeek viewer on tap.
+  Future<void> setQuickPeekEnabledTypes(Set<QuickPeekMediaType> types) async {
+    await _persist(state.copyWith(quickPeekEnabledTypes: types));
+  }
+
+  /// Toggles a single [QuickPeekMediaType] (photos, videos, or pdfs) on or off.
+  Future<void> toggleQuickPeekMediaType(
+    QuickPeekMediaType type,
+    bool enabled,
+  ) async {
+    final updated = Set<QuickPeekMediaType>.from(state.quickPeekEnabledTypes);
+    if (enabled) {
+      updated.add(type);
+    } else {
+      updated.remove(type);
+    }
+    await setQuickPeekEnabledTypes(updated);
+  }
+
   /// Enables or disables opening supported photos in the built-in QuickPeek viewer on tap.
   Future<void> setPhotoQuickPeekEnabled(bool enabled) async {
-    await _persist(state.copyWith(photoQuickPeekEnabled: enabled));
+    await toggleQuickPeekMediaType(QuickPeekMediaType.photos, enabled);
   }
 
   /// Updates the default image loading quality mode inside Photo QuickPeek.

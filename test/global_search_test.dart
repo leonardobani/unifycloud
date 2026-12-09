@@ -668,7 +668,10 @@ void main() {
               ),
               settingsProvider.overrideWith(
                 () => _FakeSettingsNotifier(
-                  const AppSettings(dualPaneEnabled: false),
+                  const AppSettings(
+                    dualPaneEnabled: false,
+                    quickPeekEnabledTypes: {},
+                  ),
                 ),
               ),
             ],
@@ -806,7 +809,10 @@ void main() {
               ),
               settingsProvider.overrideWith(
                 () => _FakeSettingsNotifier(
-                  const AppSettings(dualPaneEnabled: false),
+                  const AppSettings(
+                    dualPaneEnabled: false,
+                    quickPeekEnabledTypes: {},
+                  ),
                 ),
               ),
             ],
@@ -935,7 +941,10 @@ void main() {
               ),
               settingsProvider.overrideWith(
                 () => _FakeSettingsNotifier(
-                  const AppSettings(dualPaneEnabled: false),
+                  const AppSettings(
+                    dualPaneEnabled: false,
+                    quickPeekEnabledTypes: {},
+                  ),
                 ),
               ),
             ],

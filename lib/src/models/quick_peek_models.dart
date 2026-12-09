@@ -3,7 +3,11 @@ import 'dart:typed_data';
 
 import '../services/file_opener_service.dart';
 import 'cloud_models.dart';
+import 'settings_models.dart';
 import 'shared_models.dart';
+
+/// Alias for [PhotoQuickPeekEntry] when representing photos, videos, or PDFs.
+typedef QuickPeekEntry = PhotoQuickPeekEntry;
 
 /// Origin category for an image displayed inside [PhotoQuickPeekScreen].
 ///
@@ -33,6 +37,7 @@ class PhotoQuickPeekEntry {
     required this.item,
     required this.remote,
     required this.sourceKind,
+    this.mediaType = QuickPeekMediaType.photos,
     this.currentPath,
     this.remoteType,
     this.sharedItem,
@@ -71,12 +76,19 @@ class PhotoQuickPeekEntry {
       kind = QuickPeekSourceKind.normalCloud;
     }
 
+    final detectedType = FileOpenerService.classifyQuickPeekMedia(
+          item,
+          remoteType: normalizedType,
+        ) ??
+        QuickPeekMediaType.photos;
+
     return PhotoQuickPeekEntry(
       item: item,
       remote: remote,
       currentPath: currentPath,
       remoteType: normalizedType,
       sourceKind: kind,
+      mediaType: detectedType,
       displaySourceName: displaySourceName ?? remote,
     );
   }
@@ -87,12 +99,17 @@ class PhotoQuickPeekEntry {
     QuickPeekSourceKind sourceKind = QuickPeekSourceKind.sharedWithMe,
     String? displaySourceName,
   }) {
+    final detectedType = FileOpenerService.classifyQuickPeekSharedMedia(
+          sharedItem,
+        ) ??
+        QuickPeekMediaType.photos;
     return PhotoQuickPeekEntry(
       item: sharedItem.toCloudItem(),
       remote: sharedItem.virtualRemote,
       remoteType: sharedItem.remoteType.trim().toLowerCase(),
       sharedItem: sharedItem,
       sourceKind: sourceKind,
+      mediaType: detectedType,
       displaySourceName: displaySourceName ?? sharedItem.remote,
     );
   }
@@ -103,7 +120,12 @@ class PhotoQuickPeekEntry {
   final String? remoteType;
   final SharedItem? sharedItem;
   final QuickPeekSourceKind sourceKind;
+  final QuickPeekMediaType mediaType;
   final String? displaySourceName;
+
+  bool get isVideo => mediaType == QuickPeekMediaType.videos;
+  bool get isPdf => mediaType == QuickPeekMediaType.pdfs;
+  bool get isPhoto => mediaType == QuickPeekMediaType.photos;
 
   bool get isShared =>
       sharedItem != null ||
@@ -174,6 +196,7 @@ class PhotoQuickPeekEntry {
       remoteType: remoteType,
       sharedItem: sharedItem,
       sourceKind: sourceKind,
+      mediaType: mediaType,
       displaySourceName: displaySourceName,
     );
   }

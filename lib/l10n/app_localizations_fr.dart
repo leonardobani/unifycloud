@@ -3195,4 +3195,76 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get quickGuideAppLockConfigured => 'Verrouillage PIN activé';
+
+  @override
+  String get quickPeekViewerTitle => 'Visionneuse QuickPeek intégrée';
+
+  @override
+  String get quickPeekViewerDesc =>
+      'Choisissez les types de fichiers à ouvrir dans la visionneuse instantanée d\'UnifyCloud au lieu d\'applications externes.';
+
+  @override
+  String get quickPeekTypePhotos => 'Photos';
+
+  @override
+  String get quickPeekTypeVideos => 'Vidéos';
+
+  @override
+  String get quickPeekTypePdfs => 'PDF';
+
+  @override
+  String get quickPeekDisabledSummary =>
+      'Désactivé (toujours utiliser des apps externes)';
+
+  @override
+  String get quickPeekVideoUnavailableTitle =>
+      'Lecture vidéo intégrée indisponible';
+
+  @override
+  String get quickPeekVideoUnavailableDesc =>
+      'Ouvrez cette vidéo dans votre lecteur système ou téléchargez-la sur votre appareil.';
+
+  @override
+  String get quickPeekVideoSpeed => 'Vitesse de lecture';
+
+  @override
+  String get quickPeekVideoLoop => 'Lire en boucle';
+
+  @override
+  String get quickPeekVideoMute => 'Couper le son';
+
+  @override
+  String get quickPeekVideoUnmute => 'Rétablir le son';
+
+  @override
+  String get quickPeekDurationLabel => 'Durée';
+
+  @override
+  String get quickPeekPlaybackLabel => 'Lecture';
+
+  @override
+  String get quickPeekPdfPagesLabel => 'Pages';
+
+  @override
+  String quickPeekPdfPageIndicator(int current, int total) {
+    return 'Page $current / $total';
+  }
+
+  @override
+  String get quickPeekPdfJumpTitle => 'Aller à la page';
+
+  @override
+  String quickPeekPdfJumpHint(int total) {
+    return 'Numéro de page (1–$total)';
+  }
+
+  @override
+  String get quickPeekPdfPasswordTitle => 'PDF protégé par mot de passe';
+
+  @override
+  String get quickPeekPdfPasswordDesc =>
+      'Ce PDF est chiffré. Ouvrez-le dans votre lecteur PDF externe pour le déverrouiller.';
+
+  @override
+  String get quickPeekPdfUnavailableTitle => 'Aperçu PDF indisponible';
 }

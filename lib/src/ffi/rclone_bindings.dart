@@ -414,6 +414,36 @@ class RcloneBindings {
     return _StartSearch(requestJson);
   }
 
+  ffi.Pointer<ffi.Char> StartMediaStream(ffi.Pointer<ffi.Char> requestJson) {
+    return _StartMediaStream(requestJson);
+  }
+
+  late final _StartMediaStreamPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)
+        >
+      >('StartMediaStream');
+  late final _StartMediaStream =
+      _StartMediaStreamPtr.asFunction<
+        ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)
+      >();
+
+  ffi.Pointer<ffi.Char> StopMediaStream(ffi.Pointer<ffi.Char> streamId) {
+    return _StopMediaStream(streamId);
+  }
+
+  late final _StopMediaStreamPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)
+        >
+      >('StopMediaStream');
+  late final _StopMediaStream =
+      _StopMediaStreamPtr.asFunction<
+        ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)
+      >();
+
   late final _StartSearchPtr =
       _lookup<
         ffi.NativeFunction<

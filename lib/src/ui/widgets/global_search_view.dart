@@ -23,6 +23,7 @@ import '../../services/directory_cache_service.dart';
 import '../../services/file_opener_service.dart';
 import '../../services/rclone_service.dart';
 import '../../utils/url_utils.dart';
+import '../screens/pdf_quick_peek_screen.dart';
 import '../screens/photo_quick_peek_screen.dart';
 import '../screens/settings/settings_shared_widgets.dart';
 import '../theme/app_theme.dart';
@@ -445,15 +446,19 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
     if (_openingItemKey != null) return;
 
     final opener = ref.read(fileOpenerServiceProvider);
-    final quickPeekEnabled = ref.read(settingsProvider).photoQuickPeekEnabled;
+    final settings = ref.read(settingsProvider);
     final remoteType = opener.resolveRemoteType(remote);
+    final mediaType = FileOpenerService.classifyQuickPeekMedia(
+      item,
+      remoteType: remoteType,
+    );
 
-    // In Global Search, QuickPeek opens strictly the single tapped photo
+    // In Global Search, QuickPeek opens strictly the single tapped item
     // (no cross-folder/cross-cloud swiping) with "Open containing folder" in overflow.
     if (!forceLocal &&
-        quickPeekEnabled &&
+        mediaType != null &&
         remote.isNotEmpty &&
-        FileOpenerService.isQuickPeekSupported(item, remoteType: remoteType)) {
+        settings.quickPeekEnabledTypes.contains(mediaType)) {
       final isShared = SharedRemoteKey.isSharedRemote(remote);
       if (isShared) {
         final shared = SharedItem.fromCloudItem(
@@ -461,14 +466,28 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
           remote: remote,
           remoteType: remoteType,
         );
-        if (FileOpenerService.isQuickPeekSupportedShared(shared)) {
-          await PhotoQuickPeekScreen.open(
-            context,
-            entries: [PhotoQuickPeekEntry.fromSharedItem(sharedItem: shared)],
-            onOpenContainingFolder: () {
-              unawaited(_openContainingFolder(context, ref, item));
-            },
-          );
+        final sharedType =
+            FileOpenerService.classifyQuickPeekSharedMedia(shared);
+        if (sharedType != null &&
+            settings.quickPeekEnabledTypes.contains(sharedType)) {
+          final entry = PhotoQuickPeekEntry.fromSharedItem(sharedItem: shared);
+          if (sharedType == QuickPeekMediaType.pdfs) {
+            await PdfQuickPeekScreen.open(
+              context,
+              entry: entry,
+              onOpenContainingFolder: () {
+                unawaited(_openContainingFolder(context, ref, item));
+              },
+            );
+          } else {
+            await PhotoQuickPeekScreen.open(
+              context,
+              entries: [entry],
+              onOpenContainingFolder: () {
+                unawaited(_openContainingFolder(context, ref, item));
+              },
+            );
+          }
           return;
         }
       } else {
@@ -486,24 +505,37 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
           displaySourceName: displaySource,
           isLocal: isLocal,
         );
-        await PhotoQuickPeekScreen.open(
-          context,
-          entries: [entry],
-          onOpenContainingFolder: () {
-            unawaited(_openContainingFolder(context, ref, item));
-          },
-          onDeleteEntry: (deleted) async {
-            await ref
-                .read(rcloneServiceProvider)
-                .deleteFile(remote: deleted.remote, filePath: deleted.canonicalPath);
-            final dirCache = ref.read(directoryCacheServiceProvider);
-            final parentDir = p.posix.dirname(deleted.canonicalPath);
-            final normalizedParent =
-                (parentDir == '.' || parentDir == '/') ? '' : parentDir;
-            dirCache.invalidateDirectory(deleted.remote, normalizedParent);
-            ref.read(searchProvider.notifier).removeResult(item);
-          },
-        );
+        Future<void> onDelete(QuickPeekEntry deleted) async {
+          await ref
+              .read(rcloneServiceProvider)
+              .deleteFile(remote: deleted.remote, filePath: deleted.canonicalPath);
+          final dirCache = ref.read(directoryCacheServiceProvider);
+          final parentDir = p.posix.dirname(deleted.canonicalPath);
+          final normalizedParent =
+              (parentDir == '.' || parentDir == '/') ? '' : parentDir;
+          dirCache.invalidateDirectory(deleted.remote, normalizedParent);
+          ref.read(searchProvider.notifier).removeResult(item);
+        }
+
+        if (mediaType == QuickPeekMediaType.pdfs) {
+          await PdfQuickPeekScreen.open(
+            context,
+            entry: entry,
+            onOpenContainingFolder: () {
+              unawaited(_openContainingFolder(context, ref, item));
+            },
+            onDeleteEntry: onDelete,
+          );
+        } else {
+          await PhotoQuickPeekScreen.open(
+            context,
+            entries: [entry],
+            onOpenContainingFolder: () {
+              unawaited(_openContainingFolder(context, ref, item));
+            },
+            onDeleteEntry: onDelete,
+          );
+        }
         return;
       }
     }

@@ -224,6 +224,15 @@ class FileOpenerService {
     'image/x-sony-arw',
   };
 
+  static const Set<String> _quickPeekVideoExts = {
+    '.mp4',
+    '.m4v',
+    '.mov',
+    '.webm',
+    '.mkv',
+    '.3gp',
+  };
+
   final RcloneService rcloneService;
   final Ref? ref;
   final Future<Directory> Function() _getTempDir;
@@ -341,6 +350,60 @@ class FileOpenerService {
       return supportsServerHdPreview(remoteType);
     }
     return false;
+  }
+
+  /// Whether [item] is a video format eligible for built-in Video QuickPeek playback.
+  static bool isQuickPeekVideo(CloudItem item) {
+    if (item.isDir || SharedItem.isGoogleNativeMime(item.mimeType)) {
+      return false;
+    }
+    final ext = p.extension(item.name).toLowerCase();
+    if (_quickPeekVideoExts.contains(ext)) return true;
+    final mime = (item.mimeType ?? '').trim().toLowerCase();
+    return mime.startsWith('video/');
+  }
+
+  /// Classifies [item] into its [QuickPeekMediaType] (photos, videos, or pdfs),
+  /// or returns `null` if QuickPeek does not handle this file type.
+  static QuickPeekMediaType? classifyQuickPeekMedia(
+    CloudItem item, {
+    String? remoteType,
+  }) {
+    if (item.isDir || SharedItem.isGoogleNativeMime(item.mimeType)) {
+      return null;
+    }
+    if (isQuickPeekSupported(item, remoteType: remoteType)) {
+      return QuickPeekMediaType.photos;
+    }
+    if (isQuickPeekVideo(item)) {
+      return QuickPeekMediaType.videos;
+    }
+    if (isPdf(item)) {
+      return QuickPeekMediaType.pdfs;
+    }
+    return null;
+  }
+
+  /// Classifies a [SharedItem] into its [QuickPeekMediaType], or `null` when unsupported
+  /// or not directly streamable/downloadable.
+  static QuickPeekMediaType? classifyQuickPeekSharedMedia(SharedItem item) {
+    if (item.isDir || item.isGoogleNativeDoc || !item.supportsDirectDownload) {
+      return null;
+    }
+    return classifyQuickPeekMedia(
+      item.toCloudItem(),
+      remoteType: item.remoteType,
+    );
+  }
+
+  /// Whether [item] should open in QuickPeek given the user's [settings].
+  static bool isQuickPeekEnabledFor(
+    CloudItem item,
+    AppSettings settings, {
+    String? remoteType,
+  }) {
+    final type = classifyQuickPeekMedia(item, remoteType: remoteType);
+    return type != null && settings.quickPeekEnabledTypes.contains(type);
   }
 
   /// Whether a [SharedItem] is eligible to open in Photo QuickPeek.

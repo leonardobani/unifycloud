@@ -6,11 +6,13 @@ import 'package:material_ui/material_ui.dart';
 import '../../../l10n/l10n_extension.dart';
 import '../../models/cloud_models.dart';
 import '../../models/quick_peek_models.dart';
+import '../../models/settings_models.dart';
 import '../../models/shared_models.dart';
 import '../../providers/favorites_provider.dart';
 import '../../providers/transfer_provider.dart';
 import '../../services/file_opener_service.dart';
 import '../../utils/url_utils.dart';
+import '../screens/pdf_quick_peek_screen.dart';
 import '../screens/photo_quick_peek_screen.dart';
 import '../theme/app_theme.dart';
 import 'file_thumbnail.dart';
@@ -66,7 +68,8 @@ class ResolvedLinkSheet extends ConsumerWidget {
     );
     final canDownload = item.supportsDirectDownload;
     final hasWebUrl = (item.webUrl?.trim().isNotEmpty ?? false);
-    final isQuickPeekPhoto = FileOpenerService.isQuickPeekSupportedShared(item);
+    final quickPeekType = FileOpenerService.classifyQuickPeekSharedMedia(item);
+    final isQuickPeekSupported = quickPeekType != null;
 
     final subtitleParts = <String>[
       if (item.sharedBy != null && item.sharedBy!.trim().isNotEmpty)
@@ -194,29 +197,40 @@ class ResolvedLinkSheet extends ConsumerWidget {
             spacing: 10,
             runSpacing: 10,
             children: [
-              if (isQuickPeekPhoto)
+              if (isQuickPeekSupported)
                 FilledButton.icon(
                   key: const ValueKey('resolved_link_quick_peek'),
                   onPressed: () {
                     Navigator.of(context).pop();
                     if (!parentContext.mounted) return;
+                    final entry = PhotoQuickPeekEntry.fromSharedItem(
+                      sharedItem: item,
+                      sourceKind: QuickPeekSourceKind.resolvedLink,
+                    );
                     unawaited(
-                      PhotoQuickPeekScreen.open(
-                        parentContext,
-                        entries: [
-                          PhotoQuickPeekEntry.fromSharedItem(
-                            sharedItem: item,
-                            sourceKind: QuickPeekSourceKind.resolvedLink,
-                          ),
-                        ],
-                      ),
+                      quickPeekType == QuickPeekMediaType.pdfs
+                          ? PdfQuickPeekScreen.open(
+                              parentContext,
+                              entry: entry,
+                            )
+                          : PhotoQuickPeekScreen.open(
+                              parentContext,
+                              entries: [entry],
+                            ),
                     );
                   },
-                  icon: const Icon(Icons.photo_outlined, size: 18),
+                  icon: Icon(
+                    switch (quickPeekType) {
+                      QuickPeekMediaType.photos => Icons.photo_outlined,
+                      QuickPeekMediaType.videos => Icons.play_circle_outline_rounded,
+                      QuickPeekMediaType.pdfs => Icons.picture_as_pdf_outlined,
+                    },
+                    size: 18,
+                  ),
                   label: Text(l10n.quickPeekAction),
                 ),
               if (canDownload)
-                isQuickPeekPhoto
+                isQuickPeekSupported
                     ? FilledButton.tonalIcon(
                         key: const ValueKey('resolved_link_open_local'),
                         onPressed: () {

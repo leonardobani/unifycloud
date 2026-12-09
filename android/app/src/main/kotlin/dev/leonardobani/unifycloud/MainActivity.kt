@@ -46,6 +46,8 @@ class MainActivity : FlutterFragmentActivity() {
     private var pendingDeepLink: String? = null
     private var deepLinkListenerReady: Boolean = false
     private val thumbnailExecutor = Executors.newFixedThreadPool(2)
+    private var quickPeekPdfManager: QuickPeekPdfManager? = null
+    private var quickPeekVideoManager: QuickPeekVideoManager? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -150,6 +152,15 @@ class MainActivity : FlutterFragmentActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        quickPeekPdfManager?.dispose()
+        quickPeekPdfManager = QuickPeekPdfManager(flutterEngine.dartExecutor.binaryMessenger)
+        quickPeekVideoManager?.dispose()
+        quickPeekVideoManager = QuickPeekVideoManager(
+            applicationContext,
+            flutterEngine.dartExecutor.binaryMessenger,
+            flutterEngine.renderer
+        )
     }
 
     private fun extractUrlFromIntent(intent: Intent?): String? {
@@ -255,6 +266,10 @@ class MainActivity : FlutterFragmentActivity() {
         deepLinksChannel?.setMethodCallHandler(null)
         deepLinksChannel = null
         deepLinkListenerReady = false
+        quickPeekPdfManager?.dispose()
+        quickPeekPdfManager = null
+        quickPeekVideoManager?.dispose()
+        quickPeekVideoManager = null
         thumbnailExecutor.shutdownNow()
         super.onDestroy()
     }

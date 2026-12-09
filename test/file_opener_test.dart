@@ -12,10 +12,16 @@ import 'package:unifycloud/src/models/settings_models.dart';
 import 'package:unifycloud/src/models/transfer_models.dart';
 import 'package:unifycloud/src/providers/cloud_accounts_provider.dart';
 import 'package:unifycloud/src/providers/file_explorer_provider.dart';
+import 'package:unifycloud/src/providers/settings_provider.dart';
 import 'package:unifycloud/src/services/file_opener_service.dart';
 import 'package:unifycloud/src/services/rclone_service.dart';
 import 'package:unifycloud/src/ui/screens/file_explorer_screen.dart';
 import 'package:unifycloud/src/utils/url_utils.dart';
+
+class _ExternalOpenSettingsNotifier extends SettingsNotifier {
+  @override
+  AppSettings build() => const AppSettings(quickPeekEnabledTypes: {});
+}
 
 class MockRcloneService extends RcloneService {
   final List<Map<String, dynamic>> copyCalls = [];
@@ -550,6 +556,9 @@ void main() {
               ),
             ),
           ),
+          settingsProvider.overrideWith(
+            () => _ExternalOpenSettingsNotifier(),
+          ),
         ],
         child: const MaterialApp(home: FileExplorerScreen()),
       );
@@ -642,6 +651,9 @@ void main() {
                   remotes: [CloudRemote(name: 'MyDrive', type: 'drive')],
                 ),
               ),
+            ),
+            settingsProvider.overrideWith(
+              () => _ExternalOpenSettingsNotifier(),
             ),
           ],
           child: const MaterialApp(

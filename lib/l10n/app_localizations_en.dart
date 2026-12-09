@@ -3144,4 +3144,75 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get quickGuideAppLockConfigured => 'App Lock PIN enabled';
+
+  @override
+  String get quickPeekViewerTitle => 'Built-in QuickPeek viewer';
+
+  @override
+  String get quickPeekViewerDesc =>
+      'Choose which file types open inside UnifyCloud\'s instant viewer instead of external apps.';
+
+  @override
+  String get quickPeekTypePhotos => 'Photos';
+
+  @override
+  String get quickPeekTypeVideos => 'Videos';
+
+  @override
+  String get quickPeekTypePdfs => 'PDFs';
+
+  @override
+  String get quickPeekDisabledSummary => 'Off (always use external apps)';
+
+  @override
+  String get quickPeekVideoUnavailableTitle =>
+      'In-app video playback unavailable';
+
+  @override
+  String get quickPeekVideoUnavailableDesc =>
+      'Open this video in your system media player or download it to your device.';
+
+  @override
+  String get quickPeekVideoSpeed => 'Playback speed';
+
+  @override
+  String get quickPeekVideoLoop => 'Loop video';
+
+  @override
+  String get quickPeekVideoMute => 'Mute';
+
+  @override
+  String get quickPeekVideoUnmute => 'Unmute';
+
+  @override
+  String get quickPeekDurationLabel => 'Duration';
+
+  @override
+  String get quickPeekPlaybackLabel => 'Playback';
+
+  @override
+  String get quickPeekPdfPagesLabel => 'Pages';
+
+  @override
+  String quickPeekPdfPageIndicator(int current, int total) {
+    return 'Page $current / $total';
+  }
+
+  @override
+  String get quickPeekPdfJumpTitle => 'Go to page';
+
+  @override
+  String quickPeekPdfJumpHint(int total) {
+    return 'Enter page number (1–$total)';
+  }
+
+  @override
+  String get quickPeekPdfPasswordTitle => 'Password-protected PDF';
+
+  @override
+  String get quickPeekPdfPasswordDesc =>
+      'This PDF is encrypted. Open it in your external PDF viewer to unlock and read it.';
+
+  @override
+  String get quickPeekPdfUnavailableTitle => 'PDF preview unavailable';
 }

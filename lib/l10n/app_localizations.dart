@@ -5427,6 +5427,132 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'App Lock PIN enabled'**
   String get quickGuideAppLockConfigured;
+
+  /// Settings row title for selecting which media types open in QuickPeek on tap.
+  ///
+  /// In en, this message translates to:
+  /// **'Built-in QuickPeek viewer'**
+  String get quickPeekViewerTitle;
+
+  /// Settings row description for QuickPeek media type selection.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose which file types open inside UnifyCloud\'s instant viewer instead of external apps.'**
+  String get quickPeekViewerDesc;
+
+  /// Chip label for Photos in QuickPeek settings.
+  ///
+  /// In en, this message translates to:
+  /// **'Photos'**
+  String get quickPeekTypePhotos;
+
+  /// Chip label for Videos in QuickPeek settings.
+  ///
+  /// In en, this message translates to:
+  /// **'Videos'**
+  String get quickPeekTypeVideos;
+
+  /// Chip label for PDFs in QuickPeek settings.
+  ///
+  /// In en, this message translates to:
+  /// **'PDFs'**
+  String get quickPeekTypePdfs;
+
+  /// Summary shown when all QuickPeek media types are turned off.
+  ///
+  /// In en, this message translates to:
+  /// **'Off (always use external apps)'**
+  String get quickPeekDisabledSummary;
+
+  /// Title shown when native video playback is unavailable or codec is unsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'In-app video playback unavailable'**
+  String get quickPeekVideoUnavailableTitle;
+
+  /// Description shown when native video playback is unavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Open this video in your system media player or download it to your device.'**
+  String get quickPeekVideoUnavailableDesc;
+
+  /// Tooltip/label for video playback speed selector.
+  ///
+  /// In en, this message translates to:
+  /// **'Playback speed'**
+  String get quickPeekVideoSpeed;
+
+  /// Tooltip for toggling video looping.
+  ///
+  /// In en, this message translates to:
+  /// **'Loop video'**
+  String get quickPeekVideoLoop;
+
+  /// Tooltip for muting video audio.
+  ///
+  /// In en, this message translates to:
+  /// **'Mute'**
+  String get quickPeekVideoMute;
+
+  /// Tooltip for unmuting video audio.
+  ///
+  /// In en, this message translates to:
+  /// **'Unmute'**
+  String get quickPeekVideoUnmute;
+
+  /// Metadata row label for video duration.
+  ///
+  /// In en, this message translates to:
+  /// **'Duration'**
+  String get quickPeekDurationLabel;
+
+  /// Metadata row label for video playback source (Live stream / Local / Cached).
+  ///
+  /// In en, this message translates to:
+  /// **'Playback'**
+  String get quickPeekPlaybackLabel;
+
+  /// Metadata row label for PDF total page count.
+  ///
+  /// In en, this message translates to:
+  /// **'Pages'**
+  String get quickPeekPdfPagesLabel;
+
+  /// Page counter badge inside PDF QuickPeek.
+  ///
+  /// In en, this message translates to:
+  /// **'Page {current} / {total}'**
+  String quickPeekPdfPageIndicator(int current, int total);
+
+  /// Dialog title for jumping to a specific PDF page.
+  ///
+  /// In en, this message translates to:
+  /// **'Go to page'**
+  String get quickPeekPdfJumpTitle;
+
+  /// Hint text inside Jump to Page dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter page number (1–{total})'**
+  String quickPeekPdfJumpHint(int total);
+
+  /// Title shown when a PDF requires a password.
+  ///
+  /// In en, this message translates to:
+  /// **'Password-protected PDF'**
+  String get quickPeekPdfPasswordTitle;
+
+  /// Description shown when a PDF requires a password.
+  ///
+  /// In en, this message translates to:
+  /// **'This PDF is encrypted. Open it in your external PDF viewer to unlock and read it.'**
+  String get quickPeekPdfPasswordDesc;
+
+  /// Title shown when no PDF renderer is available on the system.
+  ///
+  /// In en, this message translates to:
+  /// **'PDF preview unavailable'**
+  String get quickPeekPdfUnavailableTitle;
 }
 
 class _AppLocalizationsDelegate

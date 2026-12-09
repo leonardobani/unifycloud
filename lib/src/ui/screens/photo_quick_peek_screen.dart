@@ -17,6 +17,7 @@ import '../../providers/settings_provider.dart';
 import '../../providers/transfer_provider.dart';
 import '../../services/file_opener_service.dart';
 import '../../services/quick_peek_loader.dart';
+import '../../services/quick_peek_video_service.dart';
 import '../../services/rclone_service.dart';
 import '../../services/thumbnail_service.dart';
 import '../../utils/url_utils.dart';
@@ -132,6 +133,8 @@ class _PhotoQuickPeekScreenState extends ConsumerState<PhotoQuickPeekScreen> {
   final Map<String, Size> _decodedDimensions = {};
   final Map<String, int> _quarterTurns = {};
   final Map<String, GlobalKey<_InteractivePhotoPageState>> _pageKeys = {};
+  final Map<String, GlobalKey<_QuickPeekVideoPageState>> _videoPageKeys = {};
+  final Map<String, QuickPeekVideoState> _videoStates = {};
 
   late int _currentIndex;
   bool _hudVisible = true;
@@ -200,7 +203,17 @@ class _PhotoQuickPeekScreenState extends ConsumerState<PhotoQuickPeekScreen> {
     );
   }
 
+  GlobalKey<_QuickPeekVideoPageState> _videoPageKeyFor(
+    PhotoQuickPeekEntry entry,
+  ) {
+    return _videoPageKeys.putIfAbsent(
+      entry.stableKey,
+      GlobalKey<_QuickPeekVideoPageState>.new,
+    );
+  }
+
   void _primeEntrySync(PhotoQuickPeekEntry entry) {
+    if (entry.isVideo) return;
     final key = entry.stableKey;
     if (_results.containsKey(key)) return;
     final initial = _loader.getInitialDisplaySync(entry);
@@ -215,6 +228,7 @@ class _PhotoQuickPeekScreenState extends ConsumerState<PhotoQuickPeekScreen> {
     PhotoQuickPeekEntry entry, {
     bool forceOriginal = false,
   }) async {
+    if (entry.isVideo) return;
     final key = entry.stableKey;
     final existing = _results[key];
 
@@ -274,8 +288,12 @@ class _PhotoQuickPeekScreenState extends ConsumerState<PhotoQuickPeekScreen> {
             ? _entries[_currentIndex]
             : null;
     if (previousEntry != null && previousEntry.stableKey != _entries[newIndex].stableKey) {
-      _loader.cancelLoad(previousEntry);
-      _pageKeys[previousEntry.stableKey]?.currentState?.resetZoom(animate: false);
+      if (previousEntry.isVideo) {
+        _videoPageKeys[previousEntry.stableKey]?.currentState?.pauseAndRelease();
+      } else {
+        _loader.cancelLoad(previousEntry);
+        _pageKeys[previousEntry.stableKey]?.currentState?.resetZoom(animate: false);
+      }
     }
 
     setState(() {
@@ -406,9 +424,28 @@ class _PhotoQuickPeekScreenState extends ConsumerState<PhotoQuickPeekScreen> {
       }
       return KeyEventResult.handled;
     }
-    if (key == LogicalKeyboardKey.keyR) {
+    if (key == LogicalKeyboardKey.keyR && !_currentEntry.isVideo) {
       _rotateCurrentPhoto();
       return KeyEventResult.handled;
+    }
+    if (_currentEntry.isVideo) {
+      final vState = _videoPageKeys[_currentEntry.stableKey]?.currentState;
+      if (key == LogicalKeyboardKey.space || key == LogicalKeyboardKey.keyK) {
+        unawaited(vState?.togglePlayPause());
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.keyJ) {
+        unawaited(vState?.skipBy(const Duration(seconds: -10)));
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.keyL) {
+        unawaited(vState?.skipBy(const Duration(seconds: 10)));
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.keyM) {
+        unawaited(vState?.toggleMute());
+        return KeyEventResult.handled;
+      }
     }
     if (key == LogicalKeyboardKey.keyI) {
       _showPhotoInfoSheet();
@@ -909,7 +946,31 @@ class _PhotoQuickPeekScreenState extends ConsumerState<PhotoQuickPeekScreen> {
                     },
                   ),
                 ),
-                if (dims != null)
+                if (entry.isVideo) ...[
+                  if ((_videoStates[entry.stableKey]?.duration ?? Duration.zero) >
+                      Duration.zero)
+                    buildRow(
+                      icon: Icons.timer_outlined,
+                      label: l10n.quickPeekDurationLabel,
+                      value: _formatVideoDuration(
+                        _videoStates[entry.stableKey]!.duration,
+                      ),
+                    ),
+                  if ((_videoStates[entry.stableKey]?.width ?? 0) > 0 &&
+                      (_videoStates[entry.stableKey]?.height ?? 0) > 0)
+                    buildRow(
+                      icon: Icons.aspect_ratio_rounded,
+                      label: l10n.quickPeekResolutionLabel,
+                      value:
+                          '${_videoStates[entry.stableKey]!.width} × ${_videoStates[entry.stableKey]!.height} px',
+                    ),
+                  if (_videoStates[entry.stableKey] != null)
+                    buildRow(
+                      icon: Icons.play_circle_outline_rounded,
+                      label: l10n.quickPeekPlaybackLabel,
+                      value: _videoStates[entry.stableKey]!.sourceLabel,
+                    ),
+                ] else if (dims != null)
                   buildRow(
                     icon: Icons.aspect_ratio_rounded,
                     label: l10n.quickPeekResolutionLabel,
@@ -1034,6 +1095,22 @@ class _PhotoQuickPeekScreenState extends ConsumerState<PhotoQuickPeekScreen> {
                         onPageChanged: _onPageChanged,
                         itemBuilder: (ctx, index) {
                           final pageEntry = _entries[index];
+                          if (pageEntry.isVideo) {
+                            return _QuickPeekVideoPage(
+                              key: _videoPageKeyFor(pageEntry),
+                              entry: pageEntry,
+                              isActive: index == _currentIndex,
+                              hudVisible: _hudVisible,
+                              onSingleTap: _toggleHud,
+                              onOpenSystemApp: _handleOpenInSystemApp,
+                              onDownload: pageEntry.canDownload
+                                  ? _handleDownloadCurrent
+                                  : null,
+                              onStateChanged: (vState) {
+                                _videoStates[pageEntry.stableKey] = vState;
+                              },
+                            );
+                          }
                           _primeEntrySync(pageEntry);
                           final pageResult = _results[pageEntry.stableKey] ??
                               const PhotoQuickPeekLoadResult.loading();
@@ -1261,7 +1338,7 @@ class _PhotoQuickPeekScreenState extends ConsumerState<PhotoQuickPeekScreen> {
                   ],
                 ),
               ),
-              if (result.isHdPreview && result.canUpgradeToOriginal)
+              if (!entry.isVideo && result.isHdPreview && result.canUpgradeToOriginal)
                 Padding(
                   padding: const EdgeInsets.only(right: 4),
                   child: Material(
@@ -1311,15 +1388,16 @@ class _PhotoQuickPeekScreenState extends ConsumerState<PhotoQuickPeekScreen> {
                     ),
                   ),
                 ),
-              IconButton(
-                key: const ValueKey('quick_peek_rotate_button'),
-                icon: const Icon(
-                  Icons.rotate_right_rounded,
-                  color: Colors.white,
+              if (!entry.isVideo)
+                IconButton(
+                  key: const ValueKey('quick_peek_rotate_button'),
+                  icon: const Icon(
+                    Icons.rotate_right_rounded,
+                    color: Colors.white,
+                  ),
+                  tooltip: l10n.quickPeekRotateTooltip,
+                  onPressed: _rotateCurrentPhoto,
                 ),
-                tooltip: l10n.quickPeekRotateTooltip,
-                onPressed: _rotateCurrentPhoto,
-              ),
               IconButton(
                 key: const ValueKey('quick_peek_info_button'),
                 icon: const Icon(Icons.info_outline, color: Colors.white),
@@ -1465,15 +1543,19 @@ class _PhotoQuickPeekScreenState extends ConsumerState<PhotoQuickPeekScreen> {
                 color: Colors.white.withValues(alpha: 0.08),
               ),
               clipBehavior: Clip.antiAlias,
-              child: itemEntry.isCryptVault
-                  ? const Center(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (itemEntry.isCryptVault)
+                    const Center(
                       child: Icon(
                         Icons.lock_rounded,
                         size: 18,
                         color: Color(0xFF00BFA5),
                       ),
                     )
-                  : FileThumbnail(
+                  else
+                    FileThumbnail(
                       remote: itemEntry.remote,
                       remoteType: itemEntry.remoteType,
                       item: itemEntry.item,
@@ -1482,6 +1564,25 @@ class _PhotoQuickPeekScreenState extends ConsumerState<PhotoQuickPeekScreen> {
                       fallbackIconSize: 22,
                       borderRadius: 6,
                     ),
+                  if (itemEntry.isVideo)
+                    const Center(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Colors.black54,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Padding(
+                          padding: EdgeInsets.all(2),
+                          child: Icon(
+                            Icons.play_arrow_rounded,
+                            size: 14,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           );
         },
@@ -2042,6 +2143,512 @@ class _NavArrowButton extends StatelessWidget {
         tooltip: tooltip,
         icon: Icon(icon, color: Colors.white, size: 30),
         onPressed: onPressed,
+      ),
+    );
+  }
+}
+
+String _formatVideoDuration(Duration d) {
+  final totalSeconds = math.max(0, d.inSeconds);
+  final hours = totalSeconds ~/ 3600;
+  final minutes = (totalSeconds % 3600) ~/ 60;
+  final seconds = totalSeconds % 60;
+  final mm = minutes.toString().padLeft(2, '0');
+  final ss = seconds.toString().padLeft(2, '0');
+  if (hours > 0) return '$hours:$mm:$ss';
+  return '$mm:$ss';
+}
+
+class _QuickPeekVideoPage extends ConsumerStatefulWidget {
+  const _QuickPeekVideoPage({
+    super.key,
+    required this.entry,
+    required this.isActive,
+    required this.hudVisible,
+    required this.onSingleTap,
+    required this.onOpenSystemApp,
+    this.onDownload,
+    this.onStateChanged,
+  });
+
+  final PhotoQuickPeekEntry entry;
+  final bool isActive;
+  final bool hudVisible;
+  final VoidCallback onSingleTap;
+  final VoidCallback onOpenSystemApp;
+  final VoidCallback? onDownload;
+  final ValueChanged<QuickPeekVideoState>? onStateChanged;
+
+  @override
+  ConsumerState<_QuickPeekVideoPage> createState() =>
+      _QuickPeekVideoPageState();
+}
+
+class _QuickPeekVideoPageState extends ConsumerState<_QuickPeekVideoPage> {
+  static const List<double> _speedOptions = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+
+  QuickPeekVideoController? _controller;
+  bool _coverFit = false;
+  String? _skipOverlayLabel;
+  Timer? _skipOverlayTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.isActive) {
+      _startController();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _QuickPeekVideoPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isActive && !oldWidget.isActive) {
+      _startController();
+    } else if (!widget.isActive && oldWidget.isActive) {
+      pauseAndRelease();
+    }
+  }
+
+  @override
+  void dispose() {
+    _skipOverlayTimer?.cancel();
+    pauseAndRelease();
+    super.dispose();
+  }
+
+  void _startController() {
+    if (_controller != null) return;
+    final ctrl = QuickPeekVideoController(
+      entry: widget.entry,
+      rcloneService: ref.read(rcloneServiceProvider),
+      fileOpenerService: ref.read(fileOpenerServiceProvider),
+      platform: ref.read(quickPeekVideoPlatformProvider),
+    );
+    ctrl.addListener(_onControllerChanged);
+    _controller = ctrl;
+    unawaited(ctrl.initialize());
+  }
+
+  void _onControllerChanged() {
+    final ctrl = _controller;
+    if (ctrl != null) {
+      widget.onStateChanged?.call(ctrl.value);
+    }
+  }
+
+  void pauseAndRelease() {
+    final ctrl = _controller;
+    if (ctrl == null) return;
+    _controller = null;
+    ctrl.removeListener(_onControllerChanged);
+    ctrl.dispose();
+  }
+
+  Future<void> togglePlayPause() async {
+    await _controller?.togglePlayPause();
+  }
+
+  Future<void> skipBy(Duration delta) async {
+    await _controller?.skipBy(delta);
+    _skipOverlayTimer?.cancel();
+    if (mounted) {
+      setState(() {
+        _skipOverlayLabel = delta.isNegative ? '-10s' : '+10s';
+      });
+    }
+    _skipOverlayTimer = Timer(const Duration(milliseconds: 650), () {
+      if (mounted) {
+        setState(() => _skipOverlayLabel = null);
+      }
+    });
+  }
+
+  Future<void> toggleMute() async {
+    await _controller?.toggleMute();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ctrl = _controller;
+    if (ctrl == null) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onSingleTap,
+        child: const Center(
+          child: CircularProgressIndicator(color: Colors.white),
+        ),
+      );
+    }
+
+    return ValueListenableBuilder<QuickPeekVideoState>(
+      valueListenable: ctrl,
+      builder: (context, state, _) {
+        if (state.status == QuickPeekVideoStatus.unavailable ||
+            state.status == QuickPeekVideoStatus.error) {
+          return _buildFallbackCard(context, state);
+        }
+
+        final durationMs = math.max(1, state.duration.inMilliseconds);
+        final posMs = state.position.inMilliseconds.clamp(0, durationMs);
+        final bufMs = state.buffered.inMilliseconds.clamp(0, durationMs);
+
+        return Stack(
+          alignment: Alignment.center,
+          children: [
+            // Video Texture Canvas with single-tap HUD toggle & double-tap +/-10s seek
+            Positioned.fill(
+              child: LayoutBuilder(
+                builder: (ctx, constraints) {
+                  return GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.onSingleTap,
+                    onDoubleTapDown: (details) {
+                      final isLeft =
+                          details.localPosition.dx < constraints.maxWidth / 2;
+                      unawaited(
+                        skipBy(
+                          Duration(seconds: isLeft ? -10 : 10),
+                        ),
+                      );
+                    },
+                    child: Center(
+                      child: state.hasTexture
+                          ? (_coverFit
+                              ? SizedBox.expand(
+                                  child: FittedBox(
+                                    fit: BoxFit.cover,
+                                    clipBehavior: Clip.hardEdge,
+                                    child: SizedBox(
+                                      width: state.aspectRatio * 100,
+                                      height: 100,
+                                      child: Texture(
+                                        key: ValueKey(
+                                          'quick_peek_video_texture_${widget.entry.stableKey}',
+                                        ),
+                                        textureId: state.textureId!,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              : AspectRatio(
+                                  aspectRatio: state.aspectRatio,
+                                  child: Texture(
+                                    key: ValueKey(
+                                      'quick_peek_video_texture_${widget.entry.stableKey}',
+                                    ),
+                                    textureId: state.textureId!,
+                                  ),
+                                ))
+                          : const CircularProgressIndicator(
+                              color: Colors.white,
+                            ),
+                    ),
+                  );
+                },
+              ),
+            ),
+
+            if (state.isBuffering && state.hasTexture)
+              const IgnorePointer(
+                child: CircularProgressIndicator(color: Colors.white),
+              ),
+
+            if (_skipOverlayLabel != null)
+              IgnorePointer(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.72),
+                    borderRadius: BorderRadius.circular(24),
+                  ),
+                  child: Text(
+                    _skipOverlayLabel!,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ),
+
+            // Center Play/Pause button when HUD is visible
+            AnimatedOpacity(
+              opacity: widget.hudVisible ? 1.0 : 0.0,
+              duration: const Duration(milliseconds: 180),
+              child: IgnorePointer(
+                ignoring: !widget.hudVisible,
+                child: Material(
+                  color: Colors.black.withValues(alpha: 0.56),
+                  shape: const CircleBorder(),
+                  clipBehavior: Clip.antiAlias,
+                  child: IconButton(
+                    key: const ValueKey('quick_peek_video_play_pause'),
+                    iconSize: 44,
+                    padding: const EdgeInsets.all(14),
+                    color: Colors.white,
+                    icon: Icon(
+                      state.isPlaying
+                          ? Icons.pause_rounded
+                          : Icons.play_arrow_rounded,
+                    ),
+                    onPressed: togglePlayPause,
+                  ),
+                ),
+              ),
+            ),
+
+            // Playback controls bar right above bottom action bar & filmstrip
+            Positioned(
+              left: 12,
+              right: 12,
+              bottom: 138,
+              child: AnimatedOpacity(
+                opacity: widget.hudVisible ? 1.0 : 0.0,
+                duration: const Duration(milliseconds: 180),
+                child: IgnorePointer(
+                  ignoring: !widget.hudVisible,
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 680),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.68),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Row(
+                                children: [
+                                  Text(
+                                    _formatVideoDuration(state.position),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: SliderTheme(
+                                      data: SliderTheme.of(context).copyWith(
+                                        trackHeight: 3,
+                                        thumbShape: const RoundSliderThumbShape(
+                                          enabledThumbRadius: 6,
+                                        ),
+                                        overlayShape:
+                                            const RoundSliderOverlayShape(
+                                          overlayRadius: 12,
+                                        ),
+                                      ),
+                                      child: Slider(
+                                        key: const ValueKey(
+                                          'quick_peek_video_slider',
+                                        ),
+                                        value: posMs.toDouble(),
+                                        max: durationMs.toDouble(),
+                                        secondaryTrackValue: bufMs.toDouble(),
+                                        activeColor: Colors.white,
+                                        inactiveColor: Colors.white24,
+                                        secondaryActiveColor: Colors.white54,
+                                        onChanged: (v) {
+                                          unawaited(
+                                            ctrl.seekTo(
+                                              Duration(milliseconds: v.round()),
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    _formatVideoDuration(state.duration),
+                                    style: const TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      IconButton(
+                                        key: const ValueKey(
+                                          'quick_peek_video_mute',
+                                        ),
+                                        visualDensity: VisualDensity.compact,
+                                        tooltip: state.muted
+                                            ? context.l10n.quickPeekVideoUnmute
+                                            : context.l10n.quickPeekVideoMute,
+                                        icon: Icon(
+                                          state.muted
+                                              ? Icons.volume_off_rounded
+                                              : Icons.volume_up_rounded,
+                                          color: Colors.white,
+                                          size: 20,
+                                        ),
+                                        onPressed: toggleMute,
+                                      ),
+                                      IconButton(
+                                        key: const ValueKey(
+                                          'quick_peek_video_loop',
+                                        ),
+                                        visualDensity: VisualDensity.compact,
+                                        tooltip:
+                                            context.l10n.quickPeekVideoLoop,
+                                        icon: Icon(
+                                          Icons.repeat_rounded,
+                                          color: state.looping
+                                              ? Theme.of(context)
+                                                  .colorScheme
+                                                  .primaryContainer
+                                              : Colors.white70,
+                                          size: 20,
+                                        ),
+                                        onPressed: () =>
+                                            unawaited(ctrl.toggleLooping()),
+                                      ),
+                                    ],
+                                  ),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      PopupMenuButton<double>(
+                                        key: const ValueKey(
+                                          'quick_peek_video_speed',
+                                        ),
+                                        tooltip:
+                                            context.l10n.quickPeekVideoSpeed,
+                                        onSelected: (spd) => unawaited(
+                                          ctrl.setPlaybackSpeed(spd),
+                                        ),
+                                        itemBuilder: (_) => _speedOptions
+                                            .map(
+                                              (s) => PopupMenuItem<double>(
+                                                value: s,
+                                                child: Text('${s}x'),
+                                              ),
+                                            )
+                                            .toList(),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 4,
+                                          ),
+                                          child: Text(
+                                            '${state.speed}x',
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        icon: Icon(
+                                          _coverFit
+                                              ? Icons.fit_screen_rounded
+                                              : Icons.fullscreen_rounded,
+                                          color: Colors.white,
+                                          size: 20,
+                                        ),
+                                        onPressed: () => setState(
+                                          () => _coverFit = !_coverFit,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildFallbackCard(BuildContext context, QuickPeekVideoState state) {
+    final l10n = context.l10n;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.onSingleTap,
+      child: Center(
+        child: Padding(
+          key: const ValueKey('quick_peek_video_fallback_card'),
+          padding: const EdgeInsets.all(28),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.movie_outlined,
+                  size: 56,
+                  color: Colors.white70,
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  l10n.quickPeekVideoUnavailableTitle,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  l10n.quickPeekVideoUnavailableDesc,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white70, fontSize: 13),
+                ),
+                const SizedBox(height: 20),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: widget.onOpenSystemApp,
+                      icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                      label: Text(l10n.openWithSystemApp),
+                    ),
+                    if (widget.onDownload != null)
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          side: const BorderSide(color: Colors.white38),
+                        ),
+                        onPressed: widget.onDownload,
+                        icon: const Icon(Icons.download_outlined, size: 18),
+                        label: Text(l10n.download),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

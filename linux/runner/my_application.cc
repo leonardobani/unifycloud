@@ -12,6 +12,7 @@
 #include <string>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "quick_peek_linux.h"
 
 namespace {
 
@@ -231,6 +232,7 @@ struct _MyApplication {
   GtkWindow* window;
   FlMethodChannel* autostart_channel;
   FlMethodChannel* deep_links_channel;
+  QuickPeekLinuxBridge* quick_peek_bridge;
   gchar* pending_deep_link;
   gboolean deep_link_listener_ready;
   GCancellable* portal_cancellable;
@@ -272,7 +274,11 @@ static void HandleDeepLinksMethodCall(FlMethodChannel*,
         self->pending_deep_link != nullptr
             ? fl_value_new_string(self->pending_deep_link)
             : fl_value_new_null();
-    g_clear_pointer(&self->pending_deep_link, g_free);
+    if (self->quick_peek_bridge != nullptr) {
+    quick_peek_linux_dispose(self->quick_peek_bridge);
+    self->quick_peek_bridge = nullptr;
+  }
+  g_clear_pointer(&self->pending_deep_link, g_free);
     g_autoptr(GError) error = nullptr;
     fl_method_call_respond_success(method_call, response, &error);
     return;
@@ -503,6 +509,11 @@ static void my_application_activate(GApplication* application) {
   fl_method_channel_set_method_call_handler(
       self->deep_links_channel, HandleDeepLinksMethodCall, self, nullptr);
 
+  if (self->quick_peek_bridge != nullptr) {
+    quick_peek_linux_dispose(self->quick_peek_bridge);
+  }
+  self->quick_peek_bridge = quick_peek_linux_register(engine);
+
   if (!self->start_hidden) {
     gtk_widget_grab_focus(GTK_WIDGET(view));
   }
@@ -534,7 +545,11 @@ static void my_application_open(GApplication* application,
     fl_method_channel_invoke_method(self->deep_links_channel, "onDeepLink", arg,
                                     nullptr, nullptr, nullptr);
   } else {
-    g_clear_pointer(&self->pending_deep_link, g_free);
+    if (self->quick_peek_bridge != nullptr) {
+    quick_peek_linux_dispose(self->quick_peek_bridge);
+    self->quick_peek_bridge = nullptr;
+  }
+  g_clear_pointer(&self->pending_deep_link, g_free);
     self->pending_deep_link = g_strdup(uri);
   }
 }
@@ -614,6 +629,10 @@ static void my_application_dispose(GObject* object) {
                                               nullptr, nullptr);
     g_clear_object(&self->deep_links_channel);
   }
+  if (self->quick_peek_bridge != nullptr) {
+    quick_peek_linux_dispose(self->quick_peek_bridge);
+    self->quick_peek_bridge = nullptr;
+  }
   g_clear_pointer(&self->pending_deep_link, g_free);
   self->deep_link_listener_ready = FALSE;
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
@@ -636,6 +655,7 @@ static void my_application_init(MyApplication* self) {
   self->window = nullptr;
   self->autostart_channel = nullptr;
   self->deep_links_channel = nullptr;
+  self->quick_peek_bridge = nullptr;
   self->pending_deep_link = nullptr;
   self->deep_link_listener_ready = FALSE;
   self->portal_cancellable = g_cancellable_new();

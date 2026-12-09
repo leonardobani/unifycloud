@@ -10,6 +10,7 @@ import '../../models/cloud_models.dart';
 import '../../models/device_mount.dart';
 import '../../models/favorite_item.dart';
 import '../../models/quick_peek_models.dart';
+import '../../models/settings_models.dart';
 import '../../models/shared_models.dart';
 import '../../providers/cloud_accounts_provider.dart';
 import '../../providers/device_mounts_provider.dart';
@@ -25,6 +26,7 @@ import '../widgets/file_type_icon.dart';
 import '../widgets/open_cloud_link_dialog.dart';
 import '../widgets/unify_cloud_logo.dart';
 import 'add_cloud_screen.dart';
+import 'pdf_quick_peek_screen.dart';
 import 'photo_quick_peek_screen.dart';
 
 /// Home screen showing the aggregated storage overview and list of connected cloud providers.
@@ -940,7 +942,7 @@ class _PinnedFavoritesCard extends ConsumerWidget {
     }
 
     final opener = ref.read(fileOpenerServiceProvider);
-    final quickPeekEnabled = ref.read(settingsProvider).photoQuickPeekEnabled;
+    final settings = ref.read(settingsProvider);
 
     if (fav.isDir) {
       _openInExplorer(context, ref, fav);
@@ -948,13 +950,16 @@ class _PinnedFavoritesCard extends ConsumerWidget {
       final sharedItem = fav.toSharedItem(
         fallbackRemoteType: remoteObj?.type ?? '',
       );
-      if (quickPeekEnabled &&
-          FileOpenerService.isQuickPeekSupportedShared(sharedItem)) {
+      final sharedType =
+          FileOpenerService.classifyQuickPeekSharedMedia(sharedItem);
+      if (sharedType != null &&
+          settings.quickPeekEnabledTypes.contains(sharedType)) {
+        final entry =
+            PhotoQuickPeekEntry.fromSharedItem(sharedItem: sharedItem);
         unawaited(
-          PhotoQuickPeekScreen.open(
-            context,
-            entries: [PhotoQuickPeekEntry.fromSharedItem(sharedItem: sharedItem)],
-          ),
+          sharedType == QuickPeekMediaType.pdfs
+              ? PdfQuickPeekScreen.open(context, entry: entry)
+              : PhotoQuickPeekScreen.open(context, entries: [entry]),
         );
         return;
       }
@@ -967,31 +972,30 @@ class _PinnedFavoritesCard extends ConsumerWidget {
       final cloudItem = fav.toCloudItem();
       final remoteType = remoteObj?.type.toLowerCase() ??
           opener.resolveRemoteType(fav.remote);
-      if (quickPeekEnabled &&
-          FileOpenerService.isQuickPeekSupported(
-            cloudItem,
-            remoteType: remoteType,
-          )) {
+      final mediaType = FileOpenerService.classifyQuickPeekMedia(
+        cloudItem,
+        remoteType: remoteType,
+      );
+      if (mediaType != null &&
+          settings.quickPeekEnabledTypes.contains(mediaType)) {
         final isLocal = opener.isLocalRemote(fav.remote);
         final displaySource = ref
                 .read(deviceMountsProvider)
                 .findByRemoteName(fav.remote)
                 ?.label ??
             fav.remote;
+        final entry = PhotoQuickPeekEntry.fromCloudItem(
+          item: cloudItem,
+          remote: fav.remote,
+          currentPath: '',
+          remoteType: remoteType,
+          displaySourceName: displaySource,
+          isLocal: isLocal,
+        );
         unawaited(
-          PhotoQuickPeekScreen.open(
-            context,
-            entries: [
-              PhotoQuickPeekEntry.fromCloudItem(
-                item: cloudItem,
-                remote: fav.remote,
-                currentPath: '',
-                remoteType: remoteType,
-                displaySourceName: displaySource,
-                isLocal: isLocal,
-              ),
-            ],
-          ),
+          mediaType == QuickPeekMediaType.pdfs
+              ? PdfQuickPeekScreen.open(context, entry: entry)
+              : PhotoQuickPeekScreen.open(context, entries: [entry]),
         );
         return;
       }

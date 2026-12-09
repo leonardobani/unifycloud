@@ -3173,4 +3173,75 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get quickGuideAppLockConfigured => 'PIN di blocco attivo';
+
+  @override
+  String get quickPeekViewerTitle => 'Visualizzatore QuickPeek integrato';
+
+  @override
+  String get quickPeekViewerDesc =>
+      'Scegli quali tipi di file aprire nel visualizzatore istantaneo di UnifyCloud anziché con app esterne.';
+
+  @override
+  String get quickPeekTypePhotos => 'Foto';
+
+  @override
+  String get quickPeekTypeVideos => 'Video';
+
+  @override
+  String get quickPeekTypePdfs => 'PDF';
+
+  @override
+  String get quickPeekDisabledSummary => 'Disattivato (usa sempre app esterne)';
+
+  @override
+  String get quickPeekVideoUnavailableTitle =>
+      'Riproduzione video in-app non disponibile';
+
+  @override
+  String get quickPeekVideoUnavailableDesc =>
+      'Apri questo video nel lettore multimediale di sistema o scaricalo sul dispositivo.';
+
+  @override
+  String get quickPeekVideoSpeed => 'Velocità di riproduzione';
+
+  @override
+  String get quickPeekVideoLoop => 'Ripeti video';
+
+  @override
+  String get quickPeekVideoMute => 'Disattiva audio';
+
+  @override
+  String get quickPeekVideoUnmute => 'Attiva audio';
+
+  @override
+  String get quickPeekDurationLabel => 'Durata';
+
+  @override
+  String get quickPeekPlaybackLabel => 'Riproduzione';
+
+  @override
+  String get quickPeekPdfPagesLabel => 'Pagine';
+
+  @override
+  String quickPeekPdfPageIndicator(int current, int total) {
+    return 'Pagina $current / $total';
+  }
+
+  @override
+  String get quickPeekPdfJumpTitle => 'Vai alla pagina';
+
+  @override
+  String quickPeekPdfJumpHint(int total) {
+    return 'Inserisci numero pagina (1–$total)';
+  }
+
+  @override
+  String get quickPeekPdfPasswordTitle => 'PDF protetto da password';
+
+  @override
+  String get quickPeekPdfPasswordDesc =>
+      'Questo PDF è cifrato. Aprilo con il visualizzatore PDF esterno per sbloccarlo.';
+
+  @override
+  String get quickPeekPdfUnavailableTitle => 'Anteprima PDF non disponibile';
 }
