@@ -125,19 +125,19 @@ class AppLocalizationsAr extends AppLocalizations {
   String get themeStyleSubtitle => 'اختر لوحة الألوان المفضلة:';
 
   @override
-  String get themeLogoName => 'شعار UnifyCloud';
+  String get themeLogoName => 'UnifyCloud';
 
   @override
   String get themeLogoDesc => 'الخزامى والأزرق السماوي والذهبي';
 
   @override
-  String get themeCosmicName => 'COSMIC DE';
+  String get themeCosmicName => 'Cosmic';
 
   @override
   String get themeCosmicDesc => 'برتقالي وأسود بركاني';
 
   @override
-  String get themeDynamicName => 'متابعة الهاتف';
+  String get themeDynamicName => 'اتّباع الجهاز';
 
   @override
   String get themeDynamicDesc => 'خلفية ولون النظام';
@@ -3077,4 +3077,72 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get nativeWebAppModeOffDesc =>
       'تنزيل وتصدير وفتح المستندات دائماً باستخدام تطبيقات النظام المحلية.';
+
+  @override
+  String get quickGuideTitle => 'الإعداد السريع والدليل';
+
+  @override
+  String get quickGuideSettingsSubtitle =>
+      'إعادة فتح معالج الإعداد التفاعلي ونظرة عامة على الميزات';
+
+  @override
+  String get quickGuideSkip => 'تخطي';
+
+  @override
+  String get quickGuideBack => 'السابق';
+
+  @override
+  String get quickGuideNext => 'التالي';
+
+  @override
+  String get quickGuideDone => 'تم';
+
+  @override
+  String get quickGuideConnectCloud => 'ربط سحابة';
+
+  @override
+  String get quickGuidePage1Title => 'مرحباً بك في UnifyCloud';
+
+  @override
+  String get quickGuidePage1Body =>
+      'أدِر جميع سحاباتك وأقراصك المحلية في مكان واحد. اختر لغتك المفضلة للبدء.';
+
+  @override
+  String get quickGuidePrivacyBadge =>
+      'دون نص صريح • تبقى بيانات الاعتماد مشفّرة على جهازك';
+
+  @override
+  String get quickGuidePage2Title => 'اختر مظهرك';
+
+  @override
+  String get quickGuidePage2Body =>
+      'اختر الوضع الفاتح أو الداكن ونمط الألوان. تظهر التغييرات فوراً.';
+
+  @override
+  String get quickGuidePage3Title => 'خصّص مساحة العمل';
+
+  @override
+  String get quickGuidePage3Body =>
+      'اضبط طريقة تصفح الملفات عبر السحابات والأقراص المحلية. يمكنك أيضاً البحث في جميع الأقراص دفعة واحدة عبر البحث الشامل.';
+
+  @override
+  String get quickGuidePage4Title => 'الخزائن والمزامنة والخصوصية';
+
+  @override
+  String get quickGuidePage4Body =>
+      'يوفر UnifyCloud تشفيراً على جانب العميل ومزامنة مرنة جاهزة للاستخدام.';
+
+  @override
+  String get quickGuideVaultHighlight =>
+      'خزائن مشفّرة E2E: أضف تشفير AES-256 فوق أي سحابة متصلة.';
+
+  @override
+  String get quickGuideSyncHighlight =>
+      'مزامنة ذكية: نسخ آمن، أو مرآة، أو مزامنة ثنائية الاتجاه يدوياً أو بجدول زمني.';
+
+  @override
+  String get quickGuideSetupAppLock => 'إعداد رمز PIN للقفل';
+
+  @override
+  String get quickGuideAppLockConfigured => 'تم تفعيل قفل PIN';
 }

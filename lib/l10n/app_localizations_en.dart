@@ -126,19 +126,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get themeStyleSubtitle => 'Choose your preferred color palette:';
 
   @override
-  String get themeLogoName => 'UnifyCloud Logo';
+  String get themeLogoName => 'UnifyCloud';
 
   @override
   String get themeLogoDesc => 'Lavender, sky blue & gold';
 
   @override
-  String get themeCosmicName => 'COSMIC DE';
+  String get themeCosmicName => 'Cosmic';
 
   @override
   String get themeCosmicDesc => 'Orange & obsidian black';
 
   @override
-  String get themeDynamicName => 'Follow Phone';
+  String get themeDynamicName => 'Follow Device';
 
   @override
   String get themeDynamicDesc => 'Device wallpaper & accent';
@@ -3076,4 +3076,72 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get nativeWebAppModeOffDesc =>
       'Always download, export, and open documents with local system apps.';
+
+  @override
+  String get quickGuideTitle => 'Quick Setup & Guide';
+
+  @override
+  String get quickGuideSettingsSubtitle =>
+      'Replay the interactive setup wizard and feature overview';
+
+  @override
+  String get quickGuideSkip => 'Skip';
+
+  @override
+  String get quickGuideBack => 'Back';
+
+  @override
+  String get quickGuideNext => 'Next';
+
+  @override
+  String get quickGuideDone => 'Done';
+
+  @override
+  String get quickGuideConnectCloud => 'Connect a Cloud';
+
+  @override
+  String get quickGuidePage1Title => 'Welcome to UnifyCloud';
+
+  @override
+  String get quickGuidePage1Body =>
+      'Manage all your cloud drives and local disks in one place. Pick your preferred language below to get started.';
+
+  @override
+  String get quickGuidePrivacyBadge =>
+      'Zero-Plaintext • Credentials stay encrypted on your device';
+
+  @override
+  String get quickGuidePage2Title => 'Choose Your Look';
+
+  @override
+  String get quickGuidePage2Body =>
+      'Pick a light or dark mode and a color style. Changes preview live right away.';
+
+  @override
+  String get quickGuidePage3Title => 'Tailor Your Workspace';
+
+  @override
+  String get quickGuidePage3Body =>
+      'Set up how you browse files across clouds and local disks. You can also search every drive at once with Global Search.';
+
+  @override
+  String get quickGuidePage4Title => 'Vaults, Sync & Privacy';
+
+  @override
+  String get quickGuidePage4Body =>
+      'UnifyCloud includes client-side encryption and flexible sync out of the box.';
+
+  @override
+  String get quickGuideVaultHighlight =>
+      'E2E Encrypted Vaults: Layer AES-256 encryption on top of any connected cloud.';
+
+  @override
+  String get quickGuideSyncHighlight =>
+      'Smart Sync: Copy (safe backup), Mirror, or Two-Way Sync manually or on a schedule.';
+
+  @override
+  String get quickGuideSetupAppLock => 'Set up App Lock PIN';
+
+  @override
+  String get quickGuideAppLockConfigured => 'App Lock PIN enabled';
 }

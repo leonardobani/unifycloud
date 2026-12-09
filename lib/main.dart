@@ -16,6 +16,7 @@ import 'src/services/cloud_link_service.dart';
 import 'src/services/desktop_autostart_service.dart';
 import 'src/services/file_opener_service.dart';
 import 'src/services/notification_service.dart';
+import 'src/services/quick_guide_service.dart';
 import 'src/services/rclone_service.dart';
 import 'src/services/secure_config_service.dart';
 import 'src/services/tray_service.dart';
@@ -55,9 +56,11 @@ void main([List<String> args = const []]) async {
     startupError = (e, stack);
   }
 
+  var hasSavedConfig = false;
   try {
     final savedConfig = await secureConfig.loadEncryptedConfig();
     if (savedConfig != null && savedConfig.trim().isNotEmpty) {
+      hasSavedConfig = true;
       // Auto-heal any malformed token lines from previous versions
       final sanitized = TokenUtils.sanitizeIniConfig(savedConfig);
       if (sanitized != savedConfig) {
@@ -71,10 +74,19 @@ void main([List<String> args = const []]) async {
     startupError ??= (e, stack);
   }
 
+  final shouldShowQuickGuide = !startHidden &&
+      await QuickGuideService.shouldShowOnStartup(
+        storage,
+        hasSavedConfig: hasSavedConfig,
+      );
+
   final container = ProviderContainer(
     overrides: [
       settingsStorageProvider.overrideWithValue(storage),
       settingsProvider.overrideWith(() => SettingsNotifier(initialSettings)),
+      quickGuidePendingProvider.overrideWith(
+        () => QuickGuidePendingNotifier(shouldShowQuickGuide),
+      ),
       desktopAutostartServiceProvider.overrideWithValue(autostartService),
       rcloneServiceProvider.overrideWith((ref) {
         ref.onDispose(rclone.dispose);

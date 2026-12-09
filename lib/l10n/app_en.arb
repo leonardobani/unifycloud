@@ -152,7 +152,7 @@
   "@themeStyleSubtitle": {
     "description": "Subtitle above color theme preset selector in Settings."
   },
-  "themeLogoName": "UnifyCloud Logo",
+  "themeLogoName": "UnifyCloud",
   "@themeLogoName": {
     "description": "Display name for the default logo-derived color theme."
   },
@@ -160,7 +160,7 @@
   "@themeLogoDesc": {
     "description": "Short color description for the logo theme."
   },
-  "themeCosmicName": "COSMIC DE",
+  "themeCosmicName": "Cosmic",
   "@themeCosmicName": {
     "description": "Display name for the COSMIC DE orange-black theme."
   },
@@ -168,7 +168,7 @@
   "@themeCosmicDesc": {
     "description": "Short color description for the COSMIC DE theme."
   },
-  "themeDynamicName": "Follow Phone",
+  "themeDynamicName": "Follow Device",
   "@themeDynamicName": {
     "description": "Display name for the dynamic system/device wallpaper theme."
   },
@@ -4232,5 +4232,85 @@
   "nativeWebAppModeOffDesc": "Always download, export, and open documents with local system apps.",
   "@nativeWebAppModeOffDesc": {
     "description": "Subtitle explaining the Off native web app mode."
+  },
+  "quickGuideTitle": "Quick Setup & Guide",
+  "@quickGuideTitle": {
+    "description": "Title for the interactive Quick Guide tutorial and Settings replay entry."
+  },
+  "quickGuideSettingsSubtitle": "Replay the interactive setup wizard and feature overview",
+  "@quickGuideSettingsSubtitle": {
+    "description": "Subtitle for the Quick Guide replay tile in Settings -> About."
+  },
+  "quickGuideSkip": "Skip",
+  "@quickGuideSkip": {
+    "description": "Button label to skip the Quick Guide modal."
+  },
+  "quickGuideBack": "Back",
+  "@quickGuideBack": {
+    "description": "Button label to go to the previous Quick Guide page."
+  },
+  "quickGuideNext": "Next",
+  "@quickGuideNext": {
+    "description": "Button label to go to the next Quick Guide page."
+  },
+  "quickGuideDone": "Done",
+  "@quickGuideDone": {
+    "description": "Button label to finish the Quick Guide modal."
+  },
+  "quickGuideConnectCloud": "Connect a Cloud",
+  "@quickGuideConnectCloud": {
+    "description": "Primary CTA on the final Quick Guide page to open Add Cloud."
+  },
+  "quickGuidePage1Title": "Welcome to UnifyCloud",
+  "@quickGuidePage1Title": {
+    "description": "Title of Quick Guide page 1."
+  },
+  "quickGuidePage1Body": "Manage all your cloud drives and local disks in one place. Pick your preferred language below to get started.",
+  "@quickGuidePage1Body": {
+    "description": "Body copy of Quick Guide page 1."
+  },
+  "quickGuidePrivacyBadge": "Zero-Plaintext • Credentials stay encrypted on your device",
+  "@quickGuidePrivacyBadge": {
+    "description": "Privacy highlight badge on Quick Guide page 1."
+  },
+  "quickGuidePage2Title": "Choose Your Look",
+  "@quickGuidePage2Title": {
+    "description": "Title of Quick Guide page 2."
+  },
+  "quickGuidePage2Body": "Pick a light or dark mode and a color style. Changes preview live right away.",
+  "@quickGuidePage2Body": {
+    "description": "Body copy of Quick Guide page 2."
+  },
+  "quickGuidePage3Title": "Tailor Your Workspace",
+  "@quickGuidePage3Title": {
+    "description": "Title of Quick Guide page 3."
+  },
+  "quickGuidePage3Body": "Set up how you browse files across clouds and local disks. You can also search every drive at once with Global Search.",
+  "@quickGuidePage3Body": {
+    "description": "Body copy of Quick Guide page 3."
+  },
+  "quickGuidePage4Title": "Vaults, Sync & Privacy",
+  "@quickGuidePage4Title": {
+    "description": "Title of Quick Guide page 4."
+  },
+  "quickGuidePage4Body": "UnifyCloud includes client-side encryption and flexible sync out of the box.",
+  "@quickGuidePage4Body": {
+    "description": "Body copy of Quick Guide page 4."
+  },
+  "quickGuideVaultHighlight": "E2E Encrypted Vaults: Layer AES-256 encryption on top of any connected cloud.",
+  "@quickGuideVaultHighlight": {
+    "description": "Feature highlight for E2E encrypted vaults on Quick Guide page 4."
+  },
+  "quickGuideSyncHighlight": "Smart Sync: Copy (safe backup), Mirror, or Two-Way Sync manually or on a schedule.",
+  "@quickGuideSyncHighlight": {
+    "description": "Feature highlight for Sync modes on Quick Guide page 4."
+  },
+  "quickGuideSetupAppLock": "Set up App Lock PIN",
+  "@quickGuideSetupAppLock": {
+    "description": "Button label on Quick Guide page 4 to optionally configure App Lock PIN."
+  },
+  "quickGuideAppLockConfigured": "App Lock PIN enabled",
+  "@quickGuideAppLockConfigured": {
+    "description": "Status label on Quick Guide page 4 when App Lock PIN is already enabled."
   }
 }

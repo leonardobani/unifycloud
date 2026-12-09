@@ -545,6 +545,24 @@ List<SettingsSearchEntry> buildSettingsSearchEntries(
 
     // About UnifyCloud
     SettingsSearchEntry(
+      id: 'quick_guide',
+      section: SettingsSection.about,
+      icon: Icons.auto_stories_outlined,
+      title: l10n.quickGuideTitle,
+      subtitle: l10n.quickGuideSettingsSubtitle,
+      categoryTitle: aboutCat,
+      keywords: const [
+        'tutorial',
+        'guide',
+        'onboarding',
+        'setup',
+        'wizard',
+        'help',
+        'walkthrough',
+        'tips',
+      ],
+    ),
+    SettingsSearchEntry(
       id: 'about',
       section: SettingsSection.about,
       icon: Icons.info_outline_rounded,

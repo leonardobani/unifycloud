@@ -127,19 +127,19 @@ class AppLocalizationsEs extends AppLocalizations {
   String get themeStyleSubtitle => 'Elige tu paleta de colores preferida:';
 
   @override
-  String get themeLogoName => 'Logo de UnifyCloud';
+  String get themeLogoName => 'UnifyCloud';
 
   @override
   String get themeLogoDesc => 'Lavanda, azul cielo y oro';
 
   @override
-  String get themeCosmicName => 'COSMIC DE';
+  String get themeCosmicName => 'Cosmic';
 
   @override
   String get themeCosmicDesc => 'Naranja y negro obsidiana';
 
   @override
-  String get themeDynamicName => 'Seguir el teléfono';
+  String get themeDynamicName => 'Seguir al dispositivo';
 
   @override
   String get themeDynamicDesc => 'Fondo y acento del sistema';
@@ -3112,4 +3112,72 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get nativeWebAppModeOffDesc =>
       'Descarga, exporta y abre siempre los documentos con las aplicaciones locales del sistema.';
+
+  @override
+  String get quickGuideTitle => 'Configuración rápida y Guía';
+
+  @override
+  String get quickGuideSettingsSubtitle =>
+      'Volver a abrir el asistente de configuración y resumen de funciones';
+
+  @override
+  String get quickGuideSkip => 'Omitir';
+
+  @override
+  String get quickGuideBack => 'Atrás';
+
+  @override
+  String get quickGuideNext => 'Siguiente';
+
+  @override
+  String get quickGuideDone => 'Listo';
+
+  @override
+  String get quickGuideConnectCloud => 'Conectar una Nube';
+
+  @override
+  String get quickGuidePage1Title => 'Bienvenido a UnifyCloud';
+
+  @override
+  String get quickGuidePage1Body =>
+      'Gestiona todas tus nubes y discos locales en un solo lugar. Elige tu idioma preferido para empezar.';
+
+  @override
+  String get quickGuidePrivacyBadge =>
+      'Cero texto plano • Credenciales cifradas en tu dispositivo';
+
+  @override
+  String get quickGuidePage2Title => 'Elige tu estilo';
+
+  @override
+  String get quickGuidePage2Body =>
+      'Elige modo claro u oscuro y una paleta de colores. Los cambios se aplican al instante.';
+
+  @override
+  String get quickGuidePage3Title => 'Adapta tu espacio de trabajo';
+
+  @override
+  String get quickGuidePage3Body =>
+      'Configura cómo exploras archivos en la nube y discos locales. También puedes buscar en todas las unidades con Búsqueda global.';
+
+  @override
+  String get quickGuidePage4Title => 'Bóvedas, Sync y Privacidad';
+
+  @override
+  String get quickGuidePage4Body =>
+      'UnifyCloud incluye cifrado del lado del cliente y sincronización flexible lista para usar.';
+
+  @override
+  String get quickGuideVaultHighlight =>
+      'Bóvedas cifradas E2E: Añade cifrado AES-256 sobre cualquier nube conectada.';
+
+  @override
+  String get quickGuideSyncHighlight =>
+      'Sync inteligente: Copia segura, Espejo o Sync bidireccional manual o programada.';
+
+  @override
+  String get quickGuideSetupAppLock => 'Configurar PIN de bloqueo';
+
+  @override
+  String get quickGuideAppLockConfigured => 'PIN de bloqueo activado';
 }

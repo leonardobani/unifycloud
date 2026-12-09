@@ -125,13 +125,13 @@ class AppLocalizationsPl extends AppLocalizations {
   String get themeStyleSubtitle => 'Wybierz preferowaną paletę kolorów:';
 
   @override
-  String get themeLogoName => 'Logo UnifyCloud';
+  String get themeLogoName => 'UnifyCloud';
 
   @override
   String get themeLogoDesc => 'Lawenda, błękit i złoto';
 
   @override
-  String get themeCosmicName => 'COSMIC DE';
+  String get themeCosmicName => 'Cosmic';
 
   @override
   String get themeCosmicDesc => 'Pomarańczowy i czerń obsydianu';
@@ -3095,4 +3095,72 @@ class AppLocalizationsPl extends AppLocalizations {
   @override
   String get nativeWebAppModeOffDesc =>
       'Zawsze pobieraj, eksportuj i otwieraj dokumenty w lokalnych aplikacjach systemowych.';
+
+  @override
+  String get quickGuideTitle => 'Szybka konfiguracja i Przewodnik';
+
+  @override
+  String get quickGuideSettingsSubtitle =>
+      'Otwórz ponownie kreator konfiguracji i przegląd funkcji';
+
+  @override
+  String get quickGuideSkip => 'Pomiń';
+
+  @override
+  String get quickGuideBack => 'Wstecz';
+
+  @override
+  String get quickGuideNext => 'Dalej';
+
+  @override
+  String get quickGuideDone => 'Gotowe';
+
+  @override
+  String get quickGuideConnectCloud => 'Połącz chmurę';
+
+  @override
+  String get quickGuidePage1Title => 'Witaj w UnifyCloud';
+
+  @override
+  String get quickGuidePage1Body =>
+      'Zarządzaj wszystkimi chmurami i dyskami lokalnymi w jednym miejscu. Wybierz język, aby rozpocząć.';
+
+  @override
+  String get quickGuidePrivacyBadge =>
+      'Zero-Plaintext • Dane logowania pozostają zaszyfrowane na urządzeniu';
+
+  @override
+  String get quickGuidePage2Title => 'Wybierz wygląd';
+
+  @override
+  String get quickGuidePage2Body =>
+      'Wybierz tryb jasny lub ciemny oraz styl kolorów. Zmiany widać od razu na żywo.';
+
+  @override
+  String get quickGuidePage3Title => 'Dostosuj obszar roboczy';
+
+  @override
+  String get quickGuidePage3Body =>
+      'Skonfiguruj przeglądanie plików w chmurze i na dyskach lokalnych. Możesz też przeszukiwać wszystkie dyski naraz w Wyszukiwaniu globalnym.';
+
+  @override
+  String get quickGuidePage4Title => 'Sejfy, Synchronizacja i Prywatność';
+
+  @override
+  String get quickGuidePage4Body =>
+      'UnifyCloud oferuje szyfrowanie po stronie klienta i elastyczną synchronizację od pierwszego uruchomienia.';
+
+  @override
+  String get quickGuideVaultHighlight =>
+      'Szyfrowane sejfy E2E: Dodaj szyfrowanie AES-256 na dowolnej połączonej chmurze.';
+
+  @override
+  String get quickGuideSyncHighlight =>
+      'Inteligentna synchronizacja: Kopia, Lustro lub Dwukierunkowa — ręcznie lub według harmonogramu.';
+
+  @override
+  String get quickGuideSetupAppLock => 'Skonfiguruj PIN blokady';
+
+  @override
+  String get quickGuideAppLockConfigured => 'PIN blokady włączony';
 }

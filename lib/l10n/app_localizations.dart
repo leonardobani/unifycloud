@@ -337,7 +337,7 @@ abstract class AppLocalizations {
   /// Display name for the default logo-derived color theme.
   ///
   /// In en, this message translates to:
-  /// **'UnifyCloud Logo'**
+  /// **'UnifyCloud'**
   String get themeLogoName;
 
   /// Short color description for the logo theme.
@@ -349,7 +349,7 @@ abstract class AppLocalizations {
   /// Display name for the COSMIC DE orange-black theme.
   ///
   /// In en, this message translates to:
-  /// **'COSMIC DE'**
+  /// **'Cosmic'**
   String get themeCosmicName;
 
   /// Short color description for the COSMIC DE theme.
@@ -361,7 +361,7 @@ abstract class AppLocalizations {
   /// Display name for the dynamic system/device wallpaper theme.
   ///
   /// In en, this message translates to:
-  /// **'Follow Phone'**
+  /// **'Follow Device'**
   String get themeDynamicName;
 
   /// Short description for the dynamic phone theme.
@@ -5307,6 +5307,126 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Always download, export, and open documents with local system apps.'**
   String get nativeWebAppModeOffDesc;
+
+  /// Title for the interactive Quick Guide tutorial and Settings replay entry.
+  ///
+  /// In en, this message translates to:
+  /// **'Quick Setup & Guide'**
+  String get quickGuideTitle;
+
+  /// Subtitle for the Quick Guide replay tile in Settings -> About.
+  ///
+  /// In en, this message translates to:
+  /// **'Replay the interactive setup wizard and feature overview'**
+  String get quickGuideSettingsSubtitle;
+
+  /// Button label to skip the Quick Guide modal.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip'**
+  String get quickGuideSkip;
+
+  /// Button label to go to the previous Quick Guide page.
+  ///
+  /// In en, this message translates to:
+  /// **'Back'**
+  String get quickGuideBack;
+
+  /// Button label to go to the next Quick Guide page.
+  ///
+  /// In en, this message translates to:
+  /// **'Next'**
+  String get quickGuideNext;
+
+  /// Button label to finish the Quick Guide modal.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get quickGuideDone;
+
+  /// Primary CTA on the final Quick Guide page to open Add Cloud.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect a Cloud'**
+  String get quickGuideConnectCloud;
+
+  /// Title of Quick Guide page 1.
+  ///
+  /// In en, this message translates to:
+  /// **'Welcome to UnifyCloud'**
+  String get quickGuidePage1Title;
+
+  /// Body copy of Quick Guide page 1.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage all your cloud drives and local disks in one place. Pick your preferred language below to get started.'**
+  String get quickGuidePage1Body;
+
+  /// Privacy highlight badge on Quick Guide page 1.
+  ///
+  /// In en, this message translates to:
+  /// **'Zero-Plaintext • Credentials stay encrypted on your device'**
+  String get quickGuidePrivacyBadge;
+
+  /// Title of Quick Guide page 2.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose Your Look'**
+  String get quickGuidePage2Title;
+
+  /// Body copy of Quick Guide page 2.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick a light or dark mode and a color style. Changes preview live right away.'**
+  String get quickGuidePage2Body;
+
+  /// Title of Quick Guide page 3.
+  ///
+  /// In en, this message translates to:
+  /// **'Tailor Your Workspace'**
+  String get quickGuidePage3Title;
+
+  /// Body copy of Quick Guide page 3.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up how you browse files across clouds and local disks. You can also search every drive at once with Global Search.'**
+  String get quickGuidePage3Body;
+
+  /// Title of Quick Guide page 4.
+  ///
+  /// In en, this message translates to:
+  /// **'Vaults, Sync & Privacy'**
+  String get quickGuidePage4Title;
+
+  /// Body copy of Quick Guide page 4.
+  ///
+  /// In en, this message translates to:
+  /// **'UnifyCloud includes client-side encryption and flexible sync out of the box.'**
+  String get quickGuidePage4Body;
+
+  /// Feature highlight for E2E encrypted vaults on Quick Guide page 4.
+  ///
+  /// In en, this message translates to:
+  /// **'E2E Encrypted Vaults: Layer AES-256 encryption on top of any connected cloud.'**
+  String get quickGuideVaultHighlight;
+
+  /// Feature highlight for Sync modes on Quick Guide page 4.
+  ///
+  /// In en, this message translates to:
+  /// **'Smart Sync: Copy (safe backup), Mirror, or Two-Way Sync manually or on a schedule.'**
+  String get quickGuideSyncHighlight;
+
+  /// Button label on Quick Guide page 4 to optionally configure App Lock PIN.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up App Lock PIN'**
+  String get quickGuideSetupAppLock;
+
+  /// Status label on Quick Guide page 4 when App Lock PIN is already enabled.
+  ///
+  /// In en, this message translates to:
+  /// **'App Lock PIN enabled'**
+  String get quickGuideAppLockConfigured;
 }
 
 class _AppLocalizationsDelegate

@@ -604,9 +604,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(container.read(settingsProvider).themePreset, AppThemePreset.logo);
-      expect(find.text('UnifyCloud Logo'), findsOneWidget);
-      expect(find.text('COSMIC DE'), findsOneWidget);
-      expect(find.text('Follow Phone'), findsOneWidget);
+      expect(find.text('UnifyCloud'), findsOneWidget);
+      expect(find.text('Cosmic'), findsOneWidget);
+      expect(find.text('Follow Device'), findsOneWidget);
       expect(find.text('Classic Blue'), findsOneWidget);
 
       await tester.tap(find.text('Dark'));

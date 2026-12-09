@@ -1,12 +1,17 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../models/settings_models.dart';
+import '../../providers/app_lock_provider.dart';
 import '../../providers/file_explorer_provider.dart';
 import '../../providers/search_provider.dart';
 import '../../providers/settings_provider.dart';
+import '../../services/quick_guide_service.dart';
+import '../widgets/quick_guide_dialog.dart';
 import '../widgets/transfer_panel.dart';
 import '../widgets/unify_cloud_logo.dart';
 import 'add_cloud_screen.dart';
@@ -37,6 +42,31 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
   late final AnimationController _railController;
   late final Animation<double> _railAnimation;
   bool _hasInitializedRailState = false;
+  bool _quickGuideScheduled = false;
+
+  void _scheduleFirstLaunchQuickGuide() {
+    if (_quickGuideScheduled) return;
+    _quickGuideScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      _quickGuideScheduled = false;
+      if (!mounted) return;
+      if (ref.read(appLockProvider).isLocked) return;
+      if (!ref.read(quickGuidePendingProvider.notifier).consume()) return;
+
+      final action = await QuickGuideDialog.show(
+        context,
+        showConnectCloudAction: true,
+      );
+      unawaited(
+        QuickGuideService.markSeen(ref.read(settingsStorageProvider)),
+      );
+      if (action == QuickGuideAction.connectCloud && mounted) {
+        await Navigator.of(context, rootNavigator: true).push<void>(
+          MaterialPageRoute(builder: (_) => const AddCloudScreen()),
+        );
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -379,6 +409,11 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final quickGuidePending = ref.watch(quickGuidePendingProvider);
+    final isLocked = ref.watch(appLockProvider.select((s) => s.isLocked));
+    if (quickGuidePending && !isLocked) {
+      _scheduleFirstLaunchQuickGuide();
+    }
 
     return PopScope(
       canPop: false,
