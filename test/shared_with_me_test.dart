@@ -1006,21 +1006,32 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final switchFinder =
-          find.byKey(const ValueKey('settings_open_in_web_apps_switch'));
-      expect(switchFinder, findsOneWidget);
-      expect(tester.widget<SwitchListTile>(switchFinder).value, isTrue);
-
-      await tester.tap(switchFinder);
+      final dropdownFinder = find.byKey(
+        const ValueKey('settings_native_web_app_mode_dropdown'),
+      );
+      await tester.ensureVisible(dropdownFinder);
       await tester.pumpAndSettle();
-      expect(tester.widget<SwitchListTile>(switchFinder).value, isFalse);
+      expect(dropdownFinder, findsOneWidget);
+      expect(
+        tester.widget<DropdownButton<NativeWebAppMode>>(dropdownFinder).value,
+        NativeWebAppMode.cloudAndLocal,
+      );
 
-      // Verify search index exposes the new setting with Microsoft & Google keywords.
-      final l10n = AppLocalizations.of(tester.element(switchFinder))!;
+      await tester.tap(dropdownFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Off').last);
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<DropdownButton<NativeWebAppMode>>(dropdownFinder).value,
+        NativeWebAppMode.off,
+      );
+
+      // Verify search index exposes the upgraded setting with Microsoft, Google & local keywords.
+      final l10n = AppLocalizations.of(tester.element(dropdownFinder))!;
       final entries = buildSettingsSearchEntries(l10n);
       final webEntry = entries.firstWhere((e) => e.id == 'open_in_native_web_apps');
       expect(webEntry.section, SettingsSection.files);
-      expect(webEntry.keywords, containsAll(['google', 'microsoft', 'web', 'onedrive']));
+      expect(webEntry.keywords, containsAll(['google', 'microsoft', 'web', 'onedrive', 'gdoc', 'local']));
       final scopeEntry = entries.firstWhere((e) => e.id == 'default_search_scope');
       expect(scopeEntry.section, SettingsSection.files);
       expect(scopeEntry.keywords, containsAll(['search', 'shared', 'local', 'clouds']));

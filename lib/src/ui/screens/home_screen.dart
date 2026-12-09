@@ -18,6 +18,7 @@ import '../../providers/file_explorer_provider.dart';
 import '../../providers/search_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../services/file_opener_service.dart';
+import '../../services/local_cloud_doc_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/expandable_error_box.dart';
 import '../widgets/file_type_icon.dart';
@@ -471,6 +472,12 @@ class HomeScreen extends ConsumerWidget {
                                               .pruneSearchDriveOverridesForRemote(
                                                 remote.name,
                                               );
+                                          await ref
+                                              .read(
+                                                localCloudDocRegistryProvider
+                                                    .notifier,
+                                              )
+                                              .removeByRemote(remote.name);
                                         }
                                       }
                                     },

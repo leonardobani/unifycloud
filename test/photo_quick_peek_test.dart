@@ -180,6 +180,10 @@ class _SpyTransferNotifier extends TransferNotifier {
     required String srcRemote,
     required String srcPath,
     String? customTargetDir,
+    String? fileId,
+    String? remoteDriveId,
+    String? mimeType,
+    String? webUrl,
   }) async {
     downloadedFiles.add((srcRemote: srcRemote, srcPath: srcPath));
     return TransferJob(

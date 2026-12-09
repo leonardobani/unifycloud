@@ -11,6 +11,7 @@ import '../../../../providers/settings_provider.dart';
 import '../../../../services/app_lock_service.dart';
 import '../../../../services/directory_cache_service.dart';
 import '../../../../services/file_opener_service.dart';
+import '../../../../services/local_cloud_doc_service.dart';
 import '../../../../services/rclone_service.dart';
 import '../../../../services/secure_config_service.dart';
 import '../../../../services/thumbnail_service.dart';
@@ -280,6 +281,9 @@ class SecuritySettingsSection extends ConsumerWidget {
                     await ref
                         .read(settingsProvider.notifier)
                         .clearSearchDriveOverrides();
+                    await ref
+                        .read(localCloudDocRegistryProvider.notifier)
+                        .clearAll();
                     await ref.read(cloudAccountsProvider.notifier).loadRemotes();
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(

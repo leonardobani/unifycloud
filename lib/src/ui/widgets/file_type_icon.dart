@@ -24,6 +24,10 @@ class FileTypeIcon extends StatelessWidget {
       );
     }
 
+    if (fileName.trim().toLowerCase().endsWith('.link.html')) {
+      return Icon(Icons.link_rounded, size: size, color: Colors.blue.shade400);
+    }
+
     final ext = p.extension(fileName).toLowerCase().replaceAll('.', '');
 
     switch (ext) {
@@ -61,6 +65,9 @@ class FileTypeIcon extends StatelessWidget {
       // Documents
       case 'doc':
       case 'docx':
+      case 'gdoc':
+      case 'paper':
+      case 'papert':
       case 'txt':
       case 'rtf':
       case 'odt':
@@ -70,6 +77,8 @@ class FileTypeIcon extends StatelessWidget {
       // Spreadsheets & Data
       case 'xls':
       case 'xlsx':
+      case 'gsheet':
+      case 'ods':
       case 'csv':
       case 'tsv':
         return Icon(Icons.table_chart_outlined, size: size, color: Colors.green.shade500);
@@ -77,8 +86,22 @@ class FileTypeIcon extends StatelessWidget {
       // Presentations
       case 'ppt':
       case 'pptx':
+      case 'gslides':
+      case 'odp':
       case 'key':
         return Icon(Icons.slideshow_outlined, size: size, color: Colors.orange.shade400);
+
+      // Cloud shortcuts & web forms/drawings
+      case 'gdraw':
+      case 'gform':
+      case 'gjam':
+      case 'gmap':
+      case 'gsite':
+      case 'gshortcut':
+      case 'gscript':
+      case 'url':
+      case 'webloc':
+        return Icon(Icons.link_rounded, size: size, color: Colors.indigo.shade400);
 
       // Archives
       case 'zip':

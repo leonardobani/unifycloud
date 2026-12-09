@@ -148,6 +148,28 @@ String quickPeekQualityLabel(
   }
 }
 
+String nativeWebAppModeLabel(NativeWebAppMode mode, AppLocalizations l10n) {
+  switch (mode) {
+    case NativeWebAppMode.cloudOnly:
+      return l10n.nativeWebAppModeCloudOnly;
+    case NativeWebAppMode.cloudAndLocal:
+      return l10n.nativeWebAppModeCloudAndLocal;
+    case NativeWebAppMode.off:
+      return l10n.nativeWebAppModeOff;
+  }
+}
+
+String nativeWebAppModeDesc(NativeWebAppMode mode, AppLocalizations l10n) {
+  switch (mode) {
+    case NativeWebAppMode.cloudOnly:
+      return l10n.nativeWebAppModeCloudOnlyDesc;
+    case NativeWebAppMode.cloudAndLocal:
+      return l10n.nativeWebAppModeCloudAndLocalDesc;
+    case NativeWebAppMode.off:
+      return l10n.nativeWebAppModeOffDesc;
+  }
+}
+
 String sidebarShortcutLabel(SidebarShortcut shortcut, AppLocalizations l10n) {
   switch (shortcut) {
     case SidebarShortcut.globalSearch:

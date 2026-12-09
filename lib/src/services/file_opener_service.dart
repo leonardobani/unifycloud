@@ -20,7 +20,9 @@ import '../providers/cloud_accounts_provider.dart';
 import '../providers/device_mounts_provider.dart';
 import '../providers/file_explorer_provider.dart';
 import '../providers/settings_provider.dart';
+import '../providers/sync_provider.dart';
 import '../utils/url_utils.dart';
+import 'local_cloud_doc_service.dart';
 import 'rclone_service.dart';
 
 /// Riverpod provider for [FileOpenerService].
@@ -1293,8 +1295,212 @@ class FileOpenerService {
     }
   }
 
+  /// Resolves a local file path inside a configured Google Drive / OneDrive [SyncRule]
+  /// back to its remote cloud path, returning `null` if unmatched, not eligible, or encrypted.
+  ({String remote, String remoteType, String remotePath})?
+      _findMatchingSyncRuleTarget(String localPath, CloudItem item) {
+    if (ref == null || item.isDir) return null;
+    final normLocal = LocalCloudDocRegistryNotifier.normalizeLocalPath(localPath);
+    if (normLocal.isEmpty) return null;
+
+    try {
+      final rules = ref!.read(syncProvider);
+      if (rules.isEmpty) return null;
+
+      ({String remote, String remoteType, String remotePath})? best;
+      var bestPrefixLen = -1;
+
+      for (final rule in rules) {
+        final ruleRemote = rule.remote.trim();
+        if (ruleRemote.isEmpty || _isLocalRemote(ruleRemote)) continue;
+        final ruleRemoteType = resolveRemoteType(ruleRemote);
+        if (ruleRemoteType != 'drive' && ruleRemoteType != 'onedrive') continue;
+        if (!isNativeWebAppEligible(remoteType: ruleRemoteType, item: item)) {
+          continue;
+        }
+
+        final ruleLocalNorm =
+            LocalCloudDocRegistryNotifier.normalizeLocalPath(rule.localPath);
+        if (ruleLocalNorm.isEmpty) continue;
+        if (!p.isWithin(ruleLocalNorm, normLocal)) continue;
+        if (ruleLocalNorm.length <= bestPrefixLen) continue;
+
+        final relPosix = p
+            .relative(normLocal, from: ruleLocalNorm)
+            .replaceAll(r'\', '/');
+        final cleanRuleRemotePath = rule.remotePath
+            .trim()
+            .replaceAll(_leadingSlashRegex, '')
+            .replaceAll(_trailingSlashRegex, '');
+        final mappedRemotePath = cleanRuleRemotePath.isEmpty
+            ? relPosix
+            : '$cleanRuleRemotePath/$relPosix';
+
+        bestPrefixLen = ruleLocalNorm.length;
+        best = (
+          remote: ruleRemote,
+          remoteType: ruleRemoteType!,
+          remotePath: mappedRemotePath,
+        );
+      }
+
+      return best;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Synchronous check indicating whether a local file [item] on [remote] is a
+  /// known cloud-doc candidate (cloud shortcut stub, UnifyCloud-downloaded doc,
+  /// or Google Drive / OneDrive synced doc) so menus can expose "Open in web app".
+  bool isLocalWebAppCandidate({
+    required String remote,
+    required CloudItem item,
+    String? currentPath,
+  }) {
+    if (item.isDir || !_isLocalRemote(remote)) return false;
+
+    final lowerName = item.name.trim().toLowerCase();
+    if (LocalCloudDocParser.isExplicitCloudStubExtension(lowerName) ||
+        lowerName.endsWith('.link.html') ||
+        p.extension(lowerName) == '.url' ||
+        p.extension(lowerName) == '.webloc') {
+      return true;
+    }
+
+    final localPath = resolveLocalFilePath(
+      remote: remote,
+      item: item,
+      currentPath: currentPath,
+    );
+    if (localPath == null) return false;
+
+    if (ref != null) {
+      try {
+        if (ref!
+                .read(localCloudDocRegistryProvider.notifier)
+                .findForLocalPath(localPath) !=
+            null) {
+          return true;
+        }
+      } catch (_) {}
+    }
+
+    return _findMatchingSyncRuleTarget(localPath, item) != null;
+  }
+
+  /// Resolves a local file on disk to its native cloud web-app [Uri] across all 3 layers:
+  /// 1. Local cloud shortcut/stub files (`.gdoc`, `.gsheet`, `.gslides`, `.paper`, `.url`, `.webloc`, `.desktop`, `.link.html`)
+  /// 2. UnifyCloud download provenance registry (`LocalCloudDocRegistry`)
+  /// 3. UnifyCloud `SyncRule` reverse-mapping for Google Drive / OneDrive folders
+  Future<Uri?> resolveLocalWebOpenUri({
+    required String localPath,
+    required CloudItem item,
+  }) async {
+    // Layer 1: Direct shortcut/stub file parsing (0 network bytes, 64 KB cap).
+    final stubUri = await LocalCloudDocParser.extractCloudWebUrlFromFile(
+      localPath,
+    );
+    if (stubUri != null) {
+      return stubUri;
+    }
+
+    // Layer 2: UnifyCloud download provenance ledger.
+    if (ref != null) {
+      LocalCloudDocRecord? record;
+      try {
+        record = ref!
+            .read(localCloudDocRegistryProvider.notifier)
+            .findForLocalPath(localPath);
+      } catch (_) {
+        record = null;
+      }
+
+      if (record != null) {
+        if (record.webUrl != null && record.webUrl!.isNotEmpty) {
+          final cachedUri = Uri.tryParse(record.webUrl!);
+          if (cachedUri != null && UrlUtils.isValidHttpsUrl(cachedUri)) {
+            return cachedUri;
+          }
+        }
+        try {
+          final lookup = await rcloneService.getWebOpenUrl(
+            remote: record.baseRemote,
+            filePath: record.remotePath,
+            fileId: record.fileId ?? '',
+            remoteDriveId: record.remoteDriveId ?? '',
+          );
+          if (lookup.url != null && lookup.url!.isNotEmpty) {
+            final uri = Uri.tryParse(lookup.url!);
+            if (uri != null && UrlUtils.isValidHttpsUrl(uri)) {
+              try {
+                unawaited(
+                  ref!
+                      .read(localCloudDocRegistryProvider.notifier)
+                      .cacheWebUrl(localPath, lookup.url!),
+                );
+              } catch (_) {}
+              return uri;
+            }
+          }
+        } catch (_) {
+          // Offline or removed from cloud; fall through gracefully.
+        }
+      }
+    }
+
+    // Layer 3: UnifyCloud SyncRule reverse lookup for Drive / OneDrive folders.
+    final syncTarget = _findMatchingSyncRuleTarget(localPath, item);
+    if (syncTarget != null) {
+      try {
+        final lookup = await rcloneService.getWebOpenUrl(
+          remote: syncTarget.remote,
+          filePath: syncTarget.remotePath,
+        );
+        if (lookup.url != null && lookup.url!.isNotEmpty) {
+          final uri = Uri.tryParse(lookup.url!);
+          if (uri != null && UrlUtils.isValidHttpsUrl(uri)) {
+            return uri;
+          }
+        }
+      } catch (_) {
+        // Offline or not yet synced; fall back to opening locally.
+      }
+    }
+
+    return null;
+  }
+
+  /// Resolves and launches a local/downloaded cloud doc in its native web app / browser.
+  /// Returns `true` if a valid URL was launched, `false` to allow fallback to local app.
+  Future<bool> openLocalInWebApp({
+    BuildContext? context,
+    required String localPath,
+    required CloudItem item,
+    bool showErrorSnackbar = false,
+  }) async {
+    final uri = await resolveLocalWebOpenUri(
+      localPath: localPath,
+      item: item,
+    );
+    if (uri != null) {
+      final launched = await _openWebUrl(uri);
+      if (launched) return true;
+    }
+
+    if (showErrorSnackbar && context != null && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(context.l10n.unableToOpenFile(item.name)),
+        ),
+      );
+    }
+    return false;
+  }
+
   /// Resolves and opens [item] in its native web app (Google Workspace / Microsoft 365)
-  /// or directly via [directWebUrl] / `item.webUrl`. Returns `true` if launched.
+  /// or directly via [directWebUrl] / `item.webUrl`. Supports both cloud items and
+  /// local/downloaded cloud docs. Returns `true` if launched.
   Future<bool> openInWebApp({
     BuildContext? context,
     required String remote,
@@ -1306,6 +1512,22 @@ class FileOpenerService {
     final candidateUrl = (directWebUrl != null && directWebUrl.trim().isNotEmpty)
         ? directWebUrl.trim()
         : (item.webUrl?.trim() ?? '');
+
+    if (candidateUrl.isEmpty && _isLocalRemote(remote)) {
+      final localPath = await resolveLocalFilePathAsync(
+        remote: remote,
+        item: item,
+        currentPath: currentPath,
+      );
+      if (localPath != null) {
+        return openLocalInWebApp(
+          context: (context != null && context.mounted) ? context : null,
+          localPath: localPath,
+          item: item,
+          showErrorSnackbar: showErrorSnackbar,
+        );
+      }
+    }
 
     String? resolvedUrl = candidateUrl.isNotEmpty ? candidateUrl : null;
     if (resolvedUrl == null) {
@@ -1824,8 +2046,19 @@ class FileOpenerService {
       currentPath: currentPath,
     );
 
-    // If found on local disk, open directly without copying or downloading
+    // If found on local disk, check "Cloud and local" web-app resolution first
+    // (unless forceLocal is explicitly requested), falling back seamlessly to local app.
     if (localPath != null) {
+      if (!forceLocal && _safeReadSettings().openLocalInNativeWebApps) {
+        final openedInWeb = await openLocalInWebApp(
+          context: context,
+          localPath: localPath,
+          item: item,
+        );
+        if (openedInWeb) {
+          return;
+        }
+      }
       final result = await _openFile(localPath);
       if (context != null && context.mounted) {
         _handleOpenResult(context, item, result);

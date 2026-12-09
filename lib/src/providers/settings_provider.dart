@@ -255,10 +255,17 @@ class SettingsNotifier extends Notifier<AppSettings> {
     await _persist(state.copyWith(language: lang));
   }
 
-  /// Updates whether supported Google Workspace & Microsoft Office documents
-  /// open in their native web apps by default across both normal and shared clouds.
+  /// Updates where supported Google Workspace & Microsoft Office documents (and
+  /// local/downloaded cloud doc shortcuts) open in native web apps by default.
+  Future<void> setNativeWebAppMode(NativeWebAppMode mode) async {
+    await _persist(state.copyWith(nativeWebAppMode: mode));
+  }
+
+  /// Legacy convenience toggle mapping `true -> cloudAndLocal` and `false -> off`.
   Future<void> setOpenInNativeWebApps(bool enabled) async {
-    await _persist(state.copyWith(openInNativeWebApps: enabled));
+    await setNativeWebAppMode(
+      enabled ? NativeWebAppMode.cloudAndLocal : NativeWebAppMode.off,
+    );
   }
 
   /// Enables or disables opening supported photos in the built-in QuickPeek viewer on tap.

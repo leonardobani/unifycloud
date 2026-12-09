@@ -860,5 +860,11 @@
   "quickPeekCopyToClipboard": "Kopiuj do schowka",
   "quickPeekPreviousTooltip": "Poprzednie zdjęcie",
   "quickPeekNextTooltip": "Następne zdjęcie",
-  "quickPeekVaultBadge": "Sejf E2E"
+  "quickPeekVaultBadge": "Sejf E2E",
+  "nativeWebAppModeCloudOnly": "Tylko chmura",
+  "nativeWebAppModeCloudOnlyDesc": "Otwiera Dokumenty, Arkusze, Prezentacje Google i pliki Microsoft Office w natywnych aplikacjach webowych w połączonych chmurach i Udostępnionych; pliki lokalne otwierają się w aplikacjach lokalnych.",
+  "nativeWebAppModeCloudAndLocal": "Chmura i lokalnie",
+  "nativeWebAppModeCloudAndLocalDesc": "Otwiera Dokumenty, Arkusze, Prezentacje Google i pliki Microsoft Office w natywnych aplikacjach webowych w chmurach, Udostępnionych oraz dla pobranych/zsynchronizowanych plików lokalnych (.gdoc, .gsheet, .gslides itp.).",
+  "nativeWebAppModeOff": "Wyłączone",
+  "nativeWebAppModeOffDesc": "Zawsze pobieraj, eksportuj i otwieraj dokumenty w lokalnych aplikacjach systemowych."
 }

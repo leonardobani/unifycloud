@@ -860,5 +860,11 @@
   "quickPeekCopyToClipboard": "نسخ إلى الحافظة",
   "quickPeekPreviousTooltip": "الصورة السابقة",
   "quickPeekNextTooltip": "الصورة التالية",
-  "quickPeekVaultBadge": "خزنة E2E"
+  "quickPeekVaultBadge": "خزنة E2E",
+  "nativeWebAppModeCloudOnly": "السحابة فقط",
+  "nativeWebAppModeCloudOnlyDesc": "افتح مستندات وجداول وعروض Google وملفات Microsoft Office في تطبيقات الويب الأصلية على السحابات المتصلة والملفات المشتركة معك؛ وتُفتح الملفات المحلية بالتطبيقات المحلية.",
+  "nativeWebAppModeCloudAndLocal": "السحابة والمحلي",
+  "nativeWebAppModeCloudAndLocalDesc": "افتح مستندات وجداول وعروض Google وملفات Microsoft Office في تطبيقات الويب الأصلية على السحابات المتصلة والملفات المشتركة والملفات المحلية المنزّلة أو المتزامنة (.gdoc و.gsheet و.gslides وغيرها).",
+  "nativeWebAppModeOff": "إيقاف",
+  "nativeWebAppModeOffDesc": "تنزيل وتصدير وفتح المستندات دائماً باستخدام تطبيقات النظام المحلية."
 }

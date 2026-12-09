@@ -3056,4 +3056,25 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get quickPeekVaultBadge => 'خزنة E2E';
+
+  @override
+  String get nativeWebAppModeCloudOnly => 'السحابة فقط';
+
+  @override
+  String get nativeWebAppModeCloudOnlyDesc =>
+      'افتح مستندات وجداول وعروض Google وملفات Microsoft Office في تطبيقات الويب الأصلية على السحابات المتصلة والملفات المشتركة معك؛ وتُفتح الملفات المحلية بالتطبيقات المحلية.';
+
+  @override
+  String get nativeWebAppModeCloudAndLocal => 'السحابة والمحلي';
+
+  @override
+  String get nativeWebAppModeCloudAndLocalDesc =>
+      'افتح مستندات وجداول وعروض Google وملفات Microsoft Office في تطبيقات الويب الأصلية على السحابات المتصلة والملفات المشتركة والملفات المحلية المنزّلة أو المتزامنة (.gdoc و.gsheet و.gslides وغيرها).';
+
+  @override
+  String get nativeWebAppModeOff => 'إيقاف';
+
+  @override
+  String get nativeWebAppModeOffDesc =>
+      'تنزيل وتصدير وفتح المستندات دائماً باستخدام تطبيقات النظام المحلية.';
 }

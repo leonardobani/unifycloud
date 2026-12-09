@@ -68,6 +68,10 @@ class _TransferNotifierMock extends Notifier<TransferState>
     required String srcRemote,
     required String srcPath,
     String? customTargetDir,
+    String? fileId,
+    String? remoteDriveId,
+    String? mimeType,
+    String? webUrl,
   }) async {
     transferredPaths.add(srcPath);
     return TransferJob(
@@ -86,6 +90,7 @@ class _TransferNotifierMock extends Notifier<TransferState>
     required String srcRemote,
     required List<String> srcPaths,
     String? customTargetDir,
+    List<CloudItem>? items,
   }) async {
     if (throwOnBatchDownload) throw Exception('disk quota reached');
     downloadBatchPaths.add(srcPaths);

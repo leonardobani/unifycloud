@@ -860,5 +860,11 @@
   "quickPeekCopyToClipboard": "Copiar al portapapeles",
   "quickPeekPreviousTooltip": "Foto anterior",
   "quickPeekNextTooltip": "Foto siguiente",
-  "quickPeekVaultBadge": "Bóveda E2E"
+  "quickPeekVaultBadge": "Bóveda E2E",
+  "nativeWebAppModeCloudOnly": "Solo nube",
+  "nativeWebAppModeCloudOnlyDesc": "Abre Documentos, Hojas, Presentaciones de Google y archivos de Microsoft Office en apps web nativas en nubes conectadas y Compartido conmigo; los archivos locales se abren con apps locales.",
+  "nativeWebAppModeCloudAndLocal": "Nube y local",
+  "nativeWebAppModeCloudAndLocalDesc": "Abre Documentos, Hojas, Presentaciones de Google y archivos de Microsoft Office en apps web nativas en nubes conectadas, Compartido conmigo y archivos locales descargados o sincronizados (.gdoc, .gsheet, .gslides, etc.).",
+  "nativeWebAppModeOff": "Desactivado",
+  "nativeWebAppModeOffDesc": "Descarga, exporta y abre siempre los documentos con las aplicaciones locales del sistema."
 }

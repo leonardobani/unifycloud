@@ -64,18 +64,41 @@ class FileContextMenuRegion extends ConsumerWidget {
         !oppositeState.isSharedMode;
 
     final opener = ref.read(fileOpenerServiceProvider);
-    final openInNativeWebApps = ref.read(settingsProvider).openInNativeWebApps;
+    final settings = ref.read(settingsProvider);
+    var isLocal = false;
+    try {
+      isLocal = opener.isLocalRemote(currentRemoteForMenu);
+    } catch (_) {
+      isLocal = false;
+    }
     String? currentRemoteType;
     try {
       currentRemoteType = opener.resolveRemoteType(currentRemoteForMenu);
     } catch (_) {
       currentRemoteType = null;
     }
-    final isWebAppEligible = !item.isDir &&
-        FileOpenerService.isNativeWebAppEligible(
+    var isWebAppEligible = false;
+    if (!item.isDir) {
+      if (isLocal) {
+        try {
+          isWebAppEligible = opener.isLocalWebAppCandidate(
+            remote: currentRemoteForMenu,
+            item: item,
+            currentPath: explorerState.currentPath,
+          );
+        } catch (_) {
+          isWebAppEligible = false;
+        }
+      } else {
+        isWebAppEligible = FileOpenerService.isNativeWebAppEligible(
           remoteType: currentRemoteType,
           item: item,
         );
+      }
+    }
+    final openWebByDefault = isLocal
+        ? settings.openLocalInNativeWebApps
+        : settings.openInNativeWebApps;
 
     final result = await showMenu<String>(
       context: context,
@@ -94,7 +117,7 @@ class FileContextMenuRegion extends ConsumerWidget {
           ),
         ),
         if (!item.isDir) ...[
-          if (isWebAppEligible && openInNativeWebApps) ...[
+          if (isWebAppEligible && openWebByDefault) ...[
             PopupMenuItem(
               value: 'open_web',
               child: ListTile(
@@ -108,7 +131,9 @@ class FileContextMenuRegion extends ConsumerWidget {
               value: 'open_local',
               child: ListTile(
                 leading: const Icon(Icons.open_in_new_rounded),
-                title: Text(l10n.downloadAndOpenLocally),
+                title: Text(
+                  isLocal ? l10n.openWithSystemApp : l10n.downloadAndOpenLocally,
+                ),
                 dense: true,
                 contentPadding: EdgeInsets.zero,
               ),
@@ -391,6 +416,10 @@ class FileContextMenuRegion extends ConsumerWidget {
       final job = await ref.read(transferProvider.notifier).downloadFile(
             srcRemote: currentRemote,
             srcPath: fullSrcPath,
+            fileId: item.id,
+            remoteDriveId: item.remoteDriveId,
+            mimeType: item.mimeType,
+            webUrl: item.webUrl,
           );
       if (!context.mounted) return;
       messenger.showSnackBar(

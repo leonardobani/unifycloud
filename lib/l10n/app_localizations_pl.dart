@@ -3074,4 +3074,25 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get quickPeekVaultBadge => 'Sejf E2E';
+
+  @override
+  String get nativeWebAppModeCloudOnly => 'Tylko chmura';
+
+  @override
+  String get nativeWebAppModeCloudOnlyDesc =>
+      'Otwiera Dokumenty, Arkusze, Prezentacje Google i pliki Microsoft Office w natywnych aplikacjach webowych w połączonych chmurach i Udostępnionych; pliki lokalne otwierają się w aplikacjach lokalnych.';
+
+  @override
+  String get nativeWebAppModeCloudAndLocal => 'Chmura i lokalnie';
+
+  @override
+  String get nativeWebAppModeCloudAndLocalDesc =>
+      'Otwiera Dokumenty, Arkusze, Prezentacje Google i pliki Microsoft Office w natywnych aplikacjach webowych w chmurach, Udostępnionych oraz dla pobranych/zsynchronizowanych plików lokalnych (.gdoc, .gsheet, .gslides itp.).';
+
+  @override
+  String get nativeWebAppModeOff => 'Wyłączone';
+
+  @override
+  String get nativeWebAppModeOffDesc =>
+      'Zawsze pobieraj, eksportuj i otwieraj dokumenty w lokalnych aplikacjach systemowych.';
 }

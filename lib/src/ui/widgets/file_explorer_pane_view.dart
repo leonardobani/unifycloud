@@ -282,6 +282,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
       final jobs = await ref.read(transferProvider.notifier).downloadFiles(
             srcRemote: currentRemote,
             srcPaths: paths,
+            items: filesToDownload,
           );
       if (!mounted) return;
       ref.read(widget.provider.notifier).clearSelection();
@@ -2351,13 +2352,23 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
         oppositeState!.currentRemote!.trim().isNotEmpty &&
         !oppositeState.isSharedMode;
     final opener = ref.read(fileOpenerServiceProvider);
-    final openInNativeWebApps = ref.read(settingsProvider).openInNativeWebApps;
+    final settings = ref.read(settingsProvider);
+    final isLocal = opener.isLocalRemote(currentRemote);
     final currentRemoteType = opener.resolveRemoteType(currentRemote);
     final isWebAppEligible = !item.isDir &&
-        FileOpenerService.isNativeWebAppEligible(
-          remoteType: currentRemoteType,
-          item: item,
-        );
+        (isLocal
+            ? opener.isLocalWebAppCandidate(
+                remote: currentRemote,
+                item: item,
+                currentPath: state.currentPath,
+              )
+            : FileOpenerService.isNativeWebAppEligible(
+                remoteType: currentRemoteType,
+                item: item,
+              ));
+    final openWebByDefault = isLocal
+        ? settings.openLocalInNativeWebApps
+        : settings.openInNativeWebApps;
 
     return PopupMenuButton<String>(
       icon: const Icon(Icons.more_vert, size: 18),
@@ -2375,7 +2386,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
           ),
         ),
         if (!item.isDir) ...[
-          if (isWebAppEligible && openInNativeWebApps) ...[
+          if (isWebAppEligible && openWebByDefault) ...[
             PopupMenuItem(
               value: 'open_web',
               child: ListTile(
@@ -2389,7 +2400,9 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
               value: 'open_local',
               child: ListTile(
                 leading: const Icon(Icons.open_in_new_rounded),
-                title: Text(l10n.downloadAndOpenLocally),
+                title: Text(
+                  isLocal ? l10n.openWithSystemApp : l10n.downloadAndOpenLocally,
+                ),
                 dense: true,
                 contentPadding: EdgeInsets.zero,
               ),

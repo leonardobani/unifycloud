@@ -9,14 +9,17 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../l10n/l10n_extension.dart';
 import '../models/cloud_error.dart';
+import '../models/cloud_models.dart';
 import '../models/shared_models.dart';
 import '../models/transfer_models.dart';
 import '../services/background_service.dart';
 import '../services/directory_cache_service.dart';
 import '../services/file_opener_service.dart';
+import '../services/local_cloud_doc_service.dart';
 import '../services/notification_service.dart';
 import '../services/rclone_service.dart';
 import '../services/tray_service.dart';
+import 'cloud_accounts_provider.dart';
 import 'settings_provider.dart';
 
 class _ActiveTransferMetrics {
@@ -547,13 +550,27 @@ class TransferNotifier extends Notifier<TransferState> {
       );
     }
 
-    return startSharedTransfer(
+    final job = await startSharedTransfer(
       SharedTransferRequest.fromSharedItem(
         item: item,
         dstRemote: '',
         dstPath: localDestination,
       ),
     );
+
+    _recordDownloadedWebDocProvenance(
+      localPath: localDestination,
+      remote: item.virtualRemote,
+      remoteTypeOverride: item.remoteType,
+      remotePath: item.effectiveStoragePath,
+      itemName: item.effectiveDownloadName,
+      fileId: item.id,
+      remoteDriveId: item.remoteDriveId,
+      mimeType: item.mimeType,
+      webUrl: item.webUrl,
+    );
+
+    return job;
   }
 
   /// Streams a [SharedItem] directly into one of the user's own connected clouds.
@@ -583,6 +600,10 @@ class TransferNotifier extends Notifier<TransferState> {
     required String srcRemote,
     required String srcPath,
     String? customTargetDir,
+    String? fileId,
+    String? remoteDriveId,
+    String? mimeType,
+    String? webUrl,
   }) async {
     final targetDir = await _resolveDownloadDirectory(customTargetDir);
 
@@ -593,12 +614,78 @@ class TransferNotifier extends Notifier<TransferState> {
       throw ArgumentError('Invalid destination filename derived from: $srcPath');
     }
 
-    return startTransfer(
+    final job = await startTransfer(
       srcRemote: srcRemote,
       srcPath: srcPath,
       dstRemote: '',
       dstPath: localDestination,
     );
+
+    _recordDownloadedWebDocProvenance(
+      localPath: localDestination,
+      remote: srcRemote,
+      remotePath: srcPath,
+      itemName: fileName,
+      fileId: fileId,
+      remoteDriveId: remoteDriveId,
+      mimeType: mimeType,
+      webUrl: webUrl,
+    );
+
+    return job;
+  }
+
+  void _recordDownloadedWebDocProvenance({
+    required String localPath,
+    required String remote,
+    required String remotePath,
+    required String itemName,
+    String? remoteTypeOverride,
+    String? fileId,
+    String? remoteDriveId,
+    String? mimeType,
+    String? webUrl,
+  }) {
+    if (!ref.mounted) return;
+    try {
+      final base = SharedRemoteKey.baseRemote(remote);
+      var remoteType = (remoteTypeOverride ?? '').trim().toLowerCase();
+      if (remoteType.isEmpty) {
+        final match = ref
+            .read(cloudAccountsProvider)
+            .remotes
+            .where((r) => r.name == base)
+            .firstOrNull;
+        remoteType = match?.type.trim().toLowerCase() ?? '';
+      }
+      if (remoteType != 'drive' && remoteType != 'onedrive') return;
+
+      final probeItem = CloudItem(
+        name: itemName,
+        path: remotePath,
+        isDir: false,
+        size: 0,
+        mimeType: mimeType,
+      );
+      if (!FileOpenerService.isNativeWebAppEligible(
+        remoteType: remoteType,
+        item: probeItem,
+      )) {
+        return;
+      }
+
+      unawaited(
+        ref.read(localCloudDocRegistryProvider.notifier).recordDownload(
+              localPath: localPath,
+              remote: remote,
+              remoteType: remoteType,
+              remotePath: remotePath,
+              fileId: fileId,
+              remoteDriveId: remoteDriveId,
+              webUrl: webUrl,
+            ),
+      );
+    } catch (_) {}
   }
 
   /// Downloads multiple cloud files to the local downloads or custom directory.
@@ -606,14 +693,20 @@ class TransferNotifier extends Notifier<TransferState> {
     required String srcRemote,
     required List<String> srcPaths,
     String? customTargetDir,
+    List<CloudItem>? items,
   }) async {
     final jobs = <TransferJob>[];
-    for (final path in srcPaths) {
+    for (var i = 0; i < srcPaths.length; i++) {
       if (!ref.mounted) break;
+      final meta = (items != null && i < items.length) ? items[i] : null;
       final job = await downloadFile(
         srcRemote: srcRemote,
-        srcPath: path,
+        srcPath: srcPaths[i],
         customTargetDir: customTargetDir,
+        fileId: meta?.id,
+        remoteDriveId: meta?.remoteDriveId,
+        mimeType: meta?.mimeType,
+        webUrl: meta?.webUrl,
       );
       jobs.add(job);
     }

@@ -260,9 +260,9 @@ List<SettingsSearchEntry> buildSettingsSearchEntries(
       section: SettingsSection.files,
       icon: Icons.open_in_browser_outlined,
       title: l10n.openInNativeWebAppsTitle,
-      subtitle: l10n.openInNativeWebAppsDesc,
+      subtitle: l10n.nativeWebAppModeCloudAndLocalDesc,
       categoryTitle: filesCat,
-      keywords: const [
+      keywords: [
         'web',
         'browser',
         'native',
@@ -270,6 +270,11 @@ List<SettingsSearchEntry> buildSettingsSearchEntries(
         'docs',
         'sheets',
         'slides',
+        'gdoc',
+        'gsheet',
+        'gslides',
+        'local',
+        'downloaded',
         'microsoft',
         'office',
         'word',
@@ -277,6 +282,9 @@ List<SettingsSearchEntry> buildSettingsSearchEntries(
         'powerpoint',
         'onedrive',
         'shared',
+        l10n.nativeWebAppModeCloudOnly,
+        l10n.nativeWebAppModeCloudAndLocal,
+        l10n.nativeWebAppModeOff,
       ],
     ),
     SettingsSearchEntry(

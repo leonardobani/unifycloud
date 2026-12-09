@@ -49,13 +49,45 @@ class FilesSettingsSection extends ConsumerWidget {
             onChanged: notifier.setConfirmDelete,
           ),
           const Divider(height: 1),
-          SwitchListTile(
-            key: const ValueKey('settings_open_in_web_apps_switch'),
-            title: Text(l10n.openInNativeWebAppsTitle),
-            subtitle: Text(l10n.openInNativeWebAppsDesc),
-            secondary: const Icon(Icons.open_in_browser_outlined),
-            value: settings.openInNativeWebApps,
-            onChanged: notifier.setOpenInNativeWebApps,
+          ResponsiveSettingRow(
+            leadingIcon: Icons.open_in_browser_outlined,
+            title: l10n.openInNativeWebAppsTitle,
+            subtitle: Text(
+              nativeWebAppModeDesc(settings.nativeWebAppMode, l10n),
+              style: const TextStyle(fontSize: 12),
+            ),
+            controlBuilder: (isCompact) => CompactDropdownWrapper(
+              isCompact: isCompact,
+              child: DropdownButton<NativeWebAppMode>(
+                key: const ValueKey('settings_native_web_app_mode_dropdown'),
+                value: settings.nativeWebAppMode,
+                isExpanded: isCompact,
+                alignment: isCompact
+                    ? AlignmentDirectional.centerStart
+                    : AlignmentDirectional.centerEnd,
+                underline: const SizedBox.shrink(),
+                selectedItemBuilder: (context) => buildDropdownSelectedItems(
+                  NativeWebAppMode.values
+                      .map((mode) => nativeWebAppModeLabel(mode, l10n))
+                      .toList(),
+                  isCompact: isCompact,
+                ),
+                items: NativeWebAppMode.values.map((mode) {
+                  return DropdownMenuItem<NativeWebAppMode>(
+                    value: mode,
+                    child: Text(
+                      nativeWebAppModeLabel(mode, l10n),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  );
+                }).toList(),
+                onChanged: (val) {
+                  if (val != null) {
+                    notifier.setNativeWebAppMode(val);
+                  }
+                },
+              ),
+            ),
           ),
           const Divider(height: 1),
           SwitchListTile(

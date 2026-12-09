@@ -4208,5 +4208,29 @@
   "quickPeekVaultBadge": "E2E Vault",
   "@quickPeekVaultBadge": {
     "description": "Short badge indicating the photo belongs to an encrypted Crypt E2E vault."
+  },
+  "nativeWebAppModeCloudOnly": "Only cloud",
+  "@nativeWebAppModeCloudOnly": {
+    "description": "Dropdown option to open eligible docs in native web apps only on cloud accounts and Shared with me."
+  },
+  "nativeWebAppModeCloudOnlyDesc": "Open Google Docs, Sheets, Slides, and Microsoft Office files in native web apps on connected clouds and Shared with me; local files open with local apps.",
+  "@nativeWebAppModeCloudOnlyDesc": {
+    "description": "Subtitle explaining the Only cloud native web app mode."
+  },
+  "nativeWebAppModeCloudAndLocal": "Cloud and local",
+  "@nativeWebAppModeCloudAndLocal": {
+    "description": "Dropdown option to open eligible docs in native web apps both on clouds and for local/downloaded cloud shortcuts and synced/downloaded docs."
+  },
+  "nativeWebAppModeCloudAndLocalDesc": "Open Google Docs, Sheets, Slides, and Microsoft Office files in native web apps on connected clouds, Shared with me, and for downloaded/synced local files (.gdoc, .gsheet, .gslides, etc.).",
+  "@nativeWebAppModeCloudAndLocalDesc": {
+    "description": "Subtitle explaining the Cloud and local native web app mode."
+  },
+  "nativeWebAppModeOff": "Off",
+  "@nativeWebAppModeOff": {
+    "description": "Dropdown option to disable automatic native web app opening and always use local apps."
+  },
+  "nativeWebAppModeOffDesc": "Always download, export, and open documents with local system apps.",
+  "@nativeWebAppModeOffDesc": {
+    "description": "Subtitle explaining the Off native web app mode."
   }
 }

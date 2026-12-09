@@ -5271,6 +5271,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'E2E Vault'**
   String get quickPeekVaultBadge;
+
+  /// Dropdown option to open eligible docs in native web apps only on cloud accounts and Shared with me.
+  ///
+  /// In en, this message translates to:
+  /// **'Only cloud'**
+  String get nativeWebAppModeCloudOnly;
+
+  /// Subtitle explaining the Only cloud native web app mode.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Google Docs, Sheets, Slides, and Microsoft Office files in native web apps on connected clouds and Shared with me; local files open with local apps.'**
+  String get nativeWebAppModeCloudOnlyDesc;
+
+  /// Dropdown option to open eligible docs in native web apps both on clouds and for local/downloaded cloud shortcuts and synced/downloaded docs.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloud and local'**
+  String get nativeWebAppModeCloudAndLocal;
+
+  /// Subtitle explaining the Cloud and local native web app mode.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Google Docs, Sheets, Slides, and Microsoft Office files in native web apps on connected clouds, Shared with me, and for downloaded/synced local files (.gdoc, .gsheet, .gslides, etc.).'**
+  String get nativeWebAppModeCloudAndLocalDesc;
+
+  /// Dropdown option to disable automatic native web app opening and always use local apps.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get nativeWebAppModeOff;
+
+  /// Subtitle explaining the Off native web app mode.
+  ///
+  /// In en, this message translates to:
+  /// **'Always download, export, and open documents with local system apps.'**
+  String get nativeWebAppModeOffDesc;
 }
 
 class _AppLocalizationsDelegate

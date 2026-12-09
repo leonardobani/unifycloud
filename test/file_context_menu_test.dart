@@ -89,6 +89,10 @@ class _SpyTransferNotifier extends Notifier<TransferState>
     required String srcRemote,
     required String srcPath,
     String? customTargetDir,
+    String? fileId,
+    String? remoteDriveId,
+    String? mimeType,
+    String? webUrl,
   }) async {
     downloadCalls.add((srcRemote: srcRemote, srcPath: srcPath));
     if (errorToThrow != null) throw errorToThrow!;

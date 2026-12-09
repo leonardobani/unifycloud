@@ -80,6 +80,22 @@ enum QuickPeekQualityMode {
   hdPreview,
 }
 
+/// Controls where eligible Google Workspace & Microsoft Office documents (and
+/// downloaded/synced local cloud shortcuts) open in native web apps by default.
+enum NativeWebAppMode {
+  /// Open eligible documents in native web apps only on connected clouds and Shared with me;
+  /// local files always open in local system apps.
+  cloudOnly,
+
+  /// Open eligible documents in native web apps on connected clouds, Shared with me,
+  /// AND local/downloaded cloud shortcuts (.gdoc, .gsheet, .gslides, etc.), synced docs,
+  /// and UnifyCloud-downloaded cloud docs (default).
+  cloudAndLocal,
+
+  /// Never open documents in native web apps automatically; always use local system apps.
+  off,
+}
+
 /// Representation of user-configurable application preferences.
 class AppSettings {
   static const Set<SidebarShortcut> defaultSidebarShortcuts = {
@@ -114,14 +130,18 @@ class AppSettings {
     this.previewCacheEvictionMode = PreviewCacheEvictionMode.size,
     this.previewCacheMaxAgeHours = 24,
     this.previewCacheMaxSizeMb = 250,
-    this.openInNativeWebApps = true,
+    NativeWebAppMode? nativeWebAppMode,
+    bool? openInNativeWebApps,
     this.photoQuickPeekEnabled = true,
     this.quickPeekQualityMode = QuickPeekQualityMode.original,
     this.searchIncludeCloudsByDefault = true,
     this.searchIncludeSharedByDefault = true,
     this.searchIncludeLocalByDefault = false,
     this.searchDefaultDriveOverrides = const {},
-  });
+  }) : nativeWebAppMode = nativeWebAppMode ??
+            (openInNativeWebApps == false
+                ? NativeWebAppMode.off
+                : NativeWebAppMode.cloudAndLocal);
 
   static const int minPreviewCacheAgeHours = 1;
   static const int maxPreviewCacheAgeHours = 720;
@@ -181,6 +201,18 @@ class AppSettings {
         break;
       }
     }
+
+    NativeWebAppMode? nativeWebAppMode;
+    final webAppModeStr = json['native_web_app_mode'] as String?;
+    for (final candidate in NativeWebAppMode.values) {
+      if (candidate.name == webAppModeStr) {
+        nativeWebAppMode = candidate;
+        break;
+      }
+    }
+    nativeWebAppMode ??= (json['open_in_native_web_apps'] == false)
+        ? NativeWebAppMode.off
+        : NativeWebAppMode.cloudAndLocal;
 
     PreviewCacheEvictionMode previewCacheMode = PreviewCacheEvictionMode.size;
     final previewCacheModeStr = json['preview_cache_eviction_mode'] as String?;
@@ -260,7 +292,7 @@ class AppSettings {
       previewCacheEvictionMode: previewCacheMode,
       previewCacheMaxAgeHours: clampedAgeHours,
       previewCacheMaxSizeMb: clampedSizeMb,
-      openInNativeWebApps: json['open_in_native_web_apps'] as bool? ?? true,
+      nativeWebAppMode: nativeWebAppMode,
       photoQuickPeekEnabled:
           json['photo_quick_peek_enabled'] as bool? ?? true,
       quickPeekQualityMode: quickPeekQualityMode,
@@ -297,9 +329,17 @@ class AppSettings {
   final PreviewCacheEvictionMode previewCacheEvictionMode;
   final int previewCacheMaxAgeHours;
   final int previewCacheMaxSizeMb;
-  final bool openInNativeWebApps;
+  final NativeWebAppMode nativeWebAppMode;
   final bool photoQuickPeekEnabled;
   final QuickPeekQualityMode quickPeekQualityMode;
+
+  /// Whether native web apps are enabled for cloud accounts and Shared with me.
+  bool get openInNativeWebApps => nativeWebAppMode != NativeWebAppMode.off;
+
+  /// Whether local/downloaded cloud doc shortcuts, synced docs, and UnifyCloud downloads
+  /// also open in native web apps / browser by default.
+  bool get openLocalInNativeWebApps =>
+      nativeWebAppMode == NativeWebAppMode.cloudAndLocal;
   final bool searchIncludeCloudsByDefault;
   final bool searchIncludeSharedByDefault;
   final bool searchIncludeLocalByDefault;
@@ -397,6 +437,7 @@ class AppSettings {
     PreviewCacheEvictionMode? previewCacheEvictionMode,
     int? previewCacheMaxAgeHours,
     int? previewCacheMaxSizeMb,
+    NativeWebAppMode? nativeWebAppMode,
     bool? openInNativeWebApps,
     bool? photoQuickPeekEnabled,
     QuickPeekQualityMode? quickPeekQualityMode,
@@ -451,7 +492,12 @@ class AppSettings {
               maxPreviewCacheSizeMb,
             )
           : this.previewCacheMaxSizeMb,
-      openInNativeWebApps: openInNativeWebApps ?? this.openInNativeWebApps,
+      nativeWebAppMode: nativeWebAppMode ??
+          (openInNativeWebApps != null
+              ? (openInNativeWebApps
+                  ? NativeWebAppMode.cloudAndLocal
+                  : NativeWebAppMode.off)
+              : this.nativeWebAppMode),
       photoQuickPeekEnabled:
           photoQuickPeekEnabled ?? this.photoQuickPeekEnabled,
       quickPeekQualityMode: quickPeekQualityMode ?? this.quickPeekQualityMode,
@@ -493,6 +539,7 @@ class AppSettings {
       'preview_cache_eviction_mode': previewCacheEvictionMode.name,
       'preview_cache_max_age_hours': previewCacheMaxAgeHours,
       'preview_cache_max_size_mb': previewCacheMaxSizeMb,
+      'native_web_app_mode': nativeWebAppMode.name,
       'open_in_native_web_apps': openInNativeWebApps,
       'photo_quick_peek_enabled': photoQuickPeekEnabled,
       'quick_peek_quality_mode': quickPeekQualityMode.name,
@@ -531,7 +578,7 @@ class AppSettings {
         other.previewCacheEvictionMode == previewCacheEvictionMode &&
         other.previewCacheMaxAgeHours == previewCacheMaxAgeHours &&
         other.previewCacheMaxSizeMb == previewCacheMaxSizeMb &&
-        other.openInNativeWebApps == openInNativeWebApps &&
+        other.nativeWebAppMode == nativeWebAppMode &&
         other.photoQuickPeekEnabled == photoQuickPeekEnabled &&
         other.quickPeekQualityMode == quickPeekQualityMode &&
         other.searchIncludeCloudsByDefault == searchIncludeCloudsByDefault &&
@@ -569,7 +616,7 @@ class AppSettings {
         previewCacheEvictionMode,
         previewCacheMaxAgeHours,
         previewCacheMaxSizeMb,
-        openInNativeWebApps,
+        nativeWebAppMode,
         photoQuickPeekEnabled,
         quickPeekQualityMode,
         searchIncludeCloudsByDefault,

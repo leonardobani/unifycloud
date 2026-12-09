@@ -3084,4 +3084,25 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get quickPeekVaultBadge => 'Vault E2E';
+
+  @override
+  String get nativeWebAppModeCloudOnly => 'Solo cloud';
+
+  @override
+  String get nativeWebAppModeCloudOnlyDesc =>
+      'Apri Documenti, Fogli, Presentazioni Google e file Microsoft Office nelle app web native sui cloud collegati e in Condivisi con me; i file locali si aprono con le app locali.';
+
+  @override
+  String get nativeWebAppModeCloudAndLocal => 'Cloud e locale';
+
+  @override
+  String get nativeWebAppModeCloudAndLocalDesc =>
+      'Apri Documenti, Fogli, Presentazioni Google e file Microsoft Office nelle app web native sui cloud collegati, in Condivisi con me e per i file locali scaricati o sincronizzati (.gdoc, .gsheet, .gslides, ecc.).';
+
+  @override
+  String get nativeWebAppModeOff => 'Disattivato';
+
+  @override
+  String get nativeWebAppModeOffDesc =>
+      'Scarica, esporta e apri sempre i documenti con le app locali di sistema.';
 }

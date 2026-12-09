@@ -9,6 +9,7 @@ import '../../models/cloud_models.dart';
 import '../../models/device_mount.dart';
 import '../../models/quick_peek_models.dart';
 import '../../models/search_models.dart';
+import '../../models/settings_models.dart';
 import '../../models/shared_models.dart';
 import '../../providers/clipboard_provider.dart';
 import '../../providers/cloud_accounts_provider.dart';
@@ -1041,13 +1042,25 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
                 remoteType: remoteObj?.type ?? '',
               )
             : null;
-        final webAppEligible = FileOpenerService.isNativeWebAppEligible(
-          remoteType: mountObj != null ? 'local' : remoteObj?.type,
-          item: item,
+        final opener = ref.read(fileOpenerServiceProvider);
+        final isLocalResult =
+            !isSharedResult && (mountObj != null || opener.isLocalRemote(remoteName));
+        final webAppEligible = isLocalResult
+            ? opener.isLocalWebAppCandidate(
+                remote: remoteName,
+                item: item,
+                currentPath: '',
+              )
+            : FileOpenerService.isNativeWebAppEligible(
+                remoteType: remoteObj?.type,
+                item: item,
+              );
+        final nativeWebAppMode = ref.watch(
+          settingsProvider.select((s) => s.nativeWebAppMode),
         );
-        final openInWebApps = ref.watch(
-          settingsProvider.select((s) => s.openInNativeWebApps),
-        );
+        final openInWebApps = isLocalResult
+            ? nativeWebAppMode == NativeWebAppMode.cloudAndLocal
+            : nativeWebAppMode != NativeWebAppMode.off;
         ref.watch(favoritesProvider);
         final isPinnedShared = sharedItem != null &&
             ref.read(favoritesProvider.notifier).isSharedPinned(sharedItem);
@@ -1415,7 +1428,11 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
                         value: 'open_local',
                         child: ListTile(
                           leading: const Icon(Icons.file_open_outlined),
-                          title: Text(l10n.downloadAndOpenLocally),
+                          title: Text(
+                            isLocalResult
+                                ? l10n.openWithSystemApp
+                                : l10n.downloadAndOpenLocally,
+                          ),
                           dense: true,
                           contentPadding: EdgeInsets.zero,
                         ),

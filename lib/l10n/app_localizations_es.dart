@@ -3091,4 +3091,25 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get quickPeekVaultBadge => 'Bóveda E2E';
+
+  @override
+  String get nativeWebAppModeCloudOnly => 'Solo nube';
+
+  @override
+  String get nativeWebAppModeCloudOnlyDesc =>
+      'Abre Documentos, Hojas, Presentaciones de Google y archivos de Microsoft Office en apps web nativas en nubes conectadas y Compartido conmigo; los archivos locales se abren con apps locales.';
+
+  @override
+  String get nativeWebAppModeCloudAndLocal => 'Nube y local';
+
+  @override
+  String get nativeWebAppModeCloudAndLocalDesc =>
+      'Abre Documentos, Hojas, Presentaciones de Google y archivos de Microsoft Office en apps web nativas en nubes conectadas, Compartido conmigo y archivos locales descargados o sincronizados (.gdoc, .gsheet, .gslides, etc.).';
+
+  @override
+  String get nativeWebAppModeOff => 'Desactivado';
+
+  @override
+  String get nativeWebAppModeOffDesc =>
+      'Descarga, exporta y abre siempre los documentos con las aplicaciones locales del sistema.';
 }

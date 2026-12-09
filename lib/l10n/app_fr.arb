@@ -860,5 +860,11 @@
   "quickPeekCopyToClipboard": "Copier dans le presse-papiers",
   "quickPeekPreviousTooltip": "Photo précédente",
   "quickPeekNextTooltip": "Photo suivante",
-  "quickPeekVaultBadge": "Coffre E2E"
+  "quickPeekVaultBadge": "Coffre E2E",
+  "nativeWebAppModeCloudOnly": "Cloud uniquement",
+  "nativeWebAppModeCloudOnlyDesc": "Ouvre Google Docs, Sheets, Slides et les fichiers Microsoft Office dans leurs apps web natives sur vos clouds et Partagés avec moi ; les fichiers locaux s'ouvrent dans les apps locales.",
+  "nativeWebAppModeCloudAndLocal": "Cloud et local",
+  "nativeWebAppModeCloudAndLocalDesc": "Ouvre Google Docs, Sheets, Slides et les fichiers Microsoft Office dans leurs apps web natives sur vos clouds, Partagés avec moi et pour les fichiers locaux téléchargés ou synchronisés (.gdoc, .gsheet, .gslides, etc.).",
+  "nativeWebAppModeOff": "Désactivé",
+  "nativeWebAppModeOffDesc": "Toujours télécharger, exporter et ouvrir les documents avec les applications locales du système."
 }
