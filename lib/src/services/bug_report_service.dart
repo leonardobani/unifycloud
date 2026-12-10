@@ -36,7 +36,7 @@ final bugReportServiceProvider = Provider<BugReportService>((ref) {
 class BugReportService {
   static const String appVersion = '2.1.0+5';
   static const String gitlabNewIssueUrl =
-      'https://gitlab.com/leonardobani/unifycloud/-/issues/new';
+      'https://gitlab.com/unifycloud-app/unifycloud/-/issues/new';
 
   static final RegExp _jsonSecretPattern = RegExp(
     r'''"(access_token|refresh_token|id_token|client_secret|password|password2|pass|salt|secret_access_key|secret_key|access_key_id|private_key|key_pem|key_file_pass|cookie|authorization|sas_url|token)"\s*:\s*("([^"\\]|\\.)*"|\{[^}]*\})''',

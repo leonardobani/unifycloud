@@ -8,7 +8,7 @@
 
 **UnifyCloud** is a free and open-source (**GPL-3.0**), cross-platform multi-cloud file manager and automated backup suite for **Android, Linux, Windows, macOS, and iOS**. Built with **Flutter (Material 3)** and powered by an embedded native **Go (Rclone)** engine via high-performance **Dart C-FFI**, it brings **Google Drive**, **Microsoft OneDrive**, **Dropbox**, **Nextcloud / WebDAV**, **SSH / SFTP**, **Amazon S3 (and MinIO, Wasabi, Cloudflare R2, Backblaze B2)**, **Local Disks**, **auto-discovered USB / SD / SSD / HDD Device Disks**, and **client-side AES-256 Crypt Vaults** into one fast, privacy-first workspace.
 
-🌐 **[Website](https://unifycloud.leonardobani.dev/)** · 📚 **[GitLab Wiki](https://gitlab.com/leonardobani/unifycloud/-/wikis/home)** · 📦 **[Downloads & Releases](https://gitlab.com/leonardobani/unifycloud/-/releases)** · 🛡️ **[Privacy Policy](https://unifycloud.leonardobani.dev/privacy.html)** · 📄 **[Terms & Support](https://unifycloud.leonardobani.dev/terms.html)**
+🌐 **[Website](https://unifycloud.leonardobani.dev/)** · 📚 **[GitLab Wiki](https://gitlab.com/unifycloud-app/unifycloud/-/wikis/home)** · 📦 **[Downloads & Releases](https://gitlab.com/unifycloud-app/unifycloud/-/releases)** · 🛡️ **[Privacy Policy](https://unifycloud.leonardobani.dev/privacy.html)** · 📄 **[Terms & Support](https://unifycloud.leonardobani.dev/terms.html)**
 
 ---
 
@@ -90,16 +90,16 @@ Cloud drives shouldn't feel slow:
 
 ## 📖 User Guide
 
-All guides live in the **[GitLab Wiki](https://gitlab.com/leonardobani/unifycloud/-/wikis/home)** (source in [`docs/wiki/`](docs/wiki/)) — jump straight to what you need:
+All guides live in the **[GitLab Wiki](https://gitlab.com/unifycloud-app/unifycloud/-/wikis/home)** (source in [`docs/wiki/`](docs/wiki/)) — jump straight to what you need:
 
-- **[Installation Guide](docs/wiki/Installation-Guide.md)** ([Wiki](https://gitlab.com/leonardobani/unifycloud/-/wikis/Installation-Guide)) — Install on Android, Linux, Windows, macOS, or iOS, configure Tray/Autostart, or build from source.
-- **[Configuring Drives](docs/wiki/Configuring-Drives.md)** ([Wiki](https://gitlab.com/leonardobani/unifycloud/-/wikis/Configuring-Drives)) — Connect clouds, auto-discovered Device Disks, and AES-256 Crypt Vaults.
-- **[OAuth 2.0 Setup](docs/wiki/OAuth-Setup-Guide.md)** ([Wiki](https://gitlab.com/leonardobani/unifycloud/-/wikis/OAuth-Setup-Guide)) — Optional personal Client ID & Secret setup for dedicated API quotas.
-- **[File Management & Transfers](docs/wiki/File-Management-and-Transfers.md)** ([Wiki](https://gitlab.com/leonardobani/unifycloud/-/wikis/File-Management-and-Transfers)) — Global Search, Dual-Pane Commander, cloud-to-cloud transfers, prefetching, preview cache, and themes.
-- **[Setting Up Sync](docs/wiki/Setting-up-Sync.md)** ([Wiki](https://gitlab.com/leonardobani/unifycloud/-/wikis/Setting-up-Sync)) — Incremental backup, 1:1 mirror, reverse pull, Two-Way Mirror (`bisync`), Device Disks, and Daily Set-Time schedules.
-- **[Security & App Lock](docs/wiki/Security-and-App-Lock.md)** ([Wiki](https://gitlab.com/leonardobani/unifycloud/-/wikis/Security-and-App-Lock)) — Zero-plaintext RAM storage, PIN/Biometrics lockout, isolated Crypt previews, and redacted bug reports.
-- **[Troubleshooting & FAQ](docs/wiki/Troubleshooting-and-FAQ.md)** ([Wiki](https://gitlab.com/leonardobani/unifycloud/-/wikis/Troubleshooting-and-FAQ)) — OAuth, Android, Linux/Flatpak, Windows, sync, and cache fixes.
-- **[Wiki Home & Architecture](docs/wiki/home.md)** ([Wiki](https://gitlab.com/leonardobani/unifycloud/-/wikis/home)) — Full overview and system architecture.
+- **[Installation Guide](docs/wiki/Installation-Guide.md)** ([Wiki](https://gitlab.com/unifycloud-app/unifycloud/-/wikis/Installation-Guide)) — Install on Android, Linux, Windows, macOS, or iOS, configure Tray/Autostart, or build from source.
+- **[Configuring Drives](docs/wiki/Configuring-Drives.md)** ([Wiki](https://gitlab.com/unifycloud-app/unifycloud/-/wikis/Configuring-Drives)) — Connect clouds, auto-discovered Device Disks, and AES-256 Crypt Vaults.
+- **[OAuth 2.0 Setup](docs/wiki/OAuth-Setup-Guide.md)** ([Wiki](https://gitlab.com/unifycloud-app/unifycloud/-/wikis/OAuth-Setup-Guide)) — Optional personal Client ID & Secret setup for dedicated API quotas.
+- **[File Management & Transfers](docs/wiki/File-Management-and-Transfers.md)** ([Wiki](https://gitlab.com/unifycloud-app/unifycloud/-/wikis/File-Management-and-Transfers)) — Global Search, Dual-Pane Commander, cloud-to-cloud transfers, prefetching, preview cache, and themes.
+- **[Setting Up Sync](docs/wiki/Setting-up-Sync.md)** ([Wiki](https://gitlab.com/unifycloud-app/unifycloud/-/wikis/Setting-up-Sync)) — Incremental backup, 1:1 mirror, reverse pull, Two-Way Mirror (`bisync`), Device Disks, and Daily Set-Time schedules.
+- **[Security & App Lock](docs/wiki/Security-and-App-Lock.md)** ([Wiki](https://gitlab.com/unifycloud-app/unifycloud/-/wikis/Security-and-App-Lock)) — Zero-plaintext RAM storage, PIN/Biometrics lockout, isolated Crypt previews, and redacted bug reports.
+- **[Troubleshooting & FAQ](docs/wiki/Troubleshooting-and-FAQ.md)** ([Wiki](https://gitlab.com/unifycloud-app/unifycloud/-/wikis/Troubleshooting-and-FAQ)) — OAuth, Android, Linux/Flatpak, Windows, sync, and cache fixes.
+- **[Wiki Home & Architecture](docs/wiki/home.md)** ([Wiki](https://gitlab.com/unifycloud-app/unifycloud/-/wikis/home)) — Full overview and system architecture.
 
 ---
 

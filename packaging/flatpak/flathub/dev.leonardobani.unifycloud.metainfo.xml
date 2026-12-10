@@ -8,10 +8,10 @@
   <developer id="dev.leonardobani">
     <name>Leonardo Bani</name>
   </developer>
-  <url type="homepage">https://leonardobani.gitlab.io/unifycloud/</url>
-  <url type="vcs-browser">https://gitlab.com/leonardobani/unifycloud</url>
-  <url type="bugtracker">https://gitlab.com/leonardobani/unifycloud/-/issues</url>
-  <url type="help">https://gitlab.com/leonardobani/unifycloud/-/wikis/home</url>
+  <url type="homepage">https://unifycloud.leonardobani.dev/</url>
+  <url type="vcs-browser">https://gitlab.com/unifycloud-app/unifycloud</url>
+  <url type="bugtracker">https://gitlab.com/unifycloud-app/unifycloud/-/issues</url>
+  <url type="help">https://gitlab.com/unifycloud-app/unifycloud/-/wikis/home</url>
   <description>
     <p>
       UnifyCloud is a fast, secure, and privacy-respecting multi-cloud storage manager and synchronization tool built with Flutter and an embedded Rclone engine.
@@ -33,31 +33,31 @@
   <screenshots>
     <screenshot type="default">
       <caption>Unified multi-cloud dashboard with storage overview and pinned items</caption>
-      <image type="source" width="3072" height="1664">https://gitlab.com/leonardobani/unifycloud/-/raw/master/packaging/flatpak/screenshots/home.png</image>
+      <image type="source" width="3072" height="1664">https://gitlab.com/unifycloud-app/unifycloud/-/raw/master/packaging/flatpak/screenshots/home.png</image>
     </screenshot>
     <screenshot>
       <caption>Multi-cloud dashboard in dark theme</caption>
-      <image type="source" width="3072" height="1664">https://gitlab.com/leonardobani/unifycloud/-/raw/master/packaging/flatpak/screenshots/home-dark.png</image>
+      <image type="source" width="3072" height="1664">https://gitlab.com/unifycloud-app/unifycloud/-/raw/master/packaging/flatpak/screenshots/home-dark.png</image>
     </screenshot>
     <screenshot>
       <caption>File explorer with quick cross-cloud copy, move, and sharing actions</caption>
-      <image type="source" width="3072" height="1664">https://gitlab.com/leonardobani/unifycloud/-/raw/master/packaging/flatpak/screenshots/explorer.png</image>
+      <image type="source" width="3072" height="1664">https://gitlab.com/unifycloud-app/unifycloud/-/raw/master/packaging/flatpak/screenshots/explorer.png</image>
     </screenshot>
     <screenshot>
       <caption>Global search across connected cloud accounts and local disks</caption>
-      <image type="source" width="3072" height="1664">https://gitlab.com/leonardobani/unifycloud/-/raw/master/packaging/flatpak/screenshots/global-search.png</image>
+      <image type="source" width="3072" height="1664">https://gitlab.com/unifycloud-app/unifycloud/-/raw/master/packaging/flatpak/screenshots/global-search.png</image>
     </screenshot>
     <screenshot>
       <caption>Configure incremental backup, mirror, and two-way sync rules</caption>
-      <image type="source" width="3072" height="1664">https://gitlab.com/leonardobani/unifycloud/-/raw/master/packaging/flatpak/screenshots/sync-rule.png</image>
+      <image type="source" width="3072" height="1664">https://gitlab.com/unifycloud-app/unifycloud/-/raw/master/packaging/flatpak/screenshots/sync-rule.png</image>
     </screenshot>
     <screenshot>
       <caption>Sync and backup rules overview</caption>
-      <image type="source" width="3072" height="1664">https://gitlab.com/leonardobani/unifycloud/-/raw/master/packaging/flatpak/screenshots/sync.png</image>
+      <image type="source" width="3072" height="1664">https://gitlab.com/unifycloud-app/unifycloud/-/raw/master/packaging/flatpak/screenshots/sync.png</image>
     </screenshot>
     <screenshot>
       <caption>Customizable exploration, dual-pane commander, and preview cache settings</caption>
-      <image type="source" width="3072" height="1664">https://gitlab.com/leonardobani/unifycloud/-/raw/master/packaging/flatpak/screenshots/settings.png</image>
+      <image type="source" width="3072" height="1664">https://gitlab.com/unifycloud-app/unifycloud/-/raw/master/packaging/flatpak/screenshots/settings.png</image>
     </screenshot>
   </screenshots>
   <branding>

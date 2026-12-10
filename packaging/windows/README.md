@@ -39,7 +39,7 @@ Inside a fresh **Windows 10/11 (64-bit)** VM, install the required toolchain:
 Clone the repository and run the prerequisite checker:
 
 ```powershell
-git clone https://gitlab.com/leonardobani/unifycloud.git
+git clone https://gitlab.com/unifycloud-app/unifycloud.git
 cd unifycloud
 .\packaging\windows\build_windows_release.ps1 -CheckEnv
 ```
@@ -72,6 +72,6 @@ Test both the installer and the portable ZIP inside your VM before publishing.
    .\packaging\windows\publish_gitlab_release.ps1 -Tag v2.1.0
    ```
 
-The script uploads all three files to your **GitLab Generic Package Registry** and attaches fixed direct-download permalinks (`/UnifyCloud-Setup-x64.exe`, `/unifycloud-windows-x64.zip`, `/SHA256SUMS.txt`) to the GitLab Release. The **Download for Windows** buttons on [leonardobani.gitlab.io/unifycloud](https://leonardobani.gitlab.io/unifycloud/) automatically resolve to the latest release with no website edits needed.
+The script uploads all three files to your **GitLab Generic Package Registry** and attaches fixed direct-download permalinks (`/UnifyCloud-Setup-x64.exe`, `/unifycloud-windows-x64.zip`, `/SHA256SUMS.txt`) to the GitLab Release. The **Download for Windows** buttons on [unifycloud.leonardobani.dev](https://unifycloud.leonardobani.dev/) automatically resolve to the latest release with no website edits needed.
 
 > **Visibility check:** Make sure your GitLab project is **Public** (or enable *Allow anyone to pull from Package Registry* in Project Settings) so website visitors can download directly without signing in.

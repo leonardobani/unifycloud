@@ -33,7 +33,7 @@ PUBSPEC="$PROJECT_ROOT/pubspec.yaml"
 TOKEN_FILE="${HOME}/.config/unifycloud/gitlab_token"
 
 GITLAB_URL="${GITLAB_URL:-https://gitlab.com}"
-GITLAB_PROJECT="${GITLAB_PROJECT:-leonardobani/unifycloud}"
+GITLAB_PROJECT="${GITLAB_PROJECT:-unifycloud-app/unifycloud}"
 GITLAB_TOKEN="${GITLAB_TOKEN:-}"
 
 BUMP_KIND="patch"
@@ -59,7 +59,7 @@ Options:
   --notes-file PATH     Use Markdown file contents as GitLab release description
   --token TOKEN         GitLab Personal Access Token with 'api' scope (prefer $GITLAB_TOKEN,
                         ~/.config/unifycloud/gitlab_token, or interactive hidden prompt)
-  --project PATH        GitLab project path (default: leonardobani/unifycloud)
+  --project PATH        GitLab project path (default: unifycloud-app/unifycloud)
   --gitlab-url URL      GitLab base URL (default: https://gitlab.com)
   --skip-go-android     Skip rebuilding Android Go jniLibs via scripts/build_go_android.sh
   --skip-apk            Skip building Android universal & split-per-ABI APKs

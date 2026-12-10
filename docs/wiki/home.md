@@ -1,6 +1,6 @@
 # Welcome to the UnifyCloud Wiki ☁️
 
-> **Latest Release:** **v2.1.0** — [View Releases & Downloads](https://gitlab.com/leonardobani/unifycloud/-/releases)
+> **Latest Release:** **v2.1.0** — [View Releases & Downloads](https://gitlab.com/unifycloud-app/unifycloud/-/releases)
 
 **UnifyCloud** is a free and open-source (GPL-3.0), cross-platform multi-cloud storage manager and automated synchronization suite. Built with **Flutter (Material 3)** and powered by an embedded native **Go (Rclone)** engine via high-performance **Dart C-FFI**, UnifyCloud unifies your scattered cloud accounts, encrypted vaults, and local/external device disks into one fast, privacy-first application.
 
@@ -141,6 +141,6 @@ Solutions for common scenarios and frequently asked questions:
 - **Project Website**: [https://unifycloud.leonardobani.dev/](https://unifycloud.leonardobani.dev/)
 - **Privacy Policy**: [https://unifycloud.leonardobani.dev/privacy.html](https://unifycloud.leonardobani.dev/privacy.html)
 - **Terms & Support**: [https://unifycloud.leonardobani.dev/terms.html](https://unifycloud.leonardobani.dev/terms.html)
-- **GitLab Repository**: [https://gitlab.com/leonardobani/unifycloud](https://gitlab.com/leonardobani/unifycloud)
-- **Issue Tracker & Feature Requests**: [https://gitlab.com/leonardobani/unifycloud/-/issues](https://gitlab.com/leonardobani/unifycloud/-/issues)
-- **License**: [GNU General Public License v3.0 (GPL-3.0)](https://gitlab.com/leonardobani/unifycloud/-/blob/master/LICENSE)
+- **GitLab Repository**: [https://gitlab.com/unifycloud-app/unifycloud](https://gitlab.com/unifycloud-app/unifycloud)
+- **Issue Tracker & Feature Requests**: [https://gitlab.com/unifycloud-app/unifycloud/-/issues](https://gitlab.com/unifycloud-app/unifycloud/-/issues)
+- **License**: [GNU General Public License v3.0 (GPL-3.0)](https://gitlab.com/unifycloud-app/unifycloud/-/blob/master/LICENSE)

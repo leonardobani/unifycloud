@@ -61,7 +61,7 @@ modules:
       - install -Dm644 dev.leonardobani.unifycloud.png /app/share/icons/hicolor/512x512/apps/dev.leonardobani.unifycloud.png
     sources:
       - type: git
-        url: https://gitlab.com/leonardobani/unifycloud.git
+        url: https://gitlab.com/unifycloud-app/unifycloud.git
         tag: v2.1.0
         commit: 7a3a0e6835172157007a11d9afad6b9f017c415f
         x-checker-data:

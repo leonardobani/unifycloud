@@ -11,9 +11,9 @@ import '../../../utils/url_utils.dart';
 import '../../theme/app_theme.dart';
 
 const String settingsGitlabRepoUrl =
-    'https://gitlab.com/leonardobani/unifycloud';
+    'https://gitlab.com/unifycloud-app/unifycloud';
 const String settingsWikiUrl =
-    'https://gitlab.com/leonardobani/unifycloud/-/wikis/home';
+    'https://gitlab.com/unifycloud-app/unifycloud/-/wikis/home';
 const String settingsWebsiteUrl =
     'https://unifycloud.leonardobani.dev/index.html';
 const String settingsLiberapayUrl = 'https://liberapay.com/leonardobani/';

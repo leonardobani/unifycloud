@@ -27,7 +27,7 @@ UnifyCloud is packaged for F-Droid with 100% reproducible builds and zero propri
 3. Tap **Install** and accept updates automatically through F-Droid.
 
 ### Option B: Download Direct APK Releases
-If you do not use F-Droid, download pre-compiled APKs directly from the [GitLab Releases](https://gitlab.com/leonardobani/unifycloud/-/releases) page.
+If you do not use F-Droid, download pre-compiled APKs directly from the [GitLab Releases](https://gitlab.com/unifycloud-app/unifycloud/-/releases) page.
 
 We provide both architecture-specific APKs (~45 MB) and a universal APK (~95 MB):
 
@@ -77,7 +77,7 @@ Flatpak provides a sandboxed, dependency-free container that works across every 
    ```bash
    flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
    ```
-3. Download `unifycloud-x86_64.flatpak` from the UnifyCloud website or [GitLab Releases](https://gitlab.com/leonardobani/unifycloud/-/releases), then double-click it in **GNOME Software** / **KDE Discover** or install it from the terminal:
+3. Download `unifycloud-x86_64.flatpak` from the UnifyCloud website or [GitLab Releases](https://gitlab.com/unifycloud-app/unifycloud/-/releases), then double-click it in **GNOME Software** / **KDE Discover** or install it from the terminal:
    ```bash
    flatpak install --user unifycloud-x86_64.flatpak
    ```
@@ -112,7 +112,7 @@ The Flatpak manifests (`packaging/flatpak/dev.leonardobani.unifycloud.yml` and t
 
 If you prefer running UnifyCloud natively without Flatpak:
 
-1. Download the `unifycloud-linux-x64.tar.gz` archive from [GitLab Releases](https://gitlab.com/leonardobani/unifycloud/-/releases).
+1. Download the `unifycloud-linux-x64.tar.gz` archive from [GitLab Releases](https://gitlab.com/unifycloud-app/unifycloud/-/releases).
 2. Extract the archive:
    ```bash
    tar -xzf unifycloud-linux-x64.tar.gz
@@ -141,20 +141,20 @@ If you prefer running UnifyCloud natively without Flatpak:
 ## 3. 🪟 Windows Desktop
 
 ### Option A: Windows Installer (`.exe`, Recommended)
-1. Download the latest installer directly from [GitLab Releases (`UnifyCloud-Setup-x64.exe`)](https://gitlab.com/leonardobani/unifycloud/-/releases/permalink/latest/downloads/UnifyCloud-Setup-x64.exe) (or browse [all releases](https://gitlab.com/leonardobani/unifycloud/-/releases)).
+1. Download the latest installer directly from [GitLab Releases (`UnifyCloud-Setup-x64.exe`)](https://gitlab.com/unifycloud-app/unifycloud/-/releases/permalink/latest/downloads/UnifyCloud-Setup-x64.exe) (or browse [all releases](https://gitlab.com/unifycloud-app/unifycloud/-/releases)).
 2. Run the downloaded `UnifyCloud-Setup-<version>-x64.exe` wizard:
    - Installs **per-user** by default (`%LOCALAPPDATA%\Programs\UnifyCloud`) with **no Administrator UAC prompt required** (you can optionally choose an all-users install).
    - Creates a Start Menu shortcut (with Windows toast notification `AppUserModelID` integration) and offers optional **Desktop shortcut** and **Launch in background on Windows startup** checkboxes.
    - Cleanly uninstallable anytime from **Settings ➔ Apps ➔ Installed apps**.
 
 ### Option B: Portable Archive (`.zip`)
-1. Download the latest portable archive from [GitLab Releases (`unifycloud-windows-x64.zip`)](https://gitlab.com/leonardobani/unifycloud/-/releases/permalink/latest/downloads/unifycloud-windows-x64.zip).
+1. Download the latest portable archive from [GitLab Releases (`unifycloud-windows-x64.zip`)](https://gitlab.com/unifycloud-app/unifycloud/-/releases/permalink/latest/downloads/unifycloud-windows-x64.zip).
 2. Right-click the `.zip` file and select **Extract All...** to a permanent location (e.g., `C:\Users\<YourUser>\AppData\Local\Programs\UnifyCloud`).
 3. Double-click `unifycloud.exe` to launch the application.
 4. *(Optional)* Right-click `unifycloud.exe` ➔ **Pin to Start** or **Pin to taskbar**.
 
 ### Verify Download Integrity (SHA-256)
-Compare your downloaded file's hash against [`SHA256SUMS.txt`](https://gitlab.com/leonardobani/unifycloud/-/releases/permalink/latest/downloads/SHA256SUMS.txt) in PowerShell:
+Compare your downloaded file's hash against [`SHA256SUMS.txt`](https://gitlab.com/unifycloud-app/unifycloud/-/releases/permalink/latest/downloads/SHA256SUMS.txt) in PowerShell:
 ```powershell
 Get-FileHash .\UnifyCloud-Setup-*.exe -Algorithm SHA256
 ```
@@ -173,7 +173,7 @@ If Windows SmartScreen displays *"Windows protected your PC"* on the first run (
 ## 4. 🍎 macOS & iOS
 
 ### macOS Desktop:
-1. Download `UnifyCloud-macOS.dmg` from [GitLab Releases](https://gitlab.com/leonardobani/unifycloud/-/releases).
+1. Download `UnifyCloud-macOS.dmg` from [GitLab Releases](https://gitlab.com/unifycloud-app/unifycloud/-/releases).
 2. Open the `.dmg` file and drag **UnifyCloud.app** into your **Applications** folder.
 3. Launch UnifyCloud from Launchpad or Spotlight.
 
@@ -227,7 +227,7 @@ If you want to contribute, modify code, or compile UnifyCloud from scratch, foll
 
 ### Step 1: Clone the Repository
 ```bash
-git clone https://gitlab.com/leonardobani/unifycloud.git
+git clone https://gitlab.com/unifycloud-app/unifycloud.git
 cd unifycloud
 ```
 

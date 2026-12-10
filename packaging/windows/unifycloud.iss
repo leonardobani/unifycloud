@@ -16,8 +16,8 @@
 
 #define MyAppName "UnifyCloud"
 #define MyAppPublisher "Leonardo Bani"
-#define MyAppURL "https://leonardobani.gitlab.io/unifycloud/"
-#define MyAppSupportURL "https://gitlab.com/leonardobani/unifycloud/-/issues"
+#define MyAppURL "https://unifycloud.leonardobani.dev/"
+#define MyAppSupportURL "https://gitlab.com/unifycloud-app/unifycloud/-/issues"
 #define MyAppExeName "unifycloud.exe"
 #define MyAppUserModelID "dev.leonardobani.unifycloud"
 
@@ -30,7 +30,7 @@ AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppSupportURL}
-AppUpdatesURL=https://gitlab.com/leonardobani/unifycloud/-/releases
+AppUpdatesURL=https://gitlab.com/unifycloud-app/unifycloud/-/releases
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 AllowNoIcons=yes

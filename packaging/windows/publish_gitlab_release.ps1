@@ -10,7 +10,7 @@
       - /unifycloud-windows-x64.zip
       - /SHA256SUMS.txt
 
-    This powers the automatic "latest" download buttons on https://leonardobani.gitlab.io/unifycloud/.
+    This powers the automatic "latest" download buttons on https://unifycloud.leonardobani.dev/.
 
 .PARAMETER Tag
     Git tag for the release (e.g. "v2.1.0"). The tag must already be pushed to GitLab.
@@ -19,7 +19,7 @@
     GitLab Personal Access Token with 'api' scope. Defaults to $env:GITLAB_TOKEN.
 
 .PARAMETER ProjectPath
-    GitLab project path. Defaults to "leonardobani/unifycloud".
+    GitLab project path. Defaults to "unifycloud-app/unifycloud".
 
 .PARAMETER GitLabUrl
     GitLab instance base URL. Defaults to "https://gitlab.com".
@@ -34,7 +34,7 @@ param(
     [string]$Tag,
 
     [string]$Token = $env:GITLAB_TOKEN,
-    [string]$ProjectPath = "leonardobani/unifycloud",
+    [string]$ProjectPath = "unifycloud-app/unifycloud",
     [string]$GitLabUrl = "https://gitlab.com"
 )
 

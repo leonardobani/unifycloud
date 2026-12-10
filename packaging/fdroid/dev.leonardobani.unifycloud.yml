@@ -3,13 +3,13 @@ Categories:
   - File Manager
 License: GPL-3.0-only
 AuthorName: Leonardo Bani
-SourceCode: https://gitlab.com/leonardobani/unifycloud
-IssueTracker: https://gitlab.com/leonardobani/unifycloud/-/issues
+SourceCode: https://gitlab.com/unifycloud-app/unifycloud
+IssueTracker: https://gitlab.com/unifycloud-app/unifycloud/-/issues
 
 AutoName: UnifyCloud
 
 RepoType: git
-Repo: https://gitlab.com/leonardobani/unifycloud.git
+Repo: https://gitlab.com/unifycloud-app/unifycloud.git
 
 Builds:
   - versionName: 2.1.0

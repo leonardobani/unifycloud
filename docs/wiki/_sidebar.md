@@ -69,5 +69,5 @@
 - **[Project Website](https://unifycloud.leonardobani.dev/)**
 - **[Privacy Policy](https://unifycloud.leonardobani.dev/privacy.html)**
 - **[Terms & Support](https://unifycloud.leonardobani.dev/terms.html)**
-- **[GitLab Repository](https://gitlab.com/leonardobani/unifycloud)**
-- **[Issue Tracker](https://gitlab.com/leonardobani/unifycloud/-/issues)**
+- **[GitLab Repository](https://gitlab.com/unifycloud-app/unifycloud)**
+- **[Issue Tracker](https://gitlab.com/unifycloud-app/unifycloud/-/issues)**

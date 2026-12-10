@@ -180,4 +180,4 @@ This document covers solutions to common issues, platform-specific edge cases, a
 **Yes.** UnifyCloud's Crypt vaults are 100% compatible with official Rclone Crypt CLI (`rclone mount` / `rclone copy`) using your master password and salt.
 
 ### How do I report a bug safely without leaking tokens or passwords?
-Tap **Report Issue** on any in-app error box or critical error notification to open the **Report Issue on GitLab** preview dialog—it automatically strips tokens, passwords, salts, auth headers, and local OS usernames before opening a pre-filled issue. You can also open an issue manually on the [GitLab Issue Tracker](https://gitlab.com/leonardobani/unifycloud/-/issues).
+Tap **Report Issue** on any in-app error box or critical error notification to open the **Report Issue on GitLab** preview dialog—it automatically strips tokens, passwords, salts, auth headers, and local OS usernames before opening a pre-filled issue. You can also open an issue manually on the [GitLab Issue Tracker](https://gitlab.com/unifycloud-app/unifycloud/-/issues).

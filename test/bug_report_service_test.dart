@@ -74,7 +74,7 @@ https://oauth.example.com/cb?code=auth_code_99&client_secret=my_secret_xyz&state
       final uri = BugReportService.buildGitLabIssueUri(report);
       expect(uri.scheme, 'https');
       expect(uri.host, 'gitlab.com');
-      expect(uri.path, '/leonardobani/unifycloud/-/issues/new');
+      expect(uri.path, '/unifycloud-app/unifycloud/-/issues/new');
       expect(uri.queryParameters['issue[title]'], startsWith('[Bug] Download:'));
       expect(
         uri.queryParameters['issue[description]'],
@@ -199,7 +199,7 @@ local path: /home/leonardo/Documents/private.txt and C:\\Users\\leonardo\\Deskto
       expect(launchedUris, hasLength(1));
       expect(
         launchedUris.single.toString(),
-        startsWith('https://gitlab.com/leonardobani/unifycloud/-/issues/new'),
+        startsWith('https://gitlab.com/unifycloud-app/unifycloud/-/issues/new'),
       );
     });
   });
