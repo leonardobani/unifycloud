@@ -119,6 +119,7 @@ class _FakeVideoPlatform implements QuickPeekVideoPlatform {
   final List<int> disposedPlayers = [];
   final List<String> actions = [];
   bool throwUnavailable = false;
+  bool emitReady = true;
   int _nextId = 1;
 
   @override
@@ -134,19 +135,21 @@ class _FakeVideoPlatform implements QuickPeekVideoPlatform {
     }
     createdUris.add(uri);
     final pid = _nextId++;
-    scheduleMicrotask(() {
-      if (!_eventsController.isClosed) {
-        _eventsController.add({
-          'playerId': pid,
-          'state': autoPlay ? 'playing' : 'ready',
-          'positionMs': 15000,
-          'durationMs': 120000,
-          'bufferedMs': 60000,
-          'width': 1920,
-          'height': 1080,
-        });
-      }
-    });
+    if (emitReady) {
+      scheduleMicrotask(() {
+        if (!_eventsController.isClosed) {
+          _eventsController.add({
+            'playerId': pid,
+            'state': autoPlay ? 'playing' : 'ready',
+            'positionMs': 15000,
+            'durationMs': 120000,
+            'bufferedMs': 60000,
+            'width': 1920,
+            'height': 1080,
+          });
+        }
+      });
+    }
     return (playerId: pid, textureId: 100 + pid);
   }
 
@@ -183,6 +186,7 @@ class _FakeVideoPlatform implements QuickPeekVideoPlatform {
 class _FakePdfBackend implements QuickPeekPdfBackend {
   int pageCount = 8;
   bool throwPassword = false;
+  bool returnNullRender = false;
   int renderCalls = 0;
   int closeCalls = 0;
 
@@ -210,6 +214,7 @@ class _FakePdfBackend implements QuickPeekPdfBackend {
     required int targetWidthPx,
   }) async {
     renderCalls++;
+    if (returnNullRender) return null;
     return _valid1x1Png;
   }
 
@@ -588,6 +593,130 @@ void main() {
       await tester.tap(find.text('OpenSheet'));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('resolved_link_quick_peek')), findsOneWidget);
+    });
+
+    testWidgets('PdfQuickPeekScreen shows retryable page error instead of infinite spinner when page render fails', (tester) async {
+      final rclone = _FakeMediaRcloneService();
+      final videoPlatform = _FakeVideoPlatform();
+      final pdfBackend = _FakePdfBackend()
+        ..pageCount = 1
+        ..returnNullRender = true;
+      addTearDown(videoPlatform.close);
+
+      final pdfEntry = PhotoQuickPeekEntry.fromCloudItem(
+        item: const CloudItem(
+          name: 'broken_page.pdf',
+          path: 'Docs/broken_page.pdf',
+          isDir: false,
+          size: 4096,
+        ),
+        remote: 'MyDrive',
+        remoteType: 'drive',
+      );
+
+      await tester.pumpWidget(
+        _TestApp(
+          overrides: buildOverrides(
+            rclone: rclone,
+            videoPlatform: videoPlatform,
+            pdfBackend: pdfBackend,
+          ),
+          child: PdfQuickPeekScreen(entry: pdfEntry),
+        ),
+      );
+      await _pumpWithIo(tester);
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(find.byKey(const ValueKey('quick_peek_pdf_page_error_0')), findsOneWidget);
+    });
+
+    test('QuickPeekVideoController captures early playing event and enforces startup stall timeout', () async {
+      final rclone = _FakeMediaRcloneService();
+      final opener = FileOpenerService(rcloneService: rclone);
+      final fastPlatform = _FakeVideoPlatform();
+      addTearDown(fastPlatform.close);
+
+      final entry = PhotoQuickPeekEntry.fromCloudItem(
+        item: const CloudItem(
+          name: 'fast.mp4',
+          path: 'Videos/fast.mp4',
+          isDir: false,
+          size: 1024,
+        ),
+        remote: 'MyDrive',
+        remoteType: 'drive',
+      );
+
+      final fastCtrl = QuickPeekVideoController(
+        entry: entry,
+        rcloneService: rclone,
+        fileOpenerService: opener,
+        platform: fastPlatform,
+      );
+      addTearDown(fastCtrl.dispose);
+
+      await fastCtrl.initialize();
+      await Future<void>.delayed(Duration.zero);
+      expect(fastCtrl.value.status, QuickPeekVideoStatus.playing);
+      expect(fastCtrl.value.isBuffering, isFalse);
+
+      // Stalled backend triggers error state instead of spinning forever
+      final stalledPlatform = _FakeVideoPlatform()..emitReady = false;
+      addTearDown(stalledPlatform.close);
+      final stalledCtrl = QuickPeekVideoController(
+        entry: entry,
+        rcloneService: rclone,
+        fileOpenerService: opener,
+        platform: stalledPlatform,
+        startupStallTimeout: const Duration(milliseconds: 40),
+      );
+      addTearDown(stalledCtrl.dispose);
+
+      await stalledCtrl.initialize();
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(stalledCtrl.value.status, QuickPeekVideoStatus.error);
+      expect(stalledCtrl.value.errorMessage, isNotEmpty);
+    });
+
+    test('NativeQuickPeekPdfBackend Linux CLI opens and renders real multi-page PDF with special characters', () async {
+      if (!Platform.isLinux || !await File('/usr/bin/gs').exists()) {
+        return;
+      }
+      final tmpDir = await Directory.systemTemp.createTemp('uc_pdf_cli_test_');
+      addTearDown(() async {
+        if (await tmpDir.exists()) await tmpDir.delete(recursive: true);
+      });
+      final pdfPath = '${tmpDir.path}/report (2026) final.pdf';
+      final gen = await Process.run('/usr/bin/gs', [
+        '-q',
+        '-o',
+        pdfPath,
+        '-sDEVICE=pdfwrite',
+        '-c',
+        '<</PageSize [842 595]>> setpagedevice showpage '
+            '<</PageSize [595 842]>> setpagedevice showpage',
+      ]);
+      expect(gen.exitCode, 0);
+
+      final backend = NativeQuickPeekPdfBackend();
+      final doc = await backend.openLinuxCliDocument(pdfPath);
+      expect(doc.isCliBackend, isTrue);
+      expect(doc.pageCount, 2);
+      expect(doc.pageSizes.length, 2);
+      expect(doc.pageSizes[0].width, closeTo(842.0, 2.0));
+      expect(doc.pageSizes[0].height, closeTo(595.0, 2.0));
+      expect(doc.pageSizes[1].width, closeTo(595.0, 2.0));
+      expect(doc.pageSizes[1].height, closeTo(842.0, 2.0));
+
+      final pngBytes = await backend.renderPage(
+        doc: doc,
+        pageIndex: 0,
+        targetWidthPx: 400,
+      );
+      expect(pngBytes, isNotNull);
+      expect(pngBytes!.length, greaterThan(100));
+      // PNG magic header
+      expect(pngBytes.sublist(0, 4), [0x89, 0x50, 0x4E, 0x47]);
     });
   });
 }

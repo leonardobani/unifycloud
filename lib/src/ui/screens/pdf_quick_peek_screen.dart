@@ -1132,6 +1132,7 @@ class _PdfPageTile extends StatefulWidget {
 class _PdfPageTileState extends State<_PdfPageTile> {
   Uint8List? _bytes;
   bool _loading = false;
+  bool _failed = false;
 
   @override
   void initState() {
@@ -1145,6 +1146,7 @@ class _PdfPageTileState extends State<_PdfPageTile> {
     if (oldWidget.pageIndex != widget.pageIndex ||
         oldWidget.session != widget.session) {
       _bytes = null;
+      _failed = false;
       _load();
     }
   }
@@ -1152,13 +1154,26 @@ class _PdfPageTileState extends State<_PdfPageTile> {
   Future<void> _load() async {
     if (_loading) return;
     _loading = true;
+    if (_failed && mounted) {
+      setState(() => _failed = false);
+    }
     try {
       final rendered = await widget.session.renderPage(
         widget.pageIndex,
         targetWidthPx: 1152,
       );
-      if (mounted && rendered != null) {
-        setState(() => _bytes = rendered);
+      if (!mounted) return;
+      if (rendered != null && rendered.isNotEmpty) {
+        setState(() {
+          _bytes = rendered;
+          _failed = false;
+        });
+      } else {
+        setState(() => _failed = true);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _failed = true);
       }
     } finally {
       _loading = false;
@@ -1187,13 +1202,33 @@ class _PdfPageTileState extends State<_PdfPageTile> {
                 fit: BoxFit.contain,
                 gaplessPlayback: true,
               )
-            : const Center(
-                child: SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              ),
+            : _failed
+                ? Center(
+                    key: ValueKey('quick_peek_pdf_page_error_${widget.pageIndex}'),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.broken_image_outlined,
+                          size: 32,
+                          color: Colors.black45,
+                        ),
+                        const SizedBox(height: 8),
+                        TextButton.icon(
+                          onPressed: _load,
+                          icon: const Icon(Icons.refresh_rounded, size: 18),
+                          label: Text(context.l10n.retry),
+                        ),
+                      ],
+                    ),
+                  )
+                : const Center(
+                    child: SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ),
       ),
     );
   }

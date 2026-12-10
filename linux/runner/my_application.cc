@@ -274,11 +274,7 @@ static void HandleDeepLinksMethodCall(FlMethodChannel*,
         self->pending_deep_link != nullptr
             ? fl_value_new_string(self->pending_deep_link)
             : fl_value_new_null();
-    if (self->quick_peek_bridge != nullptr) {
-    quick_peek_linux_dispose(self->quick_peek_bridge);
-    self->quick_peek_bridge = nullptr;
-  }
-  g_clear_pointer(&self->pending_deep_link, g_free);
+    g_clear_pointer(&self->pending_deep_link, g_free);
     g_autoptr(GError) error = nullptr;
     fl_method_call_respond_success(method_call, response, &error);
     return;
@@ -545,11 +541,7 @@ static void my_application_open(GApplication* application,
     fl_method_channel_invoke_method(self->deep_links_channel, "onDeepLink", arg,
                                     nullptr, nullptr, nullptr);
   } else {
-    if (self->quick_peek_bridge != nullptr) {
-    quick_peek_linux_dispose(self->quick_peek_bridge);
-    self->quick_peek_bridge = nullptr;
-  }
-  g_clear_pointer(&self->pending_deep_link, g_free);
+    g_clear_pointer(&self->pending_deep_link, g_free);
     self->pending_deep_link = g_strdup(uri);
   }
 }

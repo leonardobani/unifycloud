@@ -557,7 +557,7 @@ void main() {
             ),
           ),
           settingsProvider.overrideWith(
-            () => _ExternalOpenSettingsNotifier(),
+            _ExternalOpenSettingsNotifier.new,
           ),
         ],
         child: const MaterialApp(home: FileExplorerScreen()),
@@ -653,7 +653,7 @@ void main() {
               ),
             ),
             settingsProvider.overrideWith(
-              () => _ExternalOpenSettingsNotifier(),
+              _ExternalOpenSettingsNotifier.new,
             ),
           ],
           child: const MaterialApp(

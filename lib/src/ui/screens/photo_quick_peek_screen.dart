@@ -2376,12 +2376,12 @@ class _QuickPeekVideoPageState extends ConsumerState<_QuickPeekVideoPage> {
                 ),
               ),
 
-            // Center Play/Pause button when HUD is visible
+            // Center Play/Pause button when HUD is visible (hidden while buffering)
             AnimatedOpacity(
-              opacity: widget.hudVisible ? 1.0 : 0.0,
+              opacity: (widget.hudVisible && !state.isBuffering) ? 1.0 : 0.0,
               duration: const Duration(milliseconds: 180),
               child: IgnorePointer(
-                ignoring: !widget.hudVisible,
+                ignoring: !widget.hudVisible || state.isBuffering,
                 child: Material(
                   color: Colors.black.withValues(alpha: 0.56),
                   shape: const CircleBorder(),
@@ -2622,12 +2622,33 @@ class _QuickPeekVideoPageState extends ConsumerState<_QuickPeekVideoPage> {
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: Colors.white70, fontSize: 13),
                 ),
+                if (state.errorMessage != null &&
+                    state.errorMessage!.trim().isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    state.errorMessage!.trim(),
+                    textAlign: TextAlign.center,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white54, fontSize: 11),
+                  ),
+                ],
                 const SizedBox(height: 20),
                 Wrap(
                   spacing: 10,
                   runSpacing: 10,
                   alignment: WrapAlignment.center,
                   children: [
+                    if (state.status == QuickPeekVideoStatus.error)
+                      FilledButton.tonalIcon(
+                        key: const ValueKey('quick_peek_video_retry'),
+                        onPressed: () {
+                          final c = _controller;
+                          if (c != null) unawaited(c.initialize());
+                        },
+                        icon: const Icon(Icons.refresh_rounded, size: 18),
+                        label: Text(l10n.retry),
+                      ),
                     FilledButton.icon(
                       onPressed: widget.onOpenSystemApp,
                       icon: const Icon(Icons.open_in_new_rounded, size: 18),

@@ -47,19 +47,25 @@ abstract class QuickPeekPdfBackend {
 class NativeQuickPeekPdfBackend implements QuickPeekPdfBackend {
   static const MethodChannel _channel =
       MethodChannel('dev.leonardobani.unifycloud/quick_peek_pdf');
+  static const Duration _nativeCallTimeout = Duration(seconds: 15);
 
   int _cliDocCounter = 100000;
   String? _linuxCliTool; // 'pdftoppm', 'gs', or ''
+  String? _linuxCliExe;
+  String? _linuxPdfInfoExe;
+  String? _linuxGsExe;
   bool _cliToolChecked = false;
   int _tmpCounter = 0;
 
   @override
   Future<QuickPeekPdfDocument> openDocument(String path) async {
     try {
-      final res = await _channel.invokeMapMethod<String, dynamic>(
-        'openDocument',
-        {'path': path},
-      );
+      final res = await _channel
+          .invokeMapMethod<String, dynamic>(
+            'openDocument',
+            {'path': path},
+          )
+          .timeout(_nativeCallTimeout);
       if (res != null) {
         final docId = (res['docId'] as num).toInt();
         final pageCount = (res['pageCount'] as num).toInt();
@@ -80,17 +86,26 @@ class NativeQuickPeekPdfBackend implements QuickPeekPdfBackend {
       }
     } on PlatformException catch (e) {
       if (e.code == 'PASSWORD_REQUIRED') {
-        throw QuickPeekPdfPasswordRequiredException(e.message ?? 'Password required');
+        throw QuickPeekPdfPasswordRequiredException(
+          e.message ?? 'Password required',
+        );
       }
       if (e.code != 'UNAVAILABLE' || !Platform.isLinux) {
         rethrow;
       }
     } on MissingPluginException {
       if (!Platform.isLinux) rethrow;
+    } on TimeoutException {
+      if (!Platform.isLinux) {
+        throw PlatformException(
+          code: 'TIMEOUT',
+          message: 'Timed out opening PDF document',
+        );
+      }
     }
 
     // Linux CLI fallback (pdfinfo + pdftoppm or Ghostscript /usr/bin/gs).
-    return _openLinuxCliDocument(path);
+    return openLinuxCliDocument(path);
   }
 
   @override
@@ -100,40 +115,65 @@ class NativeQuickPeekPdfBackend implements QuickPeekPdfBackend {
     required int targetWidthPx,
   }) async {
     if (doc.isCliBackend) {
-      return _renderLinuxCliPage(doc.localPath, pageIndex, targetWidthPx);
+      return renderLinuxCliPage(doc.localPath, pageIndex, targetWidthPx);
     }
-    return _channel.invokeMethod<Uint8List>('renderPage', {
-      'docId': doc.docId,
-      'pageIndex': pageIndex,
-      'width': targetWidthPx.clamp(64, 2400),
-    });
+    return _channel
+        .invokeMethod<Uint8List>('renderPage', {
+          'docId': doc.docId,
+          'pageIndex': pageIndex,
+          'width': targetWidthPx.clamp(64, 2400),
+        })
+        .timeout(_nativeCallTimeout);
   }
 
   @override
   Future<void> closeDocument(QuickPeekPdfDocument doc) async {
     if (doc.isCliBackend) return;
     try {
-      await _channel.invokeMethod<void>('closeDocument', {'docId': doc.docId});
+      await _channel
+          .invokeMethod<void>('closeDocument', {'docId': doc.docId})
+          .timeout(const Duration(seconds: 5));
     } catch (_) {}
+  }
+
+  Future<String?> _findLinuxExecutable(String name) async {
+    final dirs = <String>[
+      ...(Platform.environment['PATH'] ?? '').split(':'),
+      '/usr/bin',
+      '/usr/local/bin',
+    ];
+    final seen = <String>{};
+    for (final dir in dirs) {
+      if (dir.isEmpty || !seen.add(dir)) continue;
+      final candidate = p.join(dir, name);
+      if (await File(candidate).exists()) {
+        return candidate;
+      }
+    }
+    return null;
   }
 
   Future<String> _detectLinuxCliTool() async {
     if (_cliToolChecked) return _linuxCliTool ?? '';
     _cliToolChecked = true;
-    final pathEnv = Platform.environment['PATH'] ?? '';
-    for (final tool in const ['pdftoppm', 'gs']) {
-      for (final dir in pathEnv.split(':')) {
-        if (dir.isNotEmpty && await File(p.join(dir, tool)).exists()) {
-          _linuxCliTool = tool;
-          return tool;
-        }
-      }
+    final pdftoppm = await _findLinuxExecutable('pdftoppm');
+    _linuxPdfInfoExe = await _findLinuxExecutable('pdfinfo');
+    _linuxGsExe = await _findLinuxExecutable('gs');
+    if (pdftoppm != null) {
+      _linuxCliTool = 'pdftoppm';
+      _linuxCliExe = pdftoppm;
+      return 'pdftoppm';
+    }
+    if (_linuxGsExe != null) {
+      _linuxCliTool = 'gs';
+      _linuxCliExe = _linuxGsExe;
+      return 'gs';
     }
     _linuxCliTool = '';
     return '';
   }
 
-  Future<QuickPeekPdfDocument> _openLinuxCliDocument(String path) async {
+  Future<QuickPeekPdfDocument> openLinuxCliDocument(String path) async {
     final tool = await _detectLinuxCliTool();
     if (tool.isEmpty) {
       throw PlatformException(
@@ -143,59 +183,110 @@ class NativeQuickPeekPdfBackend implements QuickPeekPdfBackend {
     }
 
     var pageCount = 0;
-    if (tool == 'gs') {
-      final res = await Process.run('gs', [
-        '-q',
-        '-dNODISPLAY',
-        '-dNOSAFER',
-        '-c',
-        '(${path.replaceAll(r'\', r'\\').replaceAll('(', r'\(').replaceAll(')', r'\)')}) (r) file runpdfbegin pdfpagecount = quit',
-      ]).timeout(const Duration(seconds: 8));
-      final stderrStr = res.stderr.toString().toLowerCase();
-      if (stderrStr.contains('password') || stderrStr.contains('encrypted')) {
-        throw const QuickPeekPdfPasswordRequiredException();
-      }
-      pageCount = int.tryParse(res.stdout.toString().trim()) ?? 0;
-    } else {
+    var pageSizes = <({double width, double height})>[];
+
+    if (tool == 'pdftoppm' && _linuxPdfInfoExe != null) {
       try {
-        final info = await Process.run('pdfinfo', ['--', path])
+        final info = await Process.run(_linuxPdfInfoExe!, ['--', path])
             .timeout(const Duration(seconds: 6));
         final err = info.stderr.toString().toLowerCase();
         if (err.contains('incorrect password') || err.contains('encrypted')) {
           throw const QuickPeekPdfPasswordRequiredException();
         }
-        final match = RegExp(r'Pages:\s+(\d+)').firstMatch(info.stdout.toString());
+        final out = info.stdout.toString();
+        final match = RegExp(r'Pages:\s+(\d+)').firstMatch(out);
         if (match != null) {
           pageCount = int.tryParse(match.group(1)!) ?? 0;
+        }
+        final sizeMatch =
+            RegExp(r'Page size:\s+([\d.]+)\s*x\s*([\d.]+)').firstMatch(out);
+        if (sizeMatch != null && pageCount > 0) {
+          final w = double.tryParse(sizeMatch.group(1)!) ?? 612.0;
+          final h = double.tryParse(sizeMatch.group(2)!) ?? 792.0;
+          pageSizes = List.generate(
+            pageCount,
+            (_) => (width: w > 1 ? w : 612.0, height: h > 1 ? h : 792.0),
+            growable: false,
+          );
         }
       } catch (e) {
         if (e is QuickPeekPdfPasswordRequiredException) rethrow;
       }
     }
 
+    if (pageCount <= 0 && _linuxGsExe != null) {
+      final res = await Process.run(_linuxGsExe!, [
+        '-q',
+        '-dNODISPLAY',
+        '-dNOSAFER',
+        '-sFNAME=$path',
+        '-c',
+        'FNAME (r) file runpdfbegin pdfpagecount = '
+            '1 1 pdfpagecount 200 min { '
+            'pdfgetpage /MediaBox pget { '
+            'aload pop 3 -1 roll sub abs 3 1 roll sub abs = = '
+            '} { 612 = 792 = } ifelse '
+            '} for quit',
+      ]).timeout(const Duration(seconds: 10));
+      final stderrStr = res.stderr.toString().toLowerCase();
+      if (stderrStr.contains('password') || stderrStr.contains('encrypted')) {
+        throw const QuickPeekPdfPasswordRequiredException();
+      }
+      final lines = res.stdout
+          .toString()
+          .split(RegExp(r'\r?\n'))
+          .map((l) => l.trim())
+          .where((l) => l.isNotEmpty)
+          .toList(growable: false);
+      if (lines.isNotEmpty) {
+        pageCount = int.tryParse(lines.first) ?? 0;
+        if (pageCount > 0) {
+          final parsed = <({double width, double height})>[];
+          for (var i = 1; i + 1 < lines.length && parsed.length < pageCount; i += 2) {
+            final w = double.tryParse(lines[i]) ?? 612.0;
+            final h = double.tryParse(lines[i + 1]) ?? 792.0;
+            parsed.add((
+              width: w > 1 ? w : 612.0,
+              height: h > 1 ? h : 792.0,
+            ));
+          }
+          final fallback =
+              parsed.isNotEmpty ? parsed.first : (width: 612.0, height: 792.0);
+          while (parsed.length < pageCount) {
+            parsed.add(fallback);
+          }
+          pageSizes = parsed;
+        }
+      }
+    }
+
     if (pageCount <= 0) {
       pageCount = 1;
+    }
+    if (pageSizes.length != pageCount) {
+      pageSizes = List.generate(
+        pageCount,
+        (_) => (width: 612.0, height: 792.0),
+        growable: false,
+      );
     }
     return QuickPeekPdfDocument(
       docId: ++_cliDocCounter,
       pageCount: pageCount,
-      pageSizes: List.generate(
-        pageCount,
-        (_) => (width: 612.0, height: 792.0),
-        growable: false,
-      ),
+      pageSizes: pageSizes,
       isCliBackend: true,
       localPath: path,
     );
   }
 
-  Future<Uint8List?> _renderLinuxCliPage(
+  Future<Uint8List?> renderLinuxCliPage(
     String pdfPath,
     int pageIndex,
     int targetWidthPx,
   ) async {
     final tool = await _detectLinuxCliTool();
-    if (tool.isEmpty) return null;
+    final exe = _linuxCliExe;
+    if (tool.isEmpty || exe == null) return null;
 
     final pageNum = pageIndex + 1;
     final tmpDir = Directory(
@@ -211,7 +302,7 @@ class NativeQuickPeekPdfBackend implements QuickPeekPdfBackend {
     try {
       final ProcessResult res;
       if (tool == 'pdftoppm') {
-        res = await Process.run('pdftoppm', [
+        res = await Process.run(exe, [
           '-png',
           '-f',
           '$pageNum',
@@ -225,10 +316,10 @@ class NativeQuickPeekPdfBackend implements QuickPeekPdfBackend {
           '--',
           pdfPath,
           baseOut,
-        ]).timeout(const Duration(seconds: 12));
+        ]).timeout(const Duration(seconds: 15));
       } else {
         final dpi = (targetWidthPx / 8.5).round().clamp(48, 220);
-        res = await Process.run('gs', [
+        res = await Process.run(exe, [
           '-q',
           '-dNOPAUSE',
           '-dBATCH',
@@ -240,10 +331,11 @@ class NativeQuickPeekPdfBackend implements QuickPeekPdfBackend {
           '-sOutputFile=${outFile.path}',
           '-f',
           pdfPath,
-        ]).timeout(const Duration(seconds: 12));
+        ]).timeout(const Duration(seconds: 15));
       }
       if (res.exitCode != 0 || !await outFile.exists()) return null;
-      return await outFile.readAsBytes();
+      final bytes = await outFile.readAsBytes();
+      return bytes.isEmpty ? null : bytes;
     } catch (_) {
       return null;
     } finally {

@@ -43,6 +43,7 @@ class QuickPeekVideoManager(
         var bufferedPercent: Int = 0
         var width: Int = 0
         var height: Int = 0
+        var lastError: String? = null
         var disposed: Boolean = false
     }
 
@@ -84,6 +85,22 @@ class QuickPeekVideoManager(
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
         eventSink = events
+        if (events != null && !managerDisposed) {
+            for (inst in players.values) {
+                if (inst.disposed) continue
+                val err = inst.lastError
+                if (err != null) {
+                    emitError(inst.id, err)
+                } else if (inst.prepared) {
+                    val state = try {
+                        if (inst.mediaPlayer.isPlaying) "playing" else "ready"
+                    } catch (_: Throwable) {
+                        "ready"
+                    }
+                    emitEvent(inst, state)
+                }
+            }
+        }
     }
 
     override fun onCancel(arguments: Any?) {
@@ -242,7 +259,9 @@ class QuickPeekVideoManager(
                 }
             }
             mp.setOnErrorListener { _, what, extra ->
-                emitError(inst.id, "MediaPlayer error ($what/$extra)")
+                val msg = "MediaPlayer error ($what/$extra)"
+                inst.lastError = msg
+                emitError(inst.id, msg)
                 true
             }
             mp.setOnPreparedListener { player ->
@@ -281,7 +300,7 @@ class QuickPeekVideoManager(
 
     private fun emitEvent(inst: PlayerInstance, state: String) {
         if (managerDisposed || inst.disposed) return
-        val sink = eventSink ?: return
+        if (eventSink == null) return
         val duration = try {
             if (inst.prepared) inst.mediaPlayer.duration.coerceAtLeast(0) else 0
         } catch (_: Throwable) {
@@ -294,6 +313,8 @@ class QuickPeekVideoManager(
         }
         val bufferedMs = if (duration > 0) (duration * inst.bufferedPercent) / 100 else 0
         mainHandler.post {
+            if (managerDisposed || inst.disposed) return@post
+            val sink = eventSink ?: return@post
             try {
                 sink.success(
                     mapOf(
@@ -313,8 +334,10 @@ class QuickPeekVideoManager(
 
     private fun emitError(playerId: Int, message: String) {
         if (managerDisposed) return
-        val sink = eventSink ?: return
+        if (eventSink == null) return
         mainHandler.post {
+            if (managerDisposed) return@post
+            val sink = eventSink ?: return@post
             try {
                 sink.success(
                     mapOf(

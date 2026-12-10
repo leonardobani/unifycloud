@@ -205,20 +205,42 @@ class QuickPeekVideoController extends ValueNotifier<QuickPeekVideoState> {
     required this.rcloneService,
     required this.fileOpenerService,
     required this.platform,
+    this.createTimeout = const Duration(seconds: 15),
+    this.startupStallTimeout = const Duration(seconds: 20),
   }) : super(const QuickPeekVideoState());
 
   final QuickPeekEntry entry;
   final RcloneService rcloneService;
   final FileOpenerService fileOpenerService;
   final QuickPeekVideoPlatform platform;
+  final Duration createTimeout;
+  final Duration startupStallTimeout;
 
   int? _playerId;
   String? _streamId;
   StreamSubscription<Map<String, dynamic>>? _eventSub;
+  final List<Map<String, dynamic>> _pendingEvents = [];
+  Timer? _startupTimer;
   bool _disposed = false;
 
   Future<void> initialize({bool autoPlay = true}) async {
     if (_disposed) return;
+    _startupTimer?.cancel();
+    _startupTimer = null;
+    await _eventSub?.cancel();
+    _eventSub = null;
+    _pendingEvents.clear();
+    if (_playerId != null) {
+      final oldId = _playerId!;
+      _playerId = null;
+      unawaited(platform.disposePlayer(oldId));
+    }
+    if (_streamId != null) {
+      final oldStream = _streamId!;
+      _streamId = null;
+      unawaited(rcloneService.stopMediaStream(oldStream));
+    }
+
     value = const QuickPeekVideoState();
 
     try {
@@ -258,7 +280,7 @@ class QuickPeekVideoController extends ValueNotifier<QuickPeekVideoState> {
             if (entry.sharedItem!.resourceKey != null)
               'resource_key': entry.sharedItem!.resourceKey,
           },
-        });
+        }).timeout(createTimeout);
         if (_disposed) {
           unawaited(rcloneService.stopMediaStream(streamInfo.streamId));
           return;
@@ -278,7 +300,16 @@ class QuickPeekVideoController extends ValueNotifier<QuickPeekVideoState> {
         return;
       }
 
-      final created = await platform.create(uri: mediaUri, autoPlay: autoPlay);
+      // Subscribe BEFORE invoking native create() so fast local files never drop
+      // their initial ready/playing/error event during the EventChannel handshake.
+      _eventSub = platform.events.listen(
+        _handleEvent,
+        onError: (_) {},
+      );
+
+      final created = await platform
+          .create(uri: mediaUri, autoPlay: autoPlay)
+          .timeout(createTimeout);
       if (_disposed) {
         unawaited(platform.disposePlayer(created.playerId));
         return;
@@ -289,7 +320,27 @@ class QuickPeekVideoController extends ValueNotifier<QuickPeekVideoState> {
         sourceLabel: sourceLabel,
       );
 
-      _eventSub = platform.events.listen(_handleEvent);
+      if (_pendingEvents.isNotEmpty) {
+        final buffered = List<Map<String, dynamic>>.from(_pendingEvents);
+        _pendingEvents.clear();
+        for (final ev in buffered) {
+          _handleEvent(ev);
+        }
+      }
+
+      // Guard against codecs/streams that stall forever in initializing state.
+      if (value.status == QuickPeekVideoStatus.initializing &&
+          startupStallTimeout > Duration.zero) {
+        _startupTimer = Timer(startupStallTimeout, () {
+          if (_disposed || value.status != QuickPeekVideoStatus.initializing) {
+            return;
+          }
+          value = value.copyWith(
+            status: QuickPeekVideoStatus.error,
+            errorMessage: 'Timed out starting video playback',
+          );
+        });
+      }
     } on PlatformException catch (e) {
       if (_disposed) return;
       if (e.code == 'UNAVAILABLE') {
@@ -306,6 +357,12 @@ class QuickPeekVideoController extends ValueNotifier<QuickPeekVideoState> {
     } on MissingPluginException {
       if (_disposed) return;
       value = value.copyWith(status: QuickPeekVideoStatus.unavailable);
+    } on TimeoutException {
+      if (_disposed) return;
+      value = value.copyWith(
+        status: QuickPeekVideoStatus.error,
+        errorMessage: 'Timed out initializing video player',
+      );
     } catch (e) {
       if (_disposed) return;
       value = value.copyWith(
@@ -316,7 +373,13 @@ class QuickPeekVideoController extends ValueNotifier<QuickPeekVideoState> {
   }
 
   void _handleEvent(Map<String, dynamic> event) {
-    if (_disposed || _playerId == null) return;
+    if (_disposed) return;
+    if (_playerId == null) {
+      if (_pendingEvents.length < 32) {
+        _pendingEvents.add(event);
+      }
+      return;
+    }
     final pid = (event['playerId'] as num?)?.toInt();
     if (pid != _playerId) return;
 
@@ -337,6 +400,11 @@ class QuickPeekVideoController extends ValueNotifier<QuickPeekVideoState> {
       'error' => QuickPeekVideoStatus.error,
       _ => value.status,
     };
+
+    if (nextStatus != QuickPeekVideoStatus.initializing) {
+      _startupTimer?.cancel();
+      _startupTimer = null;
+    }
 
     value = value.copyWith(
       status: nextStatus,
@@ -419,6 +487,9 @@ class QuickPeekVideoController extends ValueNotifier<QuickPeekVideoState> {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _startupTimer?.cancel();
+    _startupTimer = null;
+    _pendingEvents.clear();
     unawaited(_eventSub?.cancel());
     _eventSub = null;
     final pid = _playerId;

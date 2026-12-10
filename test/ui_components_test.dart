@@ -218,7 +218,7 @@ void main() {
             favoritesProvider.overrideWith(() => favs),
             fileExplorerProvider.overrideWith(() => explorer),
             settingsProvider.overrideWith(
-              () => _ExternalOpenSettingsNotifier(),
+              _ExternalOpenSettingsNotifier.new,
             ),
           ],
           child: MaterialApp.router(
