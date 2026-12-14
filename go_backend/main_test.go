@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/rclone/rclone/fs/accounting"
+	"github.com/rclone/rclone/fs/config/obscure"
 	"github.com/rclone/rclone/fs/rc"
 )
 
@@ -1845,6 +1846,101 @@ func TestMemorySafety_ConcurrentConfigStatsDeleteAndIncrementalSearch(t *testing
 		t.Fatalf("Stat failed on bisync workdir: %v", err)
 	} else if fi.Mode().Perm() != 0700 {
 		t.Errorf("Expected bisync workdir permissions 0700, got %04o", fi.Mode().Perm())
+	}
+}
+
+func TestDeleteFileInternal_CryptFoldersAndLocalSymlinks(t *testing.T) {
+	InitRcloneInternal("")
+	tmpDir := t.TempDir()
+
+	// 1. Crypt remote: deleting empty & non-empty folders must succeed via List+Purge fallback
+	rawVaultDir := filepath.Join(tmpDir, "raw_vault")
+	_ = os.MkdirAll(rawVaultDir, 0755)
+
+	baseOpts, _ := json.Marshal(map[string]string{"root": rawVaultDir})
+	if resp := SetRemoteConfigInternal("del_base", "local", string(baseOpts)); !resp.Success {
+		t.Fatalf("SetRemoteConfigInternal del_base failed: %s", resp.Error)
+	}
+	defer DeleteRemoteInternal("del_base")
+
+	obscuredPw, err := obscure.Obscure("super-secret-pass")
+	if err != nil {
+		t.Fatalf("obscure password failed: %v", err)
+	}
+	cryptOpts, _ := json.Marshal(map[string]string{
+		"remote":                  "del_base:",
+		"filename_encryption":     "standard",
+		"directory_name_encryption": "true",
+		"password":                obscuredPw,
+	})
+	if resp := SetRemoteConfigInternal("del_vault", "crypt", string(cryptOpts)); !resp.Success {
+		t.Fatalf("SetRemoteConfigInternal del_vault failed: %s", resp.Error)
+	}
+	defer DeleteRemoteInternal("del_vault")
+
+	if resp := MakeDirInternal("del_vault", "EmptyFolder"); !resp.Success {
+		t.Fatalf("MakeDirInternal EmptyFolder failed: %s", resp.Error)
+	}
+	if resp := MakeDirInternal("del_vault", "NonEmptyFolder"); !resp.Success {
+		t.Fatalf("MakeDirInternal NonEmptyFolder failed: %s", resp.Error)
+	}
+	srcFile := filepath.Join(tmpDir, "secret.txt")
+	_ = os.WriteFile(srcFile, []byte("top secret"), 0644)
+	if resp := CopyFileInternal("", srcFile, "del_vault", "NonEmptyFolder/secret.txt"); !resp.Success {
+		t.Fatalf("CopyFileInternal into crypt folder failed: %s", resp.Error)
+	}
+
+	if resp := DeleteFileInternal("del_vault", "EmptyFolder"); !resp.Success {
+		t.Fatalf("DeleteFileInternal on crypt EmptyFolder failed: %s", resp.Error)
+	}
+	if resp := DeleteFileInternal("del_vault", "NonEmptyFolder"); !resp.Success {
+		t.Fatalf("DeleteFileInternal on crypt NonEmptyFolder failed: %s", resp.Error)
+	}
+	if resp := DeleteFileInternal("del_vault", "DoesNotExist"); resp.Success {
+		t.Errorf("Expected DeleteFileInternal on nonexistent crypt path to fail")
+	}
+
+	// 2. Local remote: deleting symlinks removes ONLY the symlink, preserving targets
+	localRoot := filepath.Join(tmpDir, "local_root")
+	targetDir := filepath.Join(tmpDir, "target_dir")
+	_ = os.MkdirAll(localRoot, 0755)
+	_ = os.MkdirAll(targetDir, 0755)
+	targetFile := filepath.Join(targetDir, "keep_me.txt")
+	_ = os.WriteFile(targetFile, []byte("must survive"), 0644)
+
+	fileLink := filepath.Join(localRoot, "link_to_file.txt")
+	dirLink := filepath.Join(localRoot, "link_to_dir")
+	if err := os.Symlink(targetFile, fileLink); err != nil {
+		t.Skipf("Skipping symlink delete test: %v", err)
+	}
+	if err := os.Symlink(targetDir, dirLink); err != nil {
+		t.Skipf("Skipping dir symlink delete test: %v", err)
+	}
+
+	localOpts, _ := json.Marshal(map[string]string{"root": localRoot})
+	if resp := SetRemoteConfigInternal("del_local", "local", string(localOpts)); !resp.Success {
+		t.Fatalf("SetRemoteConfigInternal del_local failed: %s", resp.Error)
+	}
+	defer DeleteRemoteInternal("del_local")
+
+	if resp := DeleteFileInternal("del_local", "link_to_file.txt"); !resp.Success {
+		t.Fatalf("DeleteFileInternal on file symlink failed: %s", resp.Error)
+	}
+	if _, err := os.Lstat(fileLink); !os.IsNotExist(err) {
+		t.Errorf("Expected file symlink to be removed")
+	}
+	if _, err := os.Stat(targetFile); err != nil {
+		t.Errorf("Expected symlink target file to remain intact: %v", err)
+	}
+
+	if resp := DeleteFileInternal("del_local", "link_to_dir"); !resp.Success {
+		t.Fatalf("DeleteFileInternal on dir symlink failed: %s", resp.Error)
+	}
+	if _, err := os.Lstat(dirLink); !os.IsNotExist(err) {
+		t.Errorf("Expected dir symlink to be removed")
+	}
+	if _, err := os.Stat(targetFile); err != nil {
+		t.Errorf("Expected file inside symlinked target dir to remain intact: %v", err)
 	}
 }
 

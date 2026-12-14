@@ -84,7 +84,6 @@ enum QuickPeekQualityMode {
 enum QuickPeekMediaType {
   photos,
   videos,
-  pdfs,
 }
 
 /// Controls where eligible Google Workspace & Microsoft Office documents (and
@@ -115,7 +114,6 @@ class AppSettings {
   static const Set<QuickPeekMediaType> defaultQuickPeekEnabledTypes = {
     QuickPeekMediaType.photos,
     QuickPeekMediaType.videos,
-    QuickPeekMediaType.pdfs,
   };
 
   const AppSettings({
@@ -160,7 +158,6 @@ class AppSettings {
             (photoQuickPeekEnabled == false
                 ? const <QuickPeekMediaType>{
                     QuickPeekMediaType.videos,
-                    QuickPeekMediaType.pdfs,
                   }
                 : defaultQuickPeekEnabledTypes);
 
@@ -234,7 +231,6 @@ class AppSettings {
       // Legacy migration: users who previously turned off Photo QuickPeek keep photos off.
       quickPeekEnabledTypes = const <QuickPeekMediaType>{
         QuickPeekMediaType.videos,
-        QuickPeekMediaType.pdfs,
       };
     }
 
@@ -387,10 +383,6 @@ class AppSettings {
   /// Whether tapping supported videos opens them in QuickPeek.
   bool get videoQuickPeekEnabled =>
       quickPeekEnabledTypes.contains(QuickPeekMediaType.videos);
-
-  /// Whether tapping PDFs opens them in QuickPeek.
-  bool get pdfQuickPeekEnabled =>
-      quickPeekEnabledTypes.contains(QuickPeekMediaType.pdfs);
 
   /// Whether native web apps are enabled for cloud accounts and Shared with me.
   bool get openInNativeWebApps => nativeWebAppMode != NativeWebAppMode.off;

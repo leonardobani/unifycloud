@@ -363,7 +363,7 @@ class FileOpenerService {
     return mime.startsWith('video/');
   }
 
-  /// Classifies [item] into its [QuickPeekMediaType] (photos, videos, or pdfs),
+  /// Classifies [item] into its [QuickPeekMediaType] (photos or videos),
   /// or returns `null` if QuickPeek does not handle this file type.
   static QuickPeekMediaType? classifyQuickPeekMedia(
     CloudItem item, {
@@ -377,9 +377,6 @@ class FileOpenerService {
     }
     if (isQuickPeekVideo(item)) {
       return QuickPeekMediaType.videos;
-    }
-    if (isPdf(item)) {
-      return QuickPeekMediaType.pdfs;
     }
     return null;
   }

@@ -278,11 +278,8 @@ class QuickPeekLoader {
     for (final idx in targetIndices) {
       if (_disposed) return;
       final neighbor = entries[idx];
-      // Never speculatively fetch video/PDF or decrypt Crypt vault photos.
-      if (neighbor.isVideo ||
-          neighbor.isPdf ||
-          neighbor.isCryptVault ||
-          neighbor.isLocal) {
+      // Never speculatively fetch videos or decrypt Crypt vault photos.
+      if (neighbor.isVideo || neighbor.isCryptVault || neighbor.isLocal) {
         continue;
       }
 

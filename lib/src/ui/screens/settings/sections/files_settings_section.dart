@@ -153,17 +153,6 @@ class FilesSettingsSection extends ConsumerWidget {
                               selected,
                             ),
                       ),
-                      FilterChip(
-                        key: const ValueKey('settings_quick_peek_chip_pdfs'),
-                        avatar: const Icon(Icons.picture_as_pdf_outlined, size: 16),
-                        label: Text(l10n.quickPeekTypePdfs),
-                        selected: settings.pdfQuickPeekEnabled,
-                        onSelected: (selected) => notifier
-                            .toggleQuickPeekMediaType(
-                              QuickPeekMediaType.pdfs,
-                              selected,
-                            ),
-                      ),
                     ],
                   ),
                 ),

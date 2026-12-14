@@ -14,6 +14,7 @@ import '../services/directory_cache_service.dart';
 import '../services/file_opener_service.dart';
 import '../services/notification_service.dart';
 import '../services/rclone_service.dart';
+import 'favorites_provider.dart';
 import 'settings_provider.dart';
 import 'transfer_provider.dart';
 
@@ -822,39 +823,70 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
     );
   }
 
-  /// Deletes all currently selected items in batch.
-  Future<void> deleteSelected() async {
+  /// Deletes one or more [items] from the current remote, resolving canonical paths,
+  /// pruning stale pinned favorites, and refreshing even if a batch partially fails.
+  Future<void> deleteItems(
+    List<CloudItem> items, {
+    bool clearSelectionAfter = false,
+  }) async {
     final remote = state.currentRemote;
     if (remote == null || state.isSharedMode) return;
+    if (items.isEmpty) return;
 
-    final itemsToDelete = state.selectedItems;
-    if (itemsToDelete.isEmpty) return;
-
+    final currentPath = state.currentPath;
     state = state.copyWith(isLoading: true);
+    var deletedAny = false;
     try {
-      for (final item in itemsToDelete) {
-        await _rcloneService.deleteFile(remote: remote, filePath: item.path);
+      for (final item in items) {
+        final canonicalPath = resolveRemoteItemPath(item.path, currentPath);
+        await _rcloneService.deleteFile(remote: remote, filePath: canonicalPath);
+        deletedAny = true;
         if (!ref.mounted) return;
         if (item.isDir) {
-          _cache.invalidateSubtree(remote, item.path);
+          _cache.invalidateSubtree(remote, canonicalPath);
         }
+        try {
+          await ref.read(favoritesProvider.notifier).removeByPathOrSubtree(
+                remote,
+                canonicalPath,
+                isDir: item.isDir,
+              );
+        } catch (_) {}
       }
       if (!ref.mounted) return;
-      _cache.invalidateDirectory(remote, state.currentPath);
-      clearSelection();
+      _cache.invalidateDirectory(remote, currentPath);
+      if (clearSelectionAfter) {
+        clearSelection();
+      }
       await refresh();
     } catch (e, stack) {
       if (ref.mounted) {
-        state = state.copyWith(isLoading: false, error: e.toString());
-        _notifyExplorerError(
-          remote: remote,
-          error: e,
-          stackTrace: stack,
-          isBatchDelete: true,
-        );
+        if (deletedAny) {
+          _cache.invalidateDirectory(remote, currentPath);
+          if (clearSelectionAfter) {
+            clearSelection();
+          }
+          try {
+            await refresh();
+          } catch (_) {}
+        }
+        if (ref.mounted) {
+          state = state.copyWith(isLoading: false, error: e.toString());
+          _notifyExplorerError(
+            remote: remote,
+            error: e,
+            stackTrace: stack,
+            isBatchDelete: items.length > 1 || clearSelectionAfter,
+          );
+        }
       }
       rethrow;
     }
+  }
+
+  /// Deletes all currently selected items in batch.
+  Future<void> deleteSelected() async {
+    await deleteItems(state.selectedItems, clearSelectionAfter: true);
   }
 
   void _notifyExplorerError({
@@ -925,30 +957,7 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
 
   /// Deletes a file or directory.
   Future<void> deleteItem(CloudItem item) async {
-    final remote = state.currentRemote;
-    if (remote == null || state.isSharedMode) return;
-
-    state = state.copyWith(isLoading: true);
-    try {
-      await _rcloneService.deleteFile(remote: remote, filePath: item.path);
-      if (!ref.mounted) return;
-      _cache.invalidateDirectory(remote, state.currentPath);
-      if (item.isDir) {
-        _cache.invalidateSubtree(remote, item.path);
-      }
-      await refresh();
-    } catch (e, stack) {
-      if (ref.mounted) {
-        state = state.copyWith(isLoading: false, error: e.toString());
-        _notifyExplorerError(
-          remote: remote,
-          error: e,
-          stackTrace: stack,
-          isBatchDelete: false,
-        );
-      }
-      rethrow;
-    }
+    await deleteItems([item]);
   }
 
   /// Atomically renames a file or directory using server-side `MoveItem`.

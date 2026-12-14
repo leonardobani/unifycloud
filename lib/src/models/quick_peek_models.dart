@@ -124,7 +124,6 @@ class PhotoQuickPeekEntry {
   final String? displaySourceName;
 
   bool get isVideo => mediaType == QuickPeekMediaType.videos;
-  bool get isPdf => mediaType == QuickPeekMediaType.pdfs;
   bool get isPhoto => mediaType == QuickPeekMediaType.photos;
 
   bool get isShared =>

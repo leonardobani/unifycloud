@@ -10,7 +10,6 @@ import '../../models/cloud_models.dart';
 import '../../models/device_mount.dart';
 import '../../models/favorite_item.dart';
 import '../../models/quick_peek_models.dart';
-import '../../models/settings_models.dart';
 import '../../models/shared_models.dart';
 import '../../providers/cloud_accounts_provider.dart';
 import '../../providers/device_mounts_provider.dart';
@@ -18,15 +17,16 @@ import '../../providers/favorites_provider.dart';
 import '../../providers/file_explorer_provider.dart';
 import '../../providers/search_provider.dart';
 import '../../providers/settings_provider.dart';
+import '../../services/directory_cache_service.dart';
 import '../../services/file_opener_service.dart';
 import '../../services/local_cloud_doc_service.dart';
+import '../../services/rclone_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/expandable_error_box.dart';
 import '../widgets/file_type_icon.dart';
 import '../widgets/open_cloud_link_dialog.dart';
 import '../widgets/unify_cloud_logo.dart';
 import 'add_cloud_screen.dart';
-import 'pdf_quick_peek_screen.dart';
 import 'photo_quick_peek_screen.dart';
 
 /// Home screen showing the aggregated storage overview and list of connected cloud providers.
@@ -957,9 +957,7 @@ class _PinnedFavoritesCard extends ConsumerWidget {
         final entry =
             PhotoQuickPeekEntry.fromSharedItem(sharedItem: sharedItem);
         unawaited(
-          sharedType == QuickPeekMediaType.pdfs
-              ? PdfQuickPeekScreen.open(context, entry: entry)
-              : PhotoQuickPeekScreen.open(context, entries: [entry]),
+          PhotoQuickPeekScreen.open(context, entries: [entry]),
         );
         return;
       }
@@ -993,9 +991,32 @@ class _PinnedFavoritesCard extends ConsumerWidget {
           isLocal: isLocal,
         );
         unawaited(
-          mediaType == QuickPeekMediaType.pdfs
-              ? PdfQuickPeekScreen.open(context, entry: entry)
-              : PhotoQuickPeekScreen.open(context, entries: [entry]),
+          PhotoQuickPeekScreen.open(
+            context,
+            entries: [entry],
+            onDeleteEntry: (deleted) async {
+              await ref.read(rcloneServiceProvider).deleteFile(
+                    remote: deleted.remote,
+                    filePath: deleted.canonicalPath,
+                  );
+              final parentDir = p.posix.dirname(deleted.canonicalPath);
+              final normalizedParent =
+                  (parentDir == '.' || parentDir == '/') ? '' : parentDir;
+              ref
+                  .read(directoryCacheServiceProvider)
+                  .invalidateDirectory(deleted.remote, normalizedParent);
+              await ref.read(favoritesProvider.notifier).removeByPathOrSubtree(
+                    deleted.remote,
+                    deleted.canonicalPath,
+                    isDir: deleted.item.isDir,
+                  );
+              final explorer = ref.read(fileExplorerProvider);
+              if (explorer.currentRemote == deleted.remote &&
+                  explorer.currentPath == normalizedParent) {
+                unawaited(ref.read(fileExplorerProvider.notifier).refresh());
+              }
+            },
+          ),
         );
         return;
       }

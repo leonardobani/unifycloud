@@ -26,7 +26,6 @@ import '../../services/rclone_service.dart';
 import '../../services/storage_permission_service.dart';
 import '../../services/thumbnail_service.dart';
 import '../../utils/url_utils.dart';
-import '../screens/pdf_quick_peek_screen.dart';
 import '../screens/photo_quick_peek_screen.dart';
 import '../theme/app_theme.dart';
 import 'adaptive_draggable.dart';
@@ -306,9 +305,12 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
     }
   }
 
-  void _handleBatchDelete(FileExplorerState state) async {
+  Future<void> _confirmAndDeleteItems(
+    FileExplorerState state,
+    List<CloudItem> items, {
+    required bool clearSelectionAfter,
+  }) async {
     final l10n = context.l10n;
-    final items = state.selectedItems;
     if (items.isEmpty) return;
 
     final confirmDelete = ref.read(settingsProvider).confirmDelete;
@@ -347,8 +349,34 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
     }
 
     if (shouldDelete && mounted) {
+      final srcRemote = state.currentRemote ?? '';
+      final srcPath = state.currentPath;
       try {
-        await ref.read(widget.provider.notifier).deleteSelected();
+        if (clearSelectionAfter) {
+          await ref.read(widget.provider.notifier).deleteSelected();
+        } else if (items.length == 1) {
+          await ref.read(widget.provider.notifier).deleteItem(items.first);
+        } else {
+          await ref.read(widget.provider.notifier).deleteItems(items);
+        }
+        if (mounted &&
+            widget.oppositeProvider != null &&
+            srcRemote.isNotEmpty) {
+          final opp = ref.read(widget.oppositeProvider!);
+          if (opp.currentRemote == srcRemote) {
+            final oppPath = opp.currentPath;
+            final shouldRefreshOpp = oppPath == srcPath ||
+                items.any((it) {
+                  if (!it.isDir) return false;
+                  final deletedPath = resolveRemoteItemPath(it.path, srcPath);
+                  return oppPath == deletedPath ||
+                      oppPath.startsWith('$deletedPath/');
+                });
+            if (shouldRefreshOpp) {
+              await ref.read(widget.oppositeProvider!.notifier).refresh();
+            }
+          }
+        }
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -368,6 +396,16 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
         }
       }
     }
+  }
+
+  void _handleBatchDelete(FileExplorerState state) {
+    unawaited(
+      _confirmAndDeleteItems(
+        state,
+        state.selectedItems,
+        clearSelectionAfter: true,
+      ),
+    );
   }
 
   String _sortModeLabel(FileSortMode mode, AppLocalizations l10n) {
@@ -2711,7 +2749,13 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
       case 'info':
         _showItemInfoDialog(context, item);
       case 'delete':
-        _handleBatchDelete(state.copyWith(selectedPaths: {item.path}));
+        unawaited(
+          _confirmAndDeleteItems(
+            state,
+            [item],
+            clearSelectionAfter: false,
+          ),
+        );
     }
   }
 
@@ -3110,31 +3154,6 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
             }
           : null;
 
-      if (mediaType == QuickPeekMediaType.pdfs) {
-        final pdfEntry = PhotoQuickPeekEntry.fromCloudItem(
-          item: item,
-          remote: currentRemote,
-          currentPath: state.currentPath,
-          remoteType: remoteType,
-          displaySourceName: displaySource,
-          isLocal: isLocal,
-        );
-        unawaited(
-          PdfQuickPeekScreen.open(
-            context,
-            entry: pdfEntry,
-            enableCopyToClipboard: true,
-            oppositeRemoteName:
-                hasWritableOpposite ? oppositeState.currentRemote : null,
-            onCopyToOppositePane: copyOppositeCb,
-            onDeleteEntry: (entry) async {
-              await ref.read(widget.provider.notifier).deleteItem(entry.item);
-            },
-          ),
-        );
-        return;
-      }
-
       // Unified Google Photos-style Photo + Video carousel for the current folder only
       final folderMedia = visibleItems.where((candidate) {
         final t = FileOpenerService.classifyQuickPeekMedia(
@@ -3240,18 +3259,6 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
         FileOpenerService.classifyQuickPeekSharedMedia(normalizedTarget);
     if (mediaType != null &&
         settings.quickPeekEnabledTypes.contains(mediaType)) {
-      if (mediaType == QuickPeekMediaType.pdfs) {
-        unawaited(
-          PdfQuickPeekScreen.open(
-            context,
-            entry: PhotoQuickPeekEntry.fromSharedItem(
-              sharedItem: normalizedTarget,
-            ),
-          ),
-        );
-        return;
-      }
-
       final folderMedia = visibleItems.map(normalizeType).where((candidate) {
         final t = FileOpenerService.classifyQuickPeekSharedMedia(candidate);
         return (t == QuickPeekMediaType.photos ||

@@ -891,7 +891,6 @@
   "quickPeekViewerDesc": "Choisissez les types de fichiers à ouvrir dans la visionneuse instantanée d'UnifyCloud au lieu d'applications externes.",
   "quickPeekTypePhotos": "Photos",
   "quickPeekTypeVideos": "Vidéos",
-  "quickPeekTypePdfs": "PDF",
   "quickPeekDisabledSummary": "Désactivé (toujours utiliser des apps externes)",
   "quickPeekVideoUnavailableTitle": "Lecture vidéo intégrée indisponible",
   "quickPeekVideoUnavailableDesc": "Ouvrez cette vidéo dans votre lecteur système ou téléchargez-la sur votre appareil.",
@@ -900,12 +899,5 @@
   "quickPeekVideoMute": "Couper le son",
   "quickPeekVideoUnmute": "Rétablir le son",
   "quickPeekDurationLabel": "Durée",
-  "quickPeekPlaybackLabel": "Lecture",
-  "quickPeekPdfPagesLabel": "Pages",
-  "quickPeekPdfPageIndicator": "Page {current} / {total}",
-  "quickPeekPdfJumpTitle": "Aller à la page",
-  "quickPeekPdfJumpHint": "Numéro de page (1–{total})",
-  "quickPeekPdfPasswordTitle": "PDF protégé par mot de passe",
-  "quickPeekPdfPasswordDesc": "Ce PDF est chiffré. Ouvrez-le dans votre lecteur PDF externe pour le déverrouiller.",
-  "quickPeekPdfUnavailableTitle": "Aperçu PDF indisponible"
+  "quickPeekPlaybackLabel": "Lecture"
 }

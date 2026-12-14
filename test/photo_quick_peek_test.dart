@@ -889,7 +889,7 @@ void main() {
       );
       expect(
         find.byKey(const ValueKey('settings_quick_peek_chip_pdfs')),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
         find.byKey(const ValueKey('settings_quick_peek_quality_dropdown')),

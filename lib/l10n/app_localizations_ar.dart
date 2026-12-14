@@ -3160,9 +3160,6 @@ class AppLocalizationsAr extends AppLocalizations {
   String get quickPeekTypeVideos => 'الفيديوهات';
 
   @override
-  String get quickPeekTypePdfs => 'ملفات PDF';
-
-  @override
   String get quickPeekDisabledSummary =>
       'معطّل (استخدام التطبيقات الخارجية دائماً)';
 
@@ -3191,30 +3188,4 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get quickPeekPlaybackLabel => 'التشغيل';
-
-  @override
-  String get quickPeekPdfPagesLabel => 'الصفحات';
-
-  @override
-  String quickPeekPdfPageIndicator(int current, int total) {
-    return 'صفحة $current / $total';
-  }
-
-  @override
-  String get quickPeekPdfJumpTitle => 'الانتقال إلى صفحة';
-
-  @override
-  String quickPeekPdfJumpHint(int total) {
-    return 'أدخل رقم الصفحة (1–$total)';
-  }
-
-  @override
-  String get quickPeekPdfPasswordTitle => 'ملف PDF محمي بكلمة مرور';
-
-  @override
-  String get quickPeekPdfPasswordDesc =>
-      'هذا الملف مشفر. افتحه في عارض PDF الخارجي لفك قفله وقراءته.';
-
-  @override
-  String get quickPeekPdfUnavailableTitle => 'معاينة PDF غير متاحة';
 }

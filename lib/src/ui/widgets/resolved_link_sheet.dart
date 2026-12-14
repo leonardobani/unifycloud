@@ -12,7 +12,6 @@ import '../../providers/favorites_provider.dart';
 import '../../providers/transfer_provider.dart';
 import '../../services/file_opener_service.dart';
 import '../../utils/url_utils.dart';
-import '../screens/pdf_quick_peek_screen.dart';
 import '../screens/photo_quick_peek_screen.dart';
 import '../theme/app_theme.dart';
 import 'file_thumbnail.dart';
@@ -208,22 +207,16 @@ class ResolvedLinkSheet extends ConsumerWidget {
                       sourceKind: QuickPeekSourceKind.resolvedLink,
                     );
                     unawaited(
-                      quickPeekType == QuickPeekMediaType.pdfs
-                          ? PdfQuickPeekScreen.open(
-                              parentContext,
-                              entry: entry,
-                            )
-                          : PhotoQuickPeekScreen.open(
-                              parentContext,
-                              entries: [entry],
-                            ),
+                      PhotoQuickPeekScreen.open(
+                        parentContext,
+                        entries: [entry],
+                      ),
                     );
                   },
                   icon: Icon(
                     switch (quickPeekType) {
                       QuickPeekMediaType.photos => Icons.photo_outlined,
                       QuickPeekMediaType.videos => Icons.play_circle_outline_rounded,
-                      QuickPeekMediaType.pdfs => Icons.picture_as_pdf_outlined,
                     },
                     size: 18,
                   ),

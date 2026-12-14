@@ -167,6 +167,29 @@ class FavoritesNotifier extends Notifier<List<FavoriteItem>> {
     }
   }
 
+  /// Removes pinned items matching [remote] and canonical [path], and when [isDir]
+  /// is true also removes any pinned descendants under that folder.
+  Future<void> removeByPathOrSubtree(
+    String remote,
+    String path, {
+    bool isDir = false,
+  }) async {
+    final cleanRemote = remote.trim();
+    final cleanPath = canonicalPath(path);
+    if (cleanRemote.isEmpty || cleanPath.isEmpty) return;
+
+    final updated = state.where((fav) {
+      if (fav.isShared || fav.remote != cleanRemote) return true;
+      final favPath = canonicalPath(fav.path);
+      if (favPath == cleanPath) return false;
+      if (isDir && favPath.startsWith('$cleanPath/')) return false;
+      return true;
+    }).toList();
+    if (updated.length != state.length) {
+      await _persist(updated);
+    }
+  }
+
   /// Removes all pinned items belonging to a disconnected [remote] (including shared pins).
   Future<void> removeByRemote(String remote) async {
     final base = SharedRemoteKey.baseRemote(remote);

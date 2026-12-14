@@ -23,7 +23,6 @@ import '../../services/directory_cache_service.dart';
 import '../../services/file_opener_service.dart';
 import '../../services/rclone_service.dart';
 import '../../utils/url_utils.dart';
-import '../screens/pdf_quick_peek_screen.dart';
 import '../screens/photo_quick_peek_screen.dart';
 import '../screens/settings/settings_shared_widgets.dart';
 import '../theme/app_theme.dart';
@@ -471,23 +470,13 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
         if (sharedType != null &&
             settings.quickPeekEnabledTypes.contains(sharedType)) {
           final entry = PhotoQuickPeekEntry.fromSharedItem(sharedItem: shared);
-          if (sharedType == QuickPeekMediaType.pdfs) {
-            await PdfQuickPeekScreen.open(
-              context,
-              entry: entry,
-              onOpenContainingFolder: () {
-                unawaited(_openContainingFolder(context, ref, item));
-              },
-            );
-          } else {
-            await PhotoQuickPeekScreen.open(
-              context,
-              entries: [entry],
-              onOpenContainingFolder: () {
-                unawaited(_openContainingFolder(context, ref, item));
-              },
-            );
-          }
+          await PhotoQuickPeekScreen.open(
+            context,
+            entries: [entry],
+            onOpenContainingFolder: () {
+              unawaited(_openContainingFolder(context, ref, item));
+            },
+          );
           return;
         }
       } else {
@@ -514,28 +503,29 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
           final normalizedParent =
               (parentDir == '.' || parentDir == '/') ? '' : parentDir;
           dirCache.invalidateDirectory(deleted.remote, normalizedParent);
+          try {
+            await ref.read(favoritesProvider.notifier).removeByPathOrSubtree(
+                  deleted.remote,
+                  deleted.canonicalPath,
+                  isDir: deleted.item.isDir,
+                );
+          } catch (_) {}
           ref.read(searchProvider.notifier).removeResult(item);
+          final explorer = ref.read(fileExplorerProvider);
+          if (explorer.currentRemote == deleted.remote &&
+              explorer.currentPath == normalizedParent) {
+            unawaited(ref.read(fileExplorerProvider.notifier).refresh());
+          }
         }
 
-        if (mediaType == QuickPeekMediaType.pdfs) {
-          await PdfQuickPeekScreen.open(
-            context,
-            entry: entry,
-            onOpenContainingFolder: () {
-              unawaited(_openContainingFolder(context, ref, item));
-            },
-            onDeleteEntry: onDelete,
-          );
-        } else {
-          await PhotoQuickPeekScreen.open(
-            context,
-            entries: [entry],
-            onOpenContainingFolder: () {
-              unawaited(_openContainingFolder(context, ref, item));
-            },
-            onDeleteEntry: onDelete,
-          );
-        }
+        await PhotoQuickPeekScreen.open(
+          context,
+          entries: [entry],
+          onOpenContainingFolder: () {
+            unawaited(_openContainingFolder(context, ref, item));
+          },
+          onDeleteEntry: onDelete,
+        );
         return;
       }
     }
@@ -607,7 +597,19 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
       if (item.isDir) {
         dirCache.invalidateSubtree(remote, item.path);
       }
+      try {
+        await ref.read(favoritesProvider.notifier).removeByPathOrSubtree(
+              remote,
+              item.path,
+              isDir: item.isDir,
+            );
+      } catch (_) {}
       ref.read(searchProvider.notifier).removeResult(item);
+      final explorer = ref.read(fileExplorerProvider);
+      if (explorer.currentRemote == remote &&
+          explorer.currentPath == normalizedParent) {
+        unawaited(ref.read(fileExplorerProvider.notifier).refresh());
+      }
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(l10n.itemDeletedSuccess)),

@@ -3178,9 +3178,6 @@ class AppLocalizationsPl extends AppLocalizations {
   String get quickPeekTypeVideos => 'Wideo';
 
   @override
-  String get quickPeekTypePdfs => 'PDF';
-
-  @override
   String get quickPeekDisabledSummary =>
       'Wyłączone (zawsze używaj zewnętrznych aplikacji)';
 
@@ -3209,30 +3206,4 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get quickPeekPlaybackLabel => 'Odtwarzanie';
-
-  @override
-  String get quickPeekPdfPagesLabel => 'Strony';
-
-  @override
-  String quickPeekPdfPageIndicator(int current, int total) {
-    return 'Strona $current / $total';
-  }
-
-  @override
-  String get quickPeekPdfJumpTitle => 'Przejdź do strony';
-
-  @override
-  String quickPeekPdfJumpHint(int total) {
-    return 'Wpisz numer strony (1–$total)';
-  }
-
-  @override
-  String get quickPeekPdfPasswordTitle => 'PDF chroniony hasłem';
-
-  @override
-  String get quickPeekPdfPasswordDesc =>
-      'Ten plik PDF jest zaszyfrowany. Otwórz go w zewnętrznej przeglądarce PDF.';
-
-  @override
-  String get quickPeekPdfUnavailableTitle => 'Podgląd PDF niedostępny';
 }

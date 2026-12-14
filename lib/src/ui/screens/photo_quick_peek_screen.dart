@@ -725,6 +725,11 @@ class _PhotoQuickPeekScreenState extends ConsumerState<PhotoQuickPeekScreen> {
 
     setState(() => _isMutating = true);
     try {
+      // Release any active video player and Go range stream BEFORE deleting so
+      // local file handles and upstream streams are closed cleanly first.
+      if (entry.isVideo) {
+        _videoPageKeys[entry.stableKey]?.currentState?.pauseAndRelease();
+      }
       if (widget.onDeleteEntry != null) {
         await widget.onDeleteEntry!(entry);
       } else {
@@ -740,6 +745,8 @@ class _PhotoQuickPeekScreenState extends ConsumerState<PhotoQuickPeekScreen> {
       _decodedDimensions.remove(entry.stableKey);
       _quarterTurns.remove(entry.stableKey);
       _pageKeys.remove(entry.stableKey);
+      _videoPageKeys.remove(entry.stableKey);
+      _videoStates.remove(entry.stableKey);
 
       final removedIndex = _currentIndex;
       _entries.removeAt(removedIndex);
@@ -748,6 +755,8 @@ class _PhotoQuickPeekScreenState extends ConsumerState<PhotoQuickPeekScreen> {
         Navigator.of(context).pop();
         return;
       }
+
+      _showSnack(l10n.itemDeletedSuccess);
 
       final nextIndex = removedIndex.clamp(0, _entries.length - 1);
       setState(() {

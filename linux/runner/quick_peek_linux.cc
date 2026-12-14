@@ -1,11 +1,9 @@
 #include "quick_peek_linux.h"
 
-#include <cairo.h>
 #include <dlfcn.h>
 #include <glib.h>
 
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <map>
@@ -16,64 +14,21 @@
 
 namespace {
 
-constexpr char kPdfChannelName[] = "dev.leonardobani.unifycloud/quick_peek_pdf";
 constexpr char kVideoMethodChannelName[] =
     "dev.leonardobani.unifycloud/quick_peek_video";
 constexpr char kVideoEventChannelName[] =
     "dev.leonardobani.unifycloud/quick_peek_video_events";
-constexpr int kMaxPdfRenderDimension = 2400;
+constexpr int kMaxVideoDimension = 8192;
 
-void* DlOpenFirst(const char* primary, const char* fallback) {
-  void* h = dlopen(primary, RTLD_LAZY);
+void* DlOpenNoDelete(const char* primary, const char* fallback) {
+  // Never unload GStreamer/GLib modules at runtime: GStreamer registers static
+  // GTypes with GLib's process-wide type system.
+  const int flags = RTLD_LAZY | RTLD_NODELETE;
+  void* h = dlopen(primary, flags);
   if (!h && fallback != nullptr) {
-    h = dlopen(fallback, RTLD_LAZY);
+    h = dlopen(fallback, flags);
   }
   return h;
-}
-
-// ---------------------------------------------------------------------------
-// Minimal Poppler-GLib ABI declarations loaded via dlopen("libpoppler-glib.so.8")
-// ---------------------------------------------------------------------------
-struct PopplerApi {
-  void* handle = nullptr;
-  bool attempted = false;
-  bool available = false;
-
-  void* (*document_new_from_file)(const char* uri,
-                                  const char* password,
-                                  GError** error) = nullptr;
-  int (*document_get_n_pages)(void* doc) = nullptr;
-  void* (*document_get_page)(void* doc, int index) = nullptr;
-  void (*page_get_size)(void* page, double* width, double* height) = nullptr;
-  void (*page_render)(void* page, cairo_t* cr) = nullptr;
-
-  bool EnsureLoaded() {
-    if (attempted) return available;
-    attempted = true;
-    handle = DlOpenFirst("libpoppler-glib.so.8", "libpoppler-glib.so");
-    if (!handle) return false;
-    document_new_from_file = reinterpret_cast<decltype(document_new_from_file)>(
-        dlsym(handle, "poppler_document_new_from_file"));
-    document_get_n_pages = reinterpret_cast<decltype(document_get_n_pages)>(
-        dlsym(handle, "poppler_document_get_n_pages"));
-    document_get_page = reinterpret_cast<decltype(document_get_page)>(
-        dlsym(handle, "poppler_document_get_page"));
-    page_get_size = reinterpret_cast<decltype(page_get_size)>(
-        dlsym(handle, "poppler_page_get_size"));
-    page_render = reinterpret_cast<decltype(page_render)>(
-        dlsym(handle, "poppler_page_render"));
-    available = document_new_from_file && document_get_n_pages &&
-                document_get_page && page_get_size && page_render;
-    return available;
-  }
-};
-
-cairo_status_t CairoWriteVector(void* closure,
-                                const unsigned char* data,
-                                unsigned int length) {
-  auto* out = static_cast<std::vector<uint8_t>*>(closure);
-  out->insert(out->end(), data, data + length);
-  return CAIRO_STATUS_SUCCESS;
 }
 
 // ---------------------------------------------------------------------------
@@ -159,8 +114,8 @@ struct GstApi {
   bool EnsureLoaded() {
     if (attempted) return available;
     attempted = true;
-    gst_handle = DlOpenFirst("libgstreamer-1.0.so.0", "libgstreamer-1.0.so");
-    app_handle = DlOpenFirst("libgstapp-1.0.so.0", "libgstapp-1.0.so");
+    gst_handle = DlOpenNoDelete("libgstreamer-1.0.so.0", "libgstreamer-1.0.so");
+    app_handle = DlOpenNoDelete("libgstapp-1.0.so.0", "libgstapp-1.0.so");
     if (!gst_handle || !app_handle) return false;
 
     init_check = reinterpret_cast<decltype(init_check)>(
@@ -235,9 +190,9 @@ struct GstApi {
 
 // ---------------------------------------------------------------------------
 // Double-buffered FlPixelBufferTexture for Linux GStreamer RGBA frames.
-// Main thread writes into back_buffer; Flutter render thread swaps into
-// front_buffer exclusively inside copy_pixels so out_buffer stays immutable
-// until the next render tick.
+// Pre-seeded with a 1x1 opaque black RGBA pixel so Impeller/GLES never sees
+// an empty 0x0 buffer on frame 0; freed strictly in GObject::finalize after
+// Flutter's render thread drops its last reference.
 // ---------------------------------------------------------------------------
 G_DECLARE_FINAL_TYPE(QuickPeekVideoTexture,
                      quick_peek_video_texture,
@@ -290,7 +245,7 @@ static gboolean quick_peek_video_texture_copy_pixels(
   return TRUE;
 }
 
-static void quick_peek_video_texture_dispose(GObject* object) {
+static void quick_peek_video_texture_finalize(GObject* object) {
   auto* self = QUICK_PEEK_VIDEO_TEXTURE(object);
   delete self->front_buffer;
   self->front_buffer = nullptr;
@@ -298,22 +253,22 @@ static void quick_peek_video_texture_dispose(GObject* object) {
   self->back_buffer = nullptr;
   delete self->mutex;
   self->mutex = nullptr;
-  G_OBJECT_CLASS(quick_peek_video_texture_parent_class)->dispose(object);
+  G_OBJECT_CLASS(quick_peek_video_texture_parent_class)->finalize(object);
 }
 
 static void quick_peek_video_texture_class_init(
     QuickPeekVideoTextureClass* klass) {
   FL_PIXEL_BUFFER_TEXTURE_CLASS(klass)->copy_pixels =
       quick_peek_video_texture_copy_pixels;
-  G_OBJECT_CLASS(klass)->dispose = quick_peek_video_texture_dispose;
+  G_OBJECT_CLASS(klass)->finalize = quick_peek_video_texture_finalize;
 }
 
 static void quick_peek_video_texture_init(QuickPeekVideoTexture* self) {
   self->mutex = new std::mutex();
-  self->front_buffer = new std::vector<uint8_t>();
+  self->front_buffer = new std::vector<uint8_t>({0, 0, 0, 255});
   self->back_buffer = new std::vector<uint8_t>();
-  self->front_width = 0;
-  self->front_height = 0;
+  self->front_width = 1;
+  self->front_height = 1;
   self->back_width = 0;
   self->back_height = 0;
   self->has_new_frame = false;
@@ -349,16 +304,12 @@ struct LinuxVideoPlayer {
 
 struct _QuickPeekLinuxBridge {
   FlTextureRegistrar* texture_registrar = nullptr;
-  FlMethodChannel* pdf_channel = nullptr;
   FlMethodChannel* video_method_channel = nullptr;
   FlEventChannel* video_event_channel = nullptr;
   bool video_events_listening = false;
+  guint replay_idle_id = 0;
 
-  PopplerApi poppler;
   GstApi gst;
-
-  int next_pdf_id = 1;
-  std::map<int, void*> pdf_docs;
 
   int next_player_id = 1;
   std::map<int, std::unique_ptr<LinuxVideoPlayer>> players;
@@ -423,7 +374,8 @@ void UploadSampleToTexture(QuickPeekLinuxBridge* bridge,
     int w = 0;
     int h = 0;
     if (st && bridge->gst.structure_get_int(st, "width", &w) &&
-        bridge->gst.structure_get_int(st, "height", &h) && w > 0 && h > 0) {
+        bridge->gst.structure_get_int(st, "height", &h) && w > 0 && h > 0 &&
+        w <= kMaxVideoDimension && h <= kMaxVideoDimension) {
       GstMapInfoCompat map_info{};
       if (bridge->gst.buffer_map(buffer, &map_info, kGstMapRead)) {
         const size_t expected = static_cast<size_t>(w) * h * 4;
@@ -536,11 +488,14 @@ struct TimerCtx {
   int player_id;
 };
 
+void DeleteTimerCtx(gpointer user_data) {
+  delete static_cast<TimerCtx*>(user_data);
+}
+
 gboolean OnVideoFrameTick(gpointer user_data) {
   auto* ctx = static_cast<TimerCtx*>(user_data);
   auto it = ctx->bridge->players.find(ctx->player_id);
   if (it == ctx->bridge->players.end()) {
-    delete ctx;
     return G_SOURCE_REMOVE;
   }
   auto* player = it->second.get();
@@ -573,7 +528,6 @@ gboolean OnVideoStatusTick(gpointer user_data) {
   auto* ctx = static_cast<TimerCtx*>(user_data);
   auto it = ctx->bridge->players.find(ctx->player_id);
   if (it == ctx->bridge->players.end()) {
-    delete ctx;
     return G_SOURCE_REMOVE;
   }
   auto* player = it->second.get();
@@ -620,174 +574,6 @@ void DisposeLinuxVideoPlayer(QuickPeekLinuxBridge* bridge, int player_id) {
   }
 }
 
-void HandlePdfMethodCall(FlMethodChannel*,
-                         FlMethodCall* method_call,
-                         gpointer user_data) {
-  auto* bridge = static_cast<QuickPeekLinuxBridge*>(user_data);
-  const gchar* method = fl_method_call_get_name(method_call);
-  FlValue* args = fl_method_call_get_args(method_call);
-  g_autoptr(GError) resp_err = nullptr;
-
-  if (!bridge->poppler.EnsureLoaded()) {
-    fl_method_call_respond_error(
-        method_call, "UNAVAILABLE",
-        "libpoppler-glib.so.8 is not installed on this system", nullptr,
-        &resp_err);
-    return;
-  }
-
-  if (g_strcmp0(method, "openDocument") == 0) {
-    FlValue* path_val = args ? fl_value_lookup_string(args, "path") : nullptr;
-    if (!path_val || fl_value_get_type(path_val) != FL_VALUE_TYPE_STRING) {
-      fl_method_call_respond_error(method_call, "INVALID_ARGS", "Missing path",
-                                   nullptr, &resp_err);
-      return;
-    }
-    const char* raw_path = fl_value_get_string(path_val);
-    g_autofree gchar* uri = g_filename_to_uri(raw_path, nullptr, nullptr);
-    if (!uri) {
-      fl_method_call_respond_error(method_call, "OPEN_FAILED", "Invalid path",
-                                   nullptr, &resp_err);
-      return;
-    }
-    g_autoptr(GError) pop_err = nullptr;
-    void* doc = bridge->poppler.document_new_from_file(uri, nullptr, &pop_err);
-    if (!doc) {
-      const bool encrypted =
-          pop_err && pop_err->message &&
-          (g_strstr_len(pop_err->message, -1, "encrypted") != nullptr ||
-           g_strstr_len(pop_err->message, -1, "password") != nullptr);
-      fl_method_call_respond_error(
-          method_call, encrypted ? "PASSWORD_REQUIRED" : "OPEN_FAILED",
-          pop_err ? pop_err->message : "Unable to open PDF", nullptr,
-          &resp_err);
-      return;
-    }
-
-    int page_count = bridge->poppler.document_get_n_pages(doc);
-    g_autoptr(FlValue) pages = fl_value_new_list();
-    for (int i = 0; i < page_count; ++i) {
-      void* page = bridge->poppler.document_get_page(doc, i);
-      double w = 612.0;
-      double h = 792.0;
-      if (page) {
-        bridge->poppler.page_get_size(page, &w, &h);
-        g_object_unref(page);
-      }
-      g_autoptr(FlValue) dim = fl_value_new_map();
-      fl_value_set_string_take(dim, "width", fl_value_new_float(w));
-      fl_value_set_string_take(dim, "height", fl_value_new_float(h));
-      fl_value_append(pages, dim);
-    }
-
-    int doc_id = bridge->next_pdf_id++;
-    bridge->pdf_docs[doc_id] = doc;
-
-    g_autoptr(FlValue) out = fl_value_new_map();
-    fl_value_set_string_take(out, "docId", fl_value_new_int(doc_id));
-    fl_value_set_string_take(out, "pageCount", fl_value_new_int(page_count));
-    fl_value_set_string(out, "pages", pages);
-    fl_method_call_respond_success(method_call, out, &resp_err);
-    return;
-  }
-
-  if (g_strcmp0(method, "renderPage") == 0) {
-    FlValue* doc_val = args ? fl_value_lookup_string(args, "docId") : nullptr;
-    FlValue* page_val =
-        args ? fl_value_lookup_string(args, "pageIndex") : nullptr;
-    FlValue* width_val = args ? fl_value_lookup_string(args, "width") : nullptr;
-    int doc_id = (doc_val && fl_value_get_type(doc_val) == FL_VALUE_TYPE_INT)
-                     ? static_cast<int>(fl_value_get_int(doc_val))
-                     : -1;
-    int page_idx =
-        (page_val && fl_value_get_type(page_val) == FL_VALUE_TYPE_INT)
-            ? static_cast<int>(fl_value_get_int(page_val))
-            : 0;
-    int target_w =
-        (width_val && fl_value_get_type(width_val) == FL_VALUE_TYPE_INT)
-            ? static_cast<int>(fl_value_get_int(width_val))
-            : 1080;
-    target_w = std::max(64, std::min(target_w, kMaxPdfRenderDimension));
-
-    auto it = bridge->pdf_docs.find(doc_id);
-    if (it == bridge->pdf_docs.end()) {
-      fl_method_call_respond_error(method_call, "NOT_OPEN", "PDF not open",
-                                   nullptr, &resp_err);
-      return;
-    }
-
-    void* page = bridge->poppler.document_get_page(it->second, page_idx);
-    if (!page) {
-      fl_method_call_respond_error(method_call, "OUT_OF_RANGE",
-                                   "Invalid page index", nullptr, &resp_err);
-      return;
-    }
-    double pw = 612.0;
-    double ph = 792.0;
-    bridge->poppler.page_get_size(page, &pw, &ph);
-    double scale = static_cast<double>(target_w) / std::max(1.0, pw);
-    int render_w = std::max(
-        1, std::min(kMaxPdfRenderDimension,
-                    static_cast<int>(std::round(pw * scale))));
-    int render_h = std::max(
-        1, std::min(kMaxPdfRenderDimension,
-                    static_cast<int>(std::round(ph * scale))));
-
-    cairo_surface_t* surface =
-        cairo_image_surface_create(CAIRO_FORMAT_ARGB32, render_w, render_h);
-    if (cairo_surface_status(surface) != CAIRO_STATUS_SUCCESS) {
-      cairo_surface_destroy(surface);
-      g_object_unref(page);
-      fl_method_call_respond_error(method_call, "RENDER_FAILED",
-                                   "Failed to allocate Cairo surface", nullptr,
-                                   &resp_err);
-      return;
-    }
-    cairo_t* cr = cairo_create(surface);
-    cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
-    cairo_paint(cr);
-    cairo_scale(cr, static_cast<double>(render_w) / std::max(1.0, pw),
-                static_cast<double>(render_h) / std::max(1.0, ph));
-    bridge->poppler.page_render(page, cr);
-    cairo_destroy(cr);
-    g_object_unref(page);
-
-    std::vector<uint8_t> png_bytes;
-    cairo_status_t png_status = cairo_surface_write_to_png_stream(
-        surface, CairoWriteVector, &png_bytes);
-    cairo_surface_destroy(surface);
-
-    if (png_status != CAIRO_STATUS_SUCCESS || png_bytes.empty()) {
-      fl_method_call_respond_error(method_call, "RENDER_FAILED",
-                                   "Failed to encode PDF page PNG", nullptr,
-                                   &resp_err);
-      return;
-    }
-
-    g_autoptr(FlValue) bytes_val =
-        fl_value_new_uint8_list(png_bytes.data(), png_bytes.size());
-    fl_method_call_respond_success(method_call, bytes_val, &resp_err);
-    return;
-  }
-
-  if (g_strcmp0(method, "closeDocument") == 0) {
-    FlValue* doc_val = args ? fl_value_lookup_string(args, "docId") : nullptr;
-    int doc_id = (doc_val && fl_value_get_type(doc_val) == FL_VALUE_TYPE_INT)
-                     ? static_cast<int>(fl_value_get_int(doc_val))
-                     : -1;
-    auto it = bridge->pdf_docs.find(doc_id);
-    if (it != bridge->pdf_docs.end()) {
-      g_object_unref(it->second);
-      bridge->pdf_docs.erase(it);
-    }
-    g_autoptr(FlValue) ok = fl_value_new_bool(TRUE);
-    fl_method_call_respond_success(method_call, ok, &resp_err);
-    return;
-  }
-
-  fl_method_call_respond_not_implemented(method_call, &resp_err);
-}
-
 void HandleVideoMethodCall(FlMethodChannel*,
                            FlMethodCall* method_call,
                            gpointer user_data) {
@@ -827,9 +613,11 @@ void HandleVideoMethodCall(FlMethodChannel*,
 
     void* playbin = bridge->gst.element_factory_make("playbin", nullptr);
     g_autoptr(GError) bin_err = nullptr;
+    // Constrain to SystemMemory so VA-API/DMABuf decoders never pass non-CPU-
+    // mappable GPU surfaces into gst_buffer_map().
     void* video_bin = bridge->gst.parse_bin_from_description(
-        "videoconvert ! video/x-raw,format=RGBA ! appsink name=uc_sink "
-        "sync=true drop=true max-buffers=2",
+        "videoconvert ! video/x-raw(memory:SystemMemory),format=RGBA ! "
+        "appsink name=uc_sink sync=true drop=true max-buffers=2",
         TRUE, &bin_err);
     if (!playbin || !video_bin) {
       if (playbin) {
@@ -875,6 +663,8 @@ void HandleVideoMethodCall(FlMethodChannel*,
     fl_texture_registrar_register_texture(bridge->texture_registrar,
                                           FL_TEXTURE(player->texture));
     player->texture_id = fl_texture_get_id(FL_TEXTURE(player->texture));
+    fl_texture_registrar_mark_texture_frame_available(
+        bridge->texture_registrar, FL_TEXTURE(player->texture));
 
     const int state_ret = bridge->gst.element_set_state(
         playbin, auto_play ? kGstStatePlaying : kGstStatePaused);
@@ -905,10 +695,12 @@ void HandleVideoMethodCall(FlMethodChannel*,
 
     const int pid = player->id;
     const int64_t tid = player->texture_id;
-    player->frame_timer_id =
-        g_timeout_add(16, OnVideoFrameTick, new TimerCtx{bridge, pid});
-    player->status_timer_id =
-        g_timeout_add(250, OnVideoStatusTick, new TimerCtx{bridge, pid});
+    player->frame_timer_id = g_timeout_add_full(
+        G_PRIORITY_DEFAULT, 16, OnVideoFrameTick, new TimerCtx{bridge, pid},
+        DeleteTimerCtx);
+    player->status_timer_id = g_timeout_add_full(
+        G_PRIORITY_DEFAULT, 250, OnVideoStatusTick, new TimerCtx{bridge, pid},
+        DeleteTimerCtx);
 
     bridge->players[pid] = std::move(player);
 
@@ -1004,13 +796,10 @@ void HandleVideoMethodCall(FlMethodChannel*,
   fl_method_call_respond_not_implemented(method_call, &resp_err);
 }
 
-FlMethodErrorResponse* OnVideoEventsListen(FlEventChannel*,
-                                           FlValue*,
-                                           gpointer user_data) {
+gboolean ReplayVideoEventsIdle(gpointer user_data) {
   auto* bridge = static_cast<QuickPeekLinuxBridge*>(user_data);
-  bridge->video_events_listening = true;
-  // Replay current state of any already-ready or failed players so early events
-  // before the EventChannel handshake are never lost.
+  bridge->replay_idle_id = 0;
+  if (!bridge->video_events_listening) return G_SOURCE_REMOVE;
   for (auto& kv : bridge->players) {
     LinuxVideoPlayer* player = kv.second.get();
     if (player->failed) {
@@ -1018,6 +807,17 @@ FlMethodErrorResponse* OnVideoEventsListen(FlEventChannel*,
     } else if (player->ready_emitted) {
       EmitVideoEvent(bridge, player, player->playing ? "playing" : "ready");
     }
+  }
+  return G_SOURCE_REMOVE;
+}
+
+FlMethodErrorResponse* OnVideoEventsListen(FlEventChannel*,
+                                           FlValue*,
+                                           gpointer user_data) {
+  auto* bridge = static_cast<QuickPeekLinuxBridge*>(user_data);
+  bridge->video_events_listening = true;
+  if (bridge->replay_idle_id == 0 && !bridge->players.empty()) {
+    bridge->replay_idle_id = g_idle_add(ReplayVideoEventsIdle, bridge);
   }
   return nullptr;
 }
@@ -1027,6 +827,10 @@ FlMethodErrorResponse* OnVideoEventsCancel(FlEventChannel*,
                                            gpointer user_data) {
   auto* bridge = static_cast<QuickPeekLinuxBridge*>(user_data);
   bridge->video_events_listening = false;
+  if (bridge->replay_idle_id != 0) {
+    g_source_remove(bridge->replay_idle_id);
+    bridge->replay_idle_id = 0;
+  }
   return nullptr;
 }
 
@@ -1038,11 +842,6 @@ QuickPeekLinuxBridge* quick_peek_linux_register(FlEngine* engine) {
   bridge->texture_registrar = fl_engine_get_texture_registrar(engine);
 
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
-
-  bridge->pdf_channel =
-      fl_method_channel_new(messenger, kPdfChannelName, FL_METHOD_CODEC(codec));
-  fl_method_channel_set_method_call_handler(
-      bridge->pdf_channel, HandlePdfMethodCall, bridge, nullptr);
 
   bridge->video_method_channel = fl_method_channel_new(
       messenger, kVideoMethodChannelName, FL_METHOD_CODEC(codec));
@@ -1061,6 +860,10 @@ QuickPeekLinuxBridge* quick_peek_linux_register(FlEngine* engine) {
 void quick_peek_linux_dispose(QuickPeekLinuxBridge* bridge) {
   if (!bridge) return;
   bridge->video_events_listening = false;
+  if (bridge->replay_idle_id != 0) {
+    g_source_remove(bridge->replay_idle_id);
+    bridge->replay_idle_id = 0;
+  }
   std::vector<int> ids;
   for (const auto& kv : bridge->players) {
     ids.push_back(kv.first);
@@ -1068,16 +871,7 @@ void quick_peek_linux_dispose(QuickPeekLinuxBridge* bridge) {
   for (int id : ids) {
     DisposeLinuxVideoPlayer(bridge, id);
   }
-  for (auto& kv : bridge->pdf_docs) {
-    if (kv.second) g_object_unref(kv.second);
-  }
-  bridge->pdf_docs.clear();
 
-  if (bridge->pdf_channel) {
-    fl_method_channel_set_method_call_handler(bridge->pdf_channel, nullptr,
-                                              nullptr, nullptr);
-    g_clear_object(&bridge->pdf_channel);
-  }
   if (bridge->video_method_channel) {
     fl_method_channel_set_method_call_handler(bridge->video_method_channel,
                                               nullptr, nullptr, nullptr);
@@ -1088,8 +882,5 @@ void quick_peek_linux_dispose(QuickPeekLinuxBridge* bridge) {
                                          nullptr, nullptr, nullptr);
     g_clear_object(&bridge->video_event_channel);
   }
-  if (bridge->poppler.handle) dlclose(bridge->poppler.handle);
-  if (bridge->gst.app_handle) dlclose(bridge->gst.app_handle);
-  if (bridge->gst.gst_handle) dlclose(bridge->gst.gst_handle);
   delete bridge;
 }

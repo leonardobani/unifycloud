@@ -301,9 +301,6 @@ List<SettingsSearchEntry> buildSettingsSearchEntries(
         'videos',
         'movie',
         'player',
-        'pdf',
-        'pdfs',
-        'document',
         'image',
         'images',
         'gallery',
@@ -314,7 +311,6 @@ List<SettingsSearchEntry> buildSettingsSearchEntries(
         'zoom',
         l10n.quickPeekTypePhotos,
         l10n.quickPeekTypeVideos,
-        l10n.quickPeekTypePdfs,
       ],
     ),
     SettingsSearchEntry(

@@ -891,7 +891,6 @@
   "quickPeekViewerDesc": "اختر أنواع الملفات التي تُفتح في العارض الفوري داخل UnifyCloud بدلاً من التطبيقات الخارجية.",
   "quickPeekTypePhotos": "الصور",
   "quickPeekTypeVideos": "الفيديوهات",
-  "quickPeekTypePdfs": "ملفات PDF",
   "quickPeekDisabledSummary": "معطّل (استخدام التطبيقات الخارجية دائماً)",
   "quickPeekVideoUnavailableTitle": "تشغيل الفيديو داخل التطبيق غير متاح",
   "quickPeekVideoUnavailableDesc": "افتح هذا الفيديو في مشغل الوسائط بالنظام أو قم بتنزيله على جهازك.",
@@ -900,12 +899,5 @@
   "quickPeekVideoMute": "كتم الصوت",
   "quickPeekVideoUnmute": "إلغاء الكتم",
   "quickPeekDurationLabel": "المدة",
-  "quickPeekPlaybackLabel": "التشغيل",
-  "quickPeekPdfPagesLabel": "الصفحات",
-  "quickPeekPdfPageIndicator": "صفحة {current} / {total}",
-  "quickPeekPdfJumpTitle": "الانتقال إلى صفحة",
-  "quickPeekPdfJumpHint": "أدخل رقم الصفحة (1–{total})",
-  "quickPeekPdfPasswordTitle": "ملف PDF محمي بكلمة مرور",
-  "quickPeekPdfPasswordDesc": "هذا الملف مشفر. افتحه في عارض PDF الخارجي لفك قفله وقراءته.",
-  "quickPeekPdfUnavailableTitle": "معاينة PDF غير متاحة"
+  "quickPeekPlaybackLabel": "التشغيل"
 }

@@ -549,8 +549,29 @@ class FileContextMenuRegion extends ConsumerWidget {
     }
 
     if (confirmed) {
+      final srcState = ref.read(_provider);
+      final srcRemote = srcState.currentRemote ?? '';
+      final srcPath = srcState.currentPath;
       try {
         await ref.read(_provider.notifier).deleteItem(item);
+        if (oppositeProvider != null && srcRemote.isNotEmpty) {
+          final opp = ref.read(oppositeProvider!);
+          if (opp.currentRemote == srcRemote) {
+            final oppPath = opp.currentPath;
+            final deletedPath = resolveRemoteItemPath(item.path, srcPath);
+            if (oppPath == srcPath ||
+                (item.isDir &&
+                    (oppPath == deletedPath ||
+                        oppPath.startsWith('$deletedPath/')))) {
+              await ref.read(oppositeProvider!.notifier).refresh();
+            }
+          }
+        }
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(l10n.itemDeletedSuccess)),
+          );
+        }
       } catch (e) {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(

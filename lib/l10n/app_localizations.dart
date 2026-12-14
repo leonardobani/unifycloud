@@ -5452,12 +5452,6 @@ abstract class AppLocalizations {
   /// **'Videos'**
   String get quickPeekTypeVideos;
 
-  /// Chip label for PDFs in QuickPeek settings.
-  ///
-  /// In en, this message translates to:
-  /// **'PDFs'**
-  String get quickPeekTypePdfs;
-
   /// Summary shown when all QuickPeek media types are turned off.
   ///
   /// In en, this message translates to:
@@ -5511,48 +5505,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Playback'**
   String get quickPeekPlaybackLabel;
-
-  /// Metadata row label for PDF total page count.
-  ///
-  /// In en, this message translates to:
-  /// **'Pages'**
-  String get quickPeekPdfPagesLabel;
-
-  /// Page counter badge inside PDF QuickPeek.
-  ///
-  /// In en, this message translates to:
-  /// **'Page {current} / {total}'**
-  String quickPeekPdfPageIndicator(int current, int total);
-
-  /// Dialog title for jumping to a specific PDF page.
-  ///
-  /// In en, this message translates to:
-  /// **'Go to page'**
-  String get quickPeekPdfJumpTitle;
-
-  /// Hint text inside Jump to Page dialog.
-  ///
-  /// In en, this message translates to:
-  /// **'Enter page number (1–{total})'**
-  String quickPeekPdfJumpHint(int total);
-
-  /// Title shown when a PDF requires a password.
-  ///
-  /// In en, this message translates to:
-  /// **'Password-protected PDF'**
-  String get quickPeekPdfPasswordTitle;
-
-  /// Description shown when a PDF requires a password.
-  ///
-  /// In en, this message translates to:
-  /// **'This PDF is encrypted. Open it in your external PDF viewer to unlock and read it.'**
-  String get quickPeekPdfPasswordDesc;
-
-  /// Title shown when no PDF renderer is available on the system.
-  ///
-  /// In en, this message translates to:
-  /// **'PDF preview unavailable'**
-  String get quickPeekPdfUnavailableTitle;
 }
 
 class _AppLocalizationsDelegate

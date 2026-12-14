@@ -4329,10 +4329,6 @@
   "@quickPeekTypeVideos": {
     "description": "Chip label for Videos in QuickPeek settings."
   },
-  "quickPeekTypePdfs": "PDFs",
-  "@quickPeekTypePdfs": {
-    "description": "Chip label for PDFs in QuickPeek settings."
-  },
   "quickPeekDisabledSummary": "Off (always use external apps)",
   "@quickPeekDisabledSummary": {
     "description": "Summary shown when all QuickPeek media types are turned off."
@@ -4368,46 +4364,5 @@
   "quickPeekPlaybackLabel": "Playback",
   "@quickPeekPlaybackLabel": {
     "description": "Metadata row label for video playback source (Live stream / Local / Cached)."
-  },
-  "quickPeekPdfPagesLabel": "Pages",
-  "@quickPeekPdfPagesLabel": {
-    "description": "Metadata row label for PDF total page count."
-  },
-  "quickPeekPdfPageIndicator": "Page {current} / {total}",
-  "@quickPeekPdfPageIndicator": {
-    "description": "Page counter badge inside PDF QuickPeek.",
-    "placeholders": {
-      "current": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
-      }
-    }
-  },
-  "quickPeekPdfJumpTitle": "Go to page",
-  "@quickPeekPdfJumpTitle": {
-    "description": "Dialog title for jumping to a specific PDF page."
-  },
-  "quickPeekPdfJumpHint": "Enter page number (1–{total})",
-  "@quickPeekPdfJumpHint": {
-    "description": "Hint text inside Jump to Page dialog.",
-    "placeholders": {
-      "total": {
-        "type": "int"
-      }
-    }
-  },
-  "quickPeekPdfPasswordTitle": "Password-protected PDF",
-  "@quickPeekPdfPasswordTitle": {
-    "description": "Title shown when a PDF requires a password."
-  },
-  "quickPeekPdfPasswordDesc": "This PDF is encrypted. Open it in your external PDF viewer to unlock and read it.",
-  "@quickPeekPdfPasswordDesc": {
-    "description": "Description shown when a PDF requires a password."
-  },
-  "quickPeekPdfUnavailableTitle": "PDF preview unavailable",
-  "@quickPeekPdfUnavailableTitle": {
-    "description": "Title shown when no PDF renderer is available on the system."
   }
 }

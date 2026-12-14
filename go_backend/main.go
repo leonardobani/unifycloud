@@ -978,6 +978,69 @@ func MoveItemInternal(remote, srcPath, dstPath string, isDir bool) Response {
 	})
 }
 
+func resolveLocalTargetAbsPath(trimmedRemote, trimmedPath string) string {
+	if trimmedRemote == "" {
+		return trimmedPath
+	}
+	if !isLocalRemote(trimmedRemote) || strings.Contains(trimmedRemote, ":") {
+		return ""
+	}
+	target := makeFsTarget(trimmedRemote, trimmedPath)
+	prefix := trimmedRemote + ":"
+	if strings.HasPrefix(target, prefix) {
+		return strings.TrimPrefix(target, prefix)
+	}
+	return ""
+}
+
+func deleteFsEntry(ctx context.Context, f fs.Fs, relPath, localAbsPath string) Response {
+	// For local targets, check Lstat BEFORE invoking rclone so deleting a symlink
+	// removes ONLY the symlink itself (never following into target files/directories).
+	if localAbsPath != "" {
+		if fi, lErr := os.Lstat(localAbsPath); lErr == nil && fi.Mode()&os.ModeSymlink != 0 {
+			if rmErr := os.Remove(localAbsPath); rmErr != nil {
+				return ResponseError(fmt.Errorf("failed to remove symlink %q: %w", relPath, rmErr))
+			}
+			return ResponseSuccess(map[string]string{
+				"message": "File deleted successfully",
+			})
+		}
+	}
+
+	obj, err := f.NewObject(ctx, relPath)
+	if err != nil {
+		if errors.Is(err, fs.ErrorIsDir) {
+			if pErr := operations.Purge(ctx, f, relPath); pErr != nil {
+				return ResponseError(fmt.Errorf("failed to purge directory %q: %w", relPath, pErr))
+			}
+			return ResponseSuccess(map[string]string{
+				"message": "Directory deleted successfully",
+			})
+		}
+		if errors.Is(err, fs.ErrorObjectNotFound) || errors.Is(err, fs.ErrorNotAFile) {
+			// Backends like Crypt (EncryptFileName != EncryptDirName) and S3
+			// (virtual prefixes) return ErrorObjectNotFound for directories
+			// instead of ErrorIsDir. Probe List() and purge if it is a directory.
+			if _, listErr := f.List(ctx, relPath); listErr == nil {
+				if pErr := operations.Purge(ctx, f, relPath); pErr != nil {
+					return ResponseError(fmt.Errorf("failed to purge directory %q: %w", relPath, pErr))
+				}
+				return ResponseSuccess(map[string]string{
+					"message": "Directory deleted successfully",
+				})
+			}
+		}
+		return ResponseError(fmt.Errorf("file not found %q: %w", relPath, err))
+	}
+
+	if err := operations.DeleteFile(ctx, obj); err != nil {
+		return ResponseError(fmt.Errorf("failed to delete file %q: %w", relPath, err))
+	}
+	return ResponseSuccess(map[string]string{
+		"message": "File deleted successfully",
+	})
+}
+
 func DeleteFileInternal(remote, filePath string) Response {
 	trimmed := strings.TrimSpace(filePath)
 	trimmedRemote := strings.TrimSpace(remote)
@@ -988,30 +1051,15 @@ func DeleteFileInternal(remote, filePath string) Response {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 
+	localAbsPath := resolveLocalTargetAbsPath(trimmedRemote, trimmed)
+
 	if trimmedRemote != "" && !strings.Contains(trimmedRemote, ":") {
 		fRoot, relPath, target, err := resolveRemoteFsAndRelPath(ctx, trimmedRemote, trimmed)
 		if err != nil {
 			return ResponseError(fmt.Errorf("failed to open remote %q: %w", target, err))
 		}
 		if relPath != "" {
-			obj, err := fRoot.NewObject(ctx, relPath)
-			if err != nil {
-				if err == fs.ErrorIsDir {
-					if pErr := operations.Purge(ctx, fRoot, relPath); pErr != nil {
-						return ResponseError(fmt.Errorf("failed to purge directory %q: %w", relPath, pErr))
-					}
-					return ResponseSuccess(map[string]string{
-						"message": "Directory deleted successfully",
-					})
-				}
-				return ResponseError(fmt.Errorf("file not found %q: %w", relPath, err))
-			}
-			if err := operations.DeleteFile(ctx, obj); err != nil {
-				return ResponseError(fmt.Errorf("failed to delete file %q: %w", relPath, err))
-			}
-			return ResponseSuccess(map[string]string{
-				"message": "File deleted successfully",
-			})
+			return deleteFsEntry(ctx, fRoot, relPath, localAbsPath)
 		}
 	}
 
@@ -1027,28 +1075,7 @@ func DeleteFileInternal(remote, filePath string) Response {
 		return ResponseError(fmt.Errorf("failed to open remote %q: %w", target, err))
 	}
 
-	obj, err := f.NewObject(ctx, fileName)
-	if err != nil {
-		if err == fs.ErrorIsDir {
-			pErr := operations.Purge(ctx, f, fileName)
-			if pErr != nil {
-				return ResponseError(fmt.Errorf("failed to purge directory %q: %w", fileName, pErr))
-			}
-			return ResponseSuccess(map[string]string{
-				"message": "Directory deleted successfully",
-			})
-		}
-		return ResponseError(fmt.Errorf("file not found %q: %w", fileName, err))
-	}
-
-	err = operations.DeleteFile(ctx, obj)
-	if err != nil {
-		return ResponseError(fmt.Errorf("failed to delete file %q: %w", fileName, err))
-	}
-
-	return ResponseSuccess(map[string]string{
-		"message": "File deleted successfully",
-	})
+	return deleteFsEntry(ctx, f, fileName, localAbsPath)
 }
 
 func MakeDirInternal(remote, dirPath string) Response {
