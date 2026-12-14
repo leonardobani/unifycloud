@@ -3221,4 +3221,61 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get donatePaymentMethodsLabel => 'Payment methods';
+
+  @override
+  String get feedbackButton => 'Feedback & Help';
+
+  @override
+  String get feedbackDialogTitle => 'Contact & Feedback';
+
+  @override
+  String get feedbackDialogSubtitle =>
+      'Suggest a feature, request help, report a bug, or share anything else. Your email opens a ticket directly on GitLab — no account required.';
+
+  @override
+  String get feedbackTopicLabel => 'Topic';
+
+  @override
+  String get feedbackTopicFeature => 'Feature Idea';
+
+  @override
+  String get feedbackTopicHelp => 'Request Help';
+
+  @override
+  String get feedbackTopicBug => 'Bug Report';
+
+  @override
+  String get feedbackTopicOther => 'Other';
+
+  @override
+  String get feedbackSubjectLabel => 'Subject (optional)';
+
+  @override
+  String get feedbackSubjectHint => 'Brief summary of your message';
+
+  @override
+  String get feedbackIncludeDeviceInfo => 'Include app version & platform';
+
+  @override
+  String get feedbackIncludeDeviceInfoSubtitle =>
+      'Adds version, build channel, and OS to help us assist you (no personal data).';
+
+  @override
+  String get feedbackEmailBodyPrompt => 'Write your message here:';
+
+  @override
+  String get feedbackAddressLabel => 'Direct email address';
+
+  @override
+  String get feedbackCopyEmailTooltip => 'Copy email address';
+
+  @override
+  String get feedbackEmailCopied => 'Email address copied to clipboard';
+
+  @override
+  String get feedbackOpenEmailApp => 'Open Email App';
+
+  @override
+  String get feedbackNoEmailAppError =>
+      'Could not open an email app automatically. Copy the address above to send from your preferred email client or webmail.';
 }

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../../l10n/app_localizations.dart';
 import '../../../../utils/app_build_info.dart';
 import '../../../widgets/donate_dialog.dart';
+import '../../../widgets/feedback_dialog.dart';
 import '../../../widgets/quick_guide_dialog.dart';
 import '../../../widgets/unify_cloud_logo.dart';
 import '../settings_shared_widgets.dart';
@@ -113,6 +114,19 @@ class AboutSettingsSection extends StatelessWidget {
                       icon: Icons.code_rounded,
                       label: l10n.viewSourceOnGitLab,
                       url: settingsGitlabRepoUrl,
+                    ),
+                    OutlinedButton.icon(
+                      key: const ValueKey('about_feedback_button'),
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                      ),
+                      icon: const Icon(Icons.mail_outline_rounded, size: 18),
+                      label: Text(l10n.feedbackButton),
+                      onPressed: () => FeedbackDialog.show(context),
                     ),
                     FilledButton.tonalIcon(
                       key: const ValueKey('about_donate_button'),

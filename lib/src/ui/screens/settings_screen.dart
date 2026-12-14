@@ -33,6 +33,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
   static const String websiteUrl = shared.settingsWebsiteUrl;
   static const String liberapayUrl = shared.settingsLiberapayUrl;
   static const String kofiUrl = shared.settingsKofiUrl;
+  static const String supportEmail = shared.settingsSupportEmail;
 
   /// Returns a human-friendly display label for any supported language code or 'system'.
   static String getLanguageDisplayName(String code, AppLocalizations l10n) =>

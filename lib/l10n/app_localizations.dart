@@ -5565,6 +5565,114 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Payment methods'**
   String get donatePaymentMethodsLabel;
+
+  /// Button label in Settings -> About that opens the Contact & Feedback email dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Feedback & Help'**
+  String get feedbackButton;
+
+  /// Title of the Contact & Feedback email dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Contact & Feedback'**
+  String get feedbackDialogTitle;
+
+  /// Subtitle explaining how the GitLab Service Desk email works.
+  ///
+  /// In en, this message translates to:
+  /// **'Suggest a feature, request help, report a bug, or share anything else. Your email opens a ticket directly on GitLab — no account required.'**
+  String get feedbackDialogSubtitle;
+
+  /// Section label above the feedback topic chips.
+  ///
+  /// In en, this message translates to:
+  /// **'Topic'**
+  String get feedbackTopicLabel;
+
+  /// Topic chip for suggesting a new feature.
+  ///
+  /// In en, this message translates to:
+  /// **'Feature Idea'**
+  String get feedbackTopicFeature;
+
+  /// Topic chip for requesting support or help.
+  ///
+  /// In en, this message translates to:
+  /// **'Request Help'**
+  String get feedbackTopicHelp;
+
+  /// Topic chip for reporting a bug.
+  ///
+  /// In en, this message translates to:
+  /// **'Bug Report'**
+  String get feedbackTopicBug;
+
+  /// Topic chip for general feedback or other inquiries.
+  ///
+  /// In en, this message translates to:
+  /// **'Other'**
+  String get feedbackTopicOther;
+
+  /// Label for the optional email subject text field.
+  ///
+  /// In en, this message translates to:
+  /// **'Subject (optional)'**
+  String get feedbackSubjectLabel;
+
+  /// Placeholder hint for the optional email subject text field.
+  ///
+  /// In en, this message translates to:
+  /// **'Brief summary of your message'**
+  String get feedbackSubjectHint;
+
+  /// Switch label to append non-personal app version, build channel, and OS to the pre-filled email body.
+  ///
+  /// In en, this message translates to:
+  /// **'Include app version & platform'**
+  String get feedbackIncludeDeviceInfo;
+
+  /// Helper subtitle explaining what environment metadata is appended.
+  ///
+  /// In en, this message translates to:
+  /// **'Adds version, build channel, and OS to help us assist you (no personal data).'**
+  String get feedbackIncludeDeviceInfoSubtitle;
+
+  /// Opening prompt line in the pre-filled email body.
+  ///
+  /// In en, this message translates to:
+  /// **'Write your message here:'**
+  String get feedbackEmailBodyPrompt;
+
+  /// Label above the copyable GitLab Service Desk email address box.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct email address'**
+  String get feedbackAddressLabel;
+
+  /// Tooltip for the button that copies the support email address.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy email address'**
+  String get feedbackCopyEmailTooltip;
+
+  /// Confirmation snackbar shown when the support email address is copied.
+  ///
+  /// In en, this message translates to:
+  /// **'Email address copied to clipboard'**
+  String get feedbackEmailCopied;
+
+  /// Primary CTA button label to launch the default mail client.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Email App'**
+  String get feedbackOpenEmailApp;
+
+  /// Inline fallback message shown when launching mailto: fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open an email app automatically. Copy the address above to send from your preferred email client or webmail.'**
+  String get feedbackNoEmailAppError;
 }
 
 class _AppLocalizationsDelegate

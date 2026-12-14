@@ -18,6 +18,8 @@ const String settingsWebsiteUrl =
     'https://unifycloud.leonardobani.dev/index.html';
 const String settingsLiberapayUrl = 'https://liberapay.com/leonardobani/';
 const String settingsKofiUrl = 'https://ko-fi.com/leonardobani';
+const String settingsSupportEmail =
+    'contact-project+unifycloud-app-unifycloud-86536105-issue-@incoming.gitlab.com';
 
 /// Returns a human-friendly display label for any supported language code or 'system'.
 String getLanguageDisplayName(String code, AppLocalizations l10n) {

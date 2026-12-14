@@ -3223,4 +3223,62 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get donatePaymentMethodsLabel => 'طرق الدفع';
+
+  @override
+  String get feedbackButton => 'الملاحظات والمساعدة';
+
+  @override
+  String get feedbackDialogTitle => 'التواصل والملاحظات';
+
+  @override
+  String get feedbackDialogSubtitle =>
+      'اقترح ميزة، اطلب مساعدة، أبلغ عن خطأ أو شارك أي ملاحظة أخرى. رسالتك تفتح تذكرة مباشرة على GitLab — دون الحاجة إلى حساب.';
+
+  @override
+  String get feedbackTopicLabel => 'الموضوع';
+
+  @override
+  String get feedbackTopicFeature => 'اقتراح ميزة';
+
+  @override
+  String get feedbackTopicHelp => 'طلب مساعدة';
+
+  @override
+  String get feedbackTopicBug => 'الإبلاغ عن خطأ';
+
+  @override
+  String get feedbackTopicOther => 'أخرى';
+
+  @override
+  String get feedbackSubjectLabel => 'العنوان (اختياري)';
+
+  @override
+  String get feedbackSubjectHint => 'ملخص قصير لرسالتك';
+
+  @override
+  String get feedbackIncludeDeviceInfo => 'تضمين إصدار التطبيق والمنصة';
+
+  @override
+  String get feedbackIncludeDeviceInfoSubtitle =>
+      'يضيف الإصدار وقناة البناء ونظام التشغيل لمساعدتنا في دعمك (دون أي بيانات شخصية).';
+
+  @override
+  String get feedbackEmailBodyPrompt => 'اكتب رسالتك هنا:';
+
+  @override
+  String get feedbackAddressLabel => 'عنوان البريد الإلكتروني المباشر';
+
+  @override
+  String get feedbackCopyEmailTooltip => 'نسخ عنوان البريد الإلكتروني';
+
+  @override
+  String get feedbackEmailCopied =>
+      'تم نسخ عنوان البريد الإلكتروني إلى الحافظة';
+
+  @override
+  String get feedbackOpenEmailApp => 'فتح تطبيق البريد';
+
+  @override
+  String get feedbackNoEmailAppError =>
+      'تعذّر فتح تطبيق البريد تلقائياً. انسخ العنوان أعلاه للإرسال من تطبيق البريد أو بريد الويب المفضل لديك.';
 }

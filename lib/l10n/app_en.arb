@@ -4404,5 +4404,77 @@
   "donatePaymentMethodsLabel": "Payment methods",
   "@donatePaymentMethodsLabel": {
     "description": "Label prefix for supported payment methods on each donation card."
+  },
+  "feedbackButton": "Feedback & Help",
+  "@feedbackButton": {
+    "description": "Button label in Settings -> About that opens the Contact & Feedback email dialog."
+  },
+  "feedbackDialogTitle": "Contact & Feedback",
+  "@feedbackDialogTitle": {
+    "description": "Title of the Contact & Feedback email dialog."
+  },
+  "feedbackDialogSubtitle": "Suggest a feature, request help, report a bug, or share anything else. Your email opens a ticket directly on GitLab — no account required.",
+  "@feedbackDialogSubtitle": {
+    "description": "Subtitle explaining how the GitLab Service Desk email works."
+  },
+  "feedbackTopicLabel": "Topic",
+  "@feedbackTopicLabel": {
+    "description": "Section label above the feedback topic chips."
+  },
+  "feedbackTopicFeature": "Feature Idea",
+  "@feedbackTopicFeature": {
+    "description": "Topic chip for suggesting a new feature."
+  },
+  "feedbackTopicHelp": "Request Help",
+  "@feedbackTopicHelp": {
+    "description": "Topic chip for requesting support or help."
+  },
+  "feedbackTopicBug": "Bug Report",
+  "@feedbackTopicBug": {
+    "description": "Topic chip for reporting a bug."
+  },
+  "feedbackTopicOther": "Other",
+  "@feedbackTopicOther": {
+    "description": "Topic chip for general feedback or other inquiries."
+  },
+  "feedbackSubjectLabel": "Subject (optional)",
+  "@feedbackSubjectLabel": {
+    "description": "Label for the optional email subject text field."
+  },
+  "feedbackSubjectHint": "Brief summary of your message",
+  "@feedbackSubjectHint": {
+    "description": "Placeholder hint for the optional email subject text field."
+  },
+  "feedbackIncludeDeviceInfo": "Include app version & platform",
+  "@feedbackIncludeDeviceInfo": {
+    "description": "Switch label to append non-personal app version, build channel, and OS to the pre-filled email body."
+  },
+  "feedbackIncludeDeviceInfoSubtitle": "Adds version, build channel, and OS to help us assist you (no personal data).",
+  "@feedbackIncludeDeviceInfoSubtitle": {
+    "description": "Helper subtitle explaining what environment metadata is appended."
+  },
+  "feedbackEmailBodyPrompt": "Write your message here:",
+  "@feedbackEmailBodyPrompt": {
+    "description": "Opening prompt line in the pre-filled email body."
+  },
+  "feedbackAddressLabel": "Direct email address",
+  "@feedbackAddressLabel": {
+    "description": "Label above the copyable GitLab Service Desk email address box."
+  },
+  "feedbackCopyEmailTooltip": "Copy email address",
+  "@feedbackCopyEmailTooltip": {
+    "description": "Tooltip for the button that copies the support email address."
+  },
+  "feedbackEmailCopied": "Email address copied to clipboard",
+  "@feedbackEmailCopied": {
+    "description": "Confirmation snackbar shown when the support email address is copied."
+  },
+  "feedbackOpenEmailApp": "Open Email App",
+  "@feedbackOpenEmailApp": {
+    "description": "Primary CTA button label to launch the default mail client."
+  },
+  "feedbackNoEmailAppError": "Could not open an email app automatically. Copy the address above to send from your preferred email client or webmail.",
+  "@feedbackNoEmailAppError": {
+    "description": "Inline fallback message shown when launching mailto: fails."
   }
 }

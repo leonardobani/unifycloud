@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +18,7 @@ import 'package:unifycloud/src/ui/screens/settings/settings_section.dart';
 import 'package:unifycloud/src/ui/screens/settings/settings_sub_screen.dart';
 import 'package:unifycloud/src/ui/screens/settings_screen.dart';
 import 'package:unifycloud/src/ui/widgets/donate_dialog.dart';
+import 'package:unifycloud/src/ui/widgets/feedback_dialog.dart';
 import 'package:unifycloud/src/utils/app_build_info.dart';
 import 'package:unifycloud/src/utils/url_utils.dart';
 
@@ -491,6 +493,91 @@ void main() {
       );
     });
 
+    test('buildMailtoUri and isValidMailtoUri follow RFC 6068 and reject unsafe URIs',
+        () async {
+      final uri = UrlUtils.buildMailtoUri(
+        to: SettingsScreen.supportEmail,
+        subject: '[Feature] Custom WebDAV port\r\nBcc: evil@example.com',
+        body: 'Hello world\nLine two',
+      );
+      expect(UrlUtils.isValidMailtoUri(uri), isTrue);
+      expect(
+        uri.toString(),
+        startsWith('mailto:${SettingsScreen.supportEmail}?'),
+      );
+      // Spaces must use %20 (never +) so desktop/mobile clients render cleanly
+      expect(uri.query, contains('%20'));
+      expect(uri.query, isNot(contains('+')));
+      expect(uri.query, contains('%0A'));
+      // Control chars stripped from subject
+      expect(
+        Uri.decodeComponent(uri.query.split('&').first),
+        'subject=[Feature] Custom WebDAV port Bcc: evil@example.com',
+      );
+
+      expect(
+        UrlUtils.isValidMailtoUri(Uri.parse('https://gitlab.com/a/b')),
+        isFalse,
+      );
+      expect(
+        UrlUtils.isValidMailtoUri(Uri.parse('mailto://evil@example.com')),
+        isFalse,
+      );
+      expect(
+        UrlUtils.isValidMailtoUri(Uri.parse('mailto:not-an-email')),
+        isFalse,
+      );
+      expect(
+        UrlUtils.isValidMailtoUri(Uri.parse('mailto:a@localhost')),
+        isFalse,
+      );
+      expect(
+        UrlUtils.isValidMailtoUri(
+          Uri.parse('mailto:test@example.com?subject=Hi%0ABcc:bad@example.com'),
+        ),
+        isFalse,
+      );
+      expect(
+        await UrlUtils.openMailtoUri(Uri.parse('javascript:alert(1)')),
+        isFalse,
+      );
+      expect(
+        await UrlUtils.openMailtoUri(Uri.parse('mailto:bad-address')),
+        isFalse,
+      );
+    });
+
+    test('FeedbackDialog.buildFeedbackMailtoUri includes or omits device info cleanly',
+        () {
+      final withInfo = FeedbackDialog.buildFeedbackMailtoUri(
+        topic: FeedbackTopic.help,
+        topicLabel: 'Request Help',
+        bodyPrompt: 'Write your message here:',
+        customSubject: 'Sync question',
+        buildMethodOverride: 'flatpak',
+        platformOverride: 'linux',
+        localeTag: 'it',
+      );
+      expect(UrlUtils.isValidMailtoUri(withInfo), isTrue);
+      expect(withInfo.path, SettingsScreen.supportEmail);
+      final decodedWithInfo = Uri.decodeComponent(withInfo.query);
+      expect(decodedWithInfo, contains('subject=[Help] Sync question'));
+      expect(decodedWithInfo, contains('UnifyCloud '));
+      expect(decodedWithInfo, contains('(flatpak)'));
+      expect(decodedWithInfo, contains('Platform: linux'));
+      expect(decodedWithInfo, contains('Locale: it'));
+
+      final withoutInfo = FeedbackDialog.buildFeedbackMailtoUri(
+        topic: FeedbackTopic.feature,
+        topicLabel: 'Feature Idea',
+        bodyPrompt: 'Write your message here:',
+        includeDeviceInfo: false,
+      );
+      final decodedWithoutInfo = Uri.decodeComponent(withoutInfo.query);
+      expect(decodedWithoutInfo, contains('subject=[Feature] Feature Idea'));
+      expect(decodedWithoutInfo, isNot(contains('Platform:')));
+    });
+
     test('getLanguageDisplayName returns localized names and uppercase fallback',
         () async {
       final en = await AppLocalizations.delegate.load(const Locale('en'));
@@ -952,8 +1039,19 @@ void main() {
       expect(find.text(l10n.websiteLink), findsOneWidget);
       expect(find.text(l10n.wikiLink), findsOneWidget);
       expect(find.text(l10n.viewSourceOnGitLab), findsOneWidget);
+      expect(find.byKey(const ValueKey('about_feedback_button')), findsOneWidget);
+      expect(find.text(l10n.feedbackButton), findsOneWidget);
       expect(find.byKey(const ValueKey('about_donate_button')), findsOneWidget);
       expect(find.text(l10n.donateButton), findsOneWidget);
+
+      // Tap Feedback & Help -> opens FeedbackDialog showing support email
+      await tester.tap(find.byKey(const ValueKey('about_feedback_button')));
+      await tester.pumpAndSettle();
+      expect(find.byType(FeedbackDialog), findsOneWidget);
+      expect(find.text(SettingsScreen.supportEmail), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('feedback_dialog_close_button')));
+      await tester.pumpAndSettle();
+      expect(find.byType(FeedbackDialog), findsNothing);
 
       // Tap Donate -> opens animated DonateDialog with Ko-fi & Liberapay details
       await tester.tap(find.byKey(const ValueKey('about_donate_button')));
@@ -973,6 +1071,100 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('donate_dialog_close_button')));
       await tester.pumpAndSettle();
       expect(find.byType(DonateDialog), findsNothing);
+    });
+
+    testWidgets(
+        'FeedbackDialog builds mailto URI, handles launch failure fallback, and copies support email',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(800, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      String? copiedText;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copiedText = (call.arguments as Map)['text'] as String?;
+        }
+        return null;
+      });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+
+      final launchedUris = <Uri>[];
+      var shouldSucceed = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: appLocalizationsDelegates,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () => FeedbackDialog.show(
+                  context,
+                  onLaunchMailto: (uri) async {
+                    launchedUris.add(uri);
+                    return shouldSucceed;
+                  },
+                ),
+                child: const Text('Open Feedback'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Open Feedback'));
+      await tester.pumpAndSettle();
+
+      final l10n =
+          AppLocalizations.of(tester.element(find.byType(FeedbackDialog)))!;
+
+      // Switch topic to Request Help and enter custom subject
+      await tester.tap(find.byKey(const ValueKey('feedback_topic_help')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('feedback_subject_field')),
+        'Need help with WebDAV',
+      );
+      await tester.pumpAndSettle();
+
+      // Copy address -> copies exact GitLab Service Desk email & shows snackbar
+      await tester.tap(find.byKey(const ValueKey('feedback_copy_email_button')));
+      await tester.pumpAndSettle();
+      expect(copiedText, SettingsScreen.supportEmail);
+      expect(find.text(l10n.feedbackEmailCopied), findsOneWidget);
+
+      // Launch failure keeps dialog open and reveals inline fallback banner
+      await tester.tap(find.byKey(const ValueKey('feedback_open_email_button')));
+      await tester.pumpAndSettle();
+      expect(launchedUris.length, 1);
+      expect(launchedUris.first.path, SettingsScreen.supportEmail);
+      final firstDecoded = Uri.decodeComponent(launchedUris.first.query);
+      expect(firstDecoded, contains('subject=[Help] Need help with WebDAV'));
+      expect(firstDecoded, contains('Platform: '));
+      expect(find.byType(FeedbackDialog), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('feedback_launch_failed_banner')),
+        findsOneWidget,
+      );
+
+      // Toggle device info OFF and retry with launch success -> closes dialog
+      shouldSucceed = true;
+      await tester.tap(
+        find.byKey(const ValueKey('feedback_include_env_switch')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('feedback_open_email_button')));
+      await tester.pumpAndSettle();
+
+      expect(launchedUris.length, 2);
+      final secondDecoded = Uri.decodeComponent(launchedUris.last.query);
+      expect(secondDecoded, isNot(contains('Platform: ')));
+      expect(find.byType(FeedbackDialog), findsNothing);
     });
 
     testWidgets('Sync Cloud Accounts and Clear All Credentials execute backend & config actions',
@@ -1280,6 +1472,13 @@ void main() {
 
       final liberapayMatches = filterSettingsSearchEntries(desktopEntries, 'liberapay');
       expect(liberapayMatches.map((e) => e.section), contains(SettingsSection.about));
+
+      final emailMatches = filterSettingsSearchEntries(desktopEntries, 'email');
+      expect(emailMatches.map((e) => e.id), contains('feedback'));
+      expect(emailMatches.map((e) => e.section), contains(SettingsSection.about));
+
+      final featureMatches = filterSettingsSearchEntries(desktopEntries, 'feature');
+      expect(featureMatches.map((e) => e.id), contains('feedback'));
 
       final cacheMatches = filterSettingsSearchEntries(desktopEntries, 'preview cache');
       expect(cacheMatches.map((e) => e.section), contains(SettingsSection.storage));

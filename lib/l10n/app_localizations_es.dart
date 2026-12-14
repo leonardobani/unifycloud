@@ -3258,4 +3258,62 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get donatePaymentMethodsLabel => 'Métodos de pago';
+
+  @override
+  String get feedbackButton => 'Sugerencias y ayuda';
+
+  @override
+  String get feedbackDialogTitle => 'Contacto y comentarios';
+
+  @override
+  String get feedbackDialogSubtitle =>
+      'Sugiere una función, pide ayuda, reporta un error o comparte cualquier otra cosa. Tu correo abre un ticket directamente en GitLab — sin necesidad de cuenta.';
+
+  @override
+  String get feedbackTopicLabel => 'Tema';
+
+  @override
+  String get feedbackTopicFeature => 'Idea de función';
+
+  @override
+  String get feedbackTopicHelp => 'Pedir ayuda';
+
+  @override
+  String get feedbackTopicBug => 'Reportar error';
+
+  @override
+  String get feedbackTopicOther => 'Otro';
+
+  @override
+  String get feedbackSubjectLabel => 'Asunto (opcional)';
+
+  @override
+  String get feedbackSubjectHint => 'Breve resumen de tu mensaje';
+
+  @override
+  String get feedbackIncludeDeviceInfo => 'Incluir versión y plataforma';
+
+  @override
+  String get feedbackIncludeDeviceInfoSubtitle =>
+      'Añade la versión, el canal de compilación y el sistema operativo para ayudarte mejor (sin datos personales).';
+
+  @override
+  String get feedbackEmailBodyPrompt => 'Escribe tu mensaje aquí:';
+
+  @override
+  String get feedbackAddressLabel => 'Dirección de correo directa';
+
+  @override
+  String get feedbackCopyEmailTooltip => 'Copiar dirección de correo';
+
+  @override
+  String get feedbackEmailCopied =>
+      'Dirección de correo copiada al portapapeles';
+
+  @override
+  String get feedbackOpenEmailApp => 'Abrir app de correo';
+
+  @override
+  String get feedbackNoEmailAppError =>
+      'No se pudo abrir una aplicación de correo automáticamente. Copia la dirección de arriba para enviar desde tu cliente o correo web preferido.';
 }

@@ -3273,4 +3273,62 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get donatePaymentMethodsLabel => 'Moyens de paiement';
+
+  @override
+  String get feedbackButton => 'Retours & Aide';
+
+  @override
+  String get feedbackDialogTitle => 'Contact & Retours';
+
+  @override
+  String get feedbackDialogSubtitle =>
+      'Suggérez une fonctionnalité, demandez de l\'aide, signalez un bug ou partagez autre chose. Votre e-mail ouvre directement un ticket sur GitLab — aucun compte requis.';
+
+  @override
+  String get feedbackTopicLabel => 'Sujet';
+
+  @override
+  String get feedbackTopicFeature => 'Idée de fonction';
+
+  @override
+  String get feedbackTopicHelp => 'Demander de l\'aide';
+
+  @override
+  String get feedbackTopicBug => 'Signaler un bug';
+
+  @override
+  String get feedbackTopicOther => 'Autre';
+
+  @override
+  String get feedbackSubjectLabel => 'Objet (facultatif)';
+
+  @override
+  String get feedbackSubjectHint => 'Bref résumé de votre message';
+
+  @override
+  String get feedbackIncludeDeviceInfo => 'Inclure la version et la plateforme';
+
+  @override
+  String get feedbackIncludeDeviceInfoSubtitle =>
+      'Ajoute la version, le canal de build et le système d\'exploitation pour faciliter l\'assistance (aucune donnée personnelle).';
+
+  @override
+  String get feedbackEmailBodyPrompt => 'Écrivez votre message ici :';
+
+  @override
+  String get feedbackAddressLabel => 'Adresse e-mail directe';
+
+  @override
+  String get feedbackCopyEmailTooltip => 'Copier l\'adresse e-mail';
+
+  @override
+  String get feedbackEmailCopied =>
+      'Adresse e-mail copiée dans le presse-papiers';
+
+  @override
+  String get feedbackOpenEmailApp => 'Ouvrir l\'app e-mail';
+
+  @override
+  String get feedbackNoEmailAppError =>
+      'Impossible d\'ouvrir une application e-mail automatiquement. Copiez l\'adresse ci-dessus pour envoyer depuis votre client ou webmail habituel.';
 }

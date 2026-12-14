@@ -3241,4 +3241,61 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get donatePaymentMethodsLabel => 'Metody płatności';
+
+  @override
+  String get feedbackButton => 'Opinie i pomoc';
+
+  @override
+  String get feedbackDialogTitle => 'Kontakt i opinie';
+
+  @override
+  String get feedbackDialogSubtitle =>
+      'Zaproponuj funkcję, poproś o pomoc, zgłoś błąd lub napisz w innej sprawie. Twój e-mail utworzy zgłoszenie bezpośrednio w GitLab — bez zakładania konta.';
+
+  @override
+  String get feedbackTopicLabel => 'Temat';
+
+  @override
+  String get feedbackTopicFeature => 'Pomysł na funkcję';
+
+  @override
+  String get feedbackTopicHelp => 'Prośba o pomoc';
+
+  @override
+  String get feedbackTopicBug => 'Zgłoszenie błędu';
+
+  @override
+  String get feedbackTopicOther => 'Inne';
+
+  @override
+  String get feedbackSubjectLabel => 'Temat wiadomości (opcjonalnie)';
+
+  @override
+  String get feedbackSubjectHint => 'Krótkie podsumowanie wiadomości';
+
+  @override
+  String get feedbackIncludeDeviceInfo => 'Dołącz wersję aplikacji i platformę';
+
+  @override
+  String get feedbackIncludeDeviceInfoSubtitle =>
+      'Dodaje wersję, kanał kompilacji i system operacyjny, aby ułatwić pomoc (bez danych osobowych).';
+
+  @override
+  String get feedbackEmailBodyPrompt => 'Wpisz swoją wiadomość tutaj:';
+
+  @override
+  String get feedbackAddressLabel => 'Bezpośredni adres e-mail';
+
+  @override
+  String get feedbackCopyEmailTooltip => 'Skopiuj adres e-mail';
+
+  @override
+  String get feedbackEmailCopied => 'Skopiowano adres e-mail do schowka';
+
+  @override
+  String get feedbackOpenEmailApp => 'Otwórz aplikację poczty';
+
+  @override
+  String get feedbackNoEmailAppError =>
+      'Nie udało się automatycznie otworzyć aplikacji poczty. Skopiuj powyższy adres i wyślij wiadomość ze swojego klienta poczty lub przeglądarki.';
 }
