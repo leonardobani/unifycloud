@@ -16,6 +16,8 @@ import 'package:unifycloud/src/services/secure_config_service.dart';
 import 'package:unifycloud/src/ui/screens/settings/settings_section.dart';
 import 'package:unifycloud/src/ui/screens/settings/settings_sub_screen.dart';
 import 'package:unifycloud/src/ui/screens/settings_screen.dart';
+import 'package:unifycloud/src/ui/widgets/donate_dialog.dart';
+import 'package:unifycloud/src/utils/app_build_info.dart';
 import 'package:unifycloud/src/utils/url_utils.dart';
 
 class _InMemorySecureStorage extends FlutterSecureStorage {
@@ -931,7 +933,7 @@ void main() {
     });
 
     testWidgets(
-        'About sub-screen includes minimalistic Liberapay support, GitLab, Wiki, and Website links',
+        'About sub-screen shows version with build method, links, and animated Donate popup (Ko-fi & Liberapay)',
         (tester) async {
       await tester.binding.setSurfaceSize(const Size(1000, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -943,16 +945,34 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('settings_category_about')));
       await tester.pumpAndSettle();
 
-      expect(find.text(l10n.appVersion), findsOneWidget);
+      expect(
+        find.text(AppBuildInfo.formatVersionWithBuildMethod(l10n.appVersion)),
+        findsOneWidget,
+      );
       expect(find.text(l10n.websiteLink), findsOneWidget);
       expect(find.text(l10n.wikiLink), findsOneWidget);
       expect(find.text(l10n.viewSourceOnGitLab), findsOneWidget);
-      expect(find.text(l10n.supportLiberapayTitle), findsOneWidget);
+      expect(find.byKey(const ValueKey('about_donate_button')), findsOneWidget);
+      expect(find.text(l10n.donateButton), findsOneWidget);
 
-      // Old standalone support card and Ko-fi/PayPal options are removed
-      expect(find.text(l10n.communityAndSupport), findsNothing);
-      expect(find.text(l10n.supportKofiTitle), findsNothing);
-      expect(find.text(l10n.supportPaypalTitle), findsNothing);
+      // Tap Donate -> opens animated DonateDialog with Ko-fi & Liberapay details
+      await tester.tap(find.byKey(const ValueKey('about_donate_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300)); // mid-animation
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DonateDialog), findsOneWidget);
+      expect(find.text(l10n.donateDialogThanksTitle), findsOneWidget);
+      expect(find.byKey(const ValueKey('donate_kofi_card')), findsOneWidget);
+      expect(find.byKey(const ValueKey('donate_liberapay_card')), findsOneWidget);
+      expect(find.text(l10n.donateKofiBadge), findsOneWidget);
+      expect(find.text(l10n.donateLiberapayBadge), findsOneWidget);
+      expect(find.textContaining(l10n.donateKofiPayments), findsOneWidget);
+      expect(find.textContaining(l10n.donateLiberapayPayments), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('donate_dialog_close_button')));
+      await tester.pumpAndSettle();
+      expect(find.byType(DonateDialog), findsNothing);
     });
 
     testWidgets('Sync Cloud Accounts and Clear All Credentials execute backend & config actions',
@@ -1301,7 +1321,7 @@ void main() {
       await tester.tap(aboutResult);
       await tester.pumpAndSettle();
       expect(find.byType(SettingsSubScreen), findsOneWidget);
-      expect(find.text(l10n.supportLiberapayTitle), findsOneWidget);
+      expect(find.byKey(const ValueKey('about_donate_button')), findsOneWidget);
 
       // Wide viewport: search jumps directly in the right detail pane
       await tester.pageBack();

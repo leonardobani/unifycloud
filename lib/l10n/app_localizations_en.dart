@@ -3186,4 +3186,39 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get quickPeekPlaybackLabel => 'Playback';
+
+  @override
+  String get donateButton => 'Donate';
+
+  @override
+  String get donateDialogThanksTitle => 'Thank you for supporting UnifyCloud!';
+
+  @override
+  String get donateDialogThanksMessage =>
+      'UnifyCloud is free, open-source, and built independently. Every contribution helps keep development active and ad-free.';
+
+  @override
+  String get donateKofiBadge => 'Best for one-time';
+
+  @override
+  String get donateKofiDescription =>
+      'Ideal for a quick single tip (also supports monthly memberships) with 0% platform fee on tips.';
+
+  @override
+  String get donateKofiPayments =>
+      'PayPal, Credit/Debit Cards, Apple Pay & Google Pay';
+
+  @override
+  String get donateLiberapayBadge => 'Best for recurring';
+
+  @override
+  String get donateLiberapayDescription =>
+      'Non-profit open-source funding platform built for recurring weekly, monthly, or yearly donations.';
+
+  @override
+  String get donateLiberapayPayments =>
+      'Credit/Debit Cards (Stripe), SEPA Direct Debit (EUR) & PayPal';
+
+  @override
+  String get donatePaymentMethodsLabel => 'Payment methods';
 }

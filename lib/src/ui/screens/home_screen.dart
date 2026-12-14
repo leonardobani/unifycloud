@@ -675,22 +675,36 @@ class _DeviceDisksSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
+        SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              Text(
                 l10n.deviceDisksCount(mountsState.mounts.length),
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.bold,
                 ),
               ),
-            ),
-            IconButton(
-              icon: const Icon(Icons.autorenew, size: 20),
-              tooltip: l10n.refreshDisksTooltip,
-              onPressed: () => ref.read(deviceMountsProvider.notifier).refresh(),
-            ),
-          ],
+              FilledButton.tonalIcon(
+                key: const ValueKey('home_refresh_device_disks_button'),
+                onPressed: mountsState.isLoading
+                    ? null
+                    : () => ref.read(deviceMountsProvider.notifier).refresh(),
+                icon: mountsState.isLoading
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.refresh_rounded, size: 18),
+                label: Text(l10n.refreshDisksTooltip),
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 12),
         if (mountsState.mounts.isEmpty && !mountsState.isLoading)

@@ -899,5 +899,15 @@
   "quickPeekVideoMute": "كتم الصوت",
   "quickPeekVideoUnmute": "إلغاء الكتم",
   "quickPeekDurationLabel": "المدة",
-  "quickPeekPlaybackLabel": "التشغيل"
+  "quickPeekPlaybackLabel": "التشغيل",
+  "donateButton": "تبرّع",
+  "donateDialogThanksTitle": "شكراً لدعمك UnifyCloud!",
+  "donateDialogThanksMessage": "UnifyCloud مجاني ومفتوح المصدر ومطوّر بشكل مستقل. كل مساهمة تساعد في استمرار التطوير دون إعلانات.",
+  "donateKofiBadge": "الأفضل للتبرع لمرة واحدة",
+  "donateKofiDescription": "مثالي لدعم سريع لمرة واحدة (ويدعم أيضاً الاشتراكات الشهرية) بدون رسوم منصة على الإكراميات.",
+  "donateKofiPayments": "PayPal، البطاقات الائتمانية/الخصم، Apple Pay وGoogle Pay",
+  "donateLiberapayBadge": "الأفضل للتبرع المتكرر",
+  "donateLiberapayDescription": "منصة غير ربحية لدعم البرمجيات الحرة مصممة للتبرعات المتكررة أسبوعياً أو شهرياً أو سنوياً.",
+  "donateLiberapayPayments": "البطاقات الائتمانية/الخصم (Stripe)، الخصم المباشر SEPA (يورو) وPayPal",
+  "donatePaymentMethodsLabel": "طرق الدفع"
 }

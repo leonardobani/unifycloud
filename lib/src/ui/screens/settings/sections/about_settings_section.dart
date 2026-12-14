@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../../l10n/app_localizations.dart';
+import '../../../../utils/app_build_info.dart';
+import '../../../widgets/donate_dialog.dart';
 import '../../../widgets/quick_guide_dialog.dart';
 import '../../../widgets/unify_cloud_logo.dart';
 import '../settings_shared_widgets.dart';
@@ -72,7 +74,10 @@ class AboutSettingsSection extends StatelessWidget {
                   title: 'UnifyCloud',
                 ),
                 const SizedBox(height: 12),
-                Text(l10n.appVersion),
+                Text(
+                  AppBuildInfo.formatVersionWithBuildMethod(l10n.appVersion),
+                  key: const ValueKey('about_app_version_text'),
+                ),
                 const SizedBox(height: 4),
                 Text(l10n.developerInfo),
                 const SizedBox(height: 4),
@@ -109,13 +114,18 @@ class AboutSettingsSection extends StatelessWidget {
                       label: l10n.viewSourceOnGitLab,
                       url: settingsGitlabRepoUrl,
                     ),
-                    _buildAboutLinkButton(
-                      context: context,
-                      l10n: l10n,
-                      icon: Icons.volunteer_activism_outlined,
-                      label: l10n.supportLiberapayTitle,
-                      url: settingsLiberapayUrl,
-                      tonal: true,
+                    FilledButton.tonalIcon(
+                      key: const ValueKey('about_donate_button'),
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                      ),
+                      icon: const Icon(Icons.favorite_rounded, size: 18),
+                      label: Text(l10n.donateButton),
+                      onPressed: () => DonateDialog.show(context),
                     ),
                   ],
                 ),

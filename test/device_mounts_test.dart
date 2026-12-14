@@ -433,6 +433,16 @@ overlay /var/lib/docker/overlay2 overlay rw 0 0
       expect(find.text('/run/media/user/USBDrive'), findsOneWidget);
       expect(find.text('USB'), findsOneWidget);
 
+      // Prominent Refresh device disks button is visible and triggers refresh
+      final refreshDisksBtn =
+          find.byKey(const ValueKey('home_refresh_device_disks_button'));
+      expect(refreshDisksBtn, findsOneWidget);
+      expect(find.text('Refresh device disks'), findsOneWidget);
+      await tester.ensureVisible(refreshDisksBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(refreshDisksBtn);
+      await tester.pumpAndSettle();
+
       await tester.pumpWidget(
         ProviderScope(
           overrides: [

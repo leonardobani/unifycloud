@@ -899,5 +899,15 @@
   "quickPeekVideoMute": "Couper le son",
   "quickPeekVideoUnmute": "Rétablir le son",
   "quickPeekDurationLabel": "Durée",
-  "quickPeekPlaybackLabel": "Lecture"
+  "quickPeekPlaybackLabel": "Lecture",
+  "donateButton": "Faire un don",
+  "donateDialogThanksTitle": "Merci de soutenir UnifyCloud !",
+  "donateDialogThanksMessage": "UnifyCloud est gratuit, open-source et développé de manière indépendante. Chaque contribution aide à maintenir le projet actif et sans publicité.",
+  "donateKofiBadge": "Idéal pour un don ponctuel",
+  "donateKofiDescription": "Parfait pour un soutien unique rapide (prend aussi en charge les abonnements mensuels) avec 0 % de frais de plateforme sur les dons.",
+  "donateKofiPayments": "PayPal, Cartes bancaires, Apple Pay et Google Pay",
+  "donateLiberapayBadge": "Idéal pour un don récurrent",
+  "donateLiberapayDescription": "Plateforme à but non lucratif dédiée à l'open-source, conçue pour des dons récurrents hebdomadaires, mensuels ou annuels.",
+  "donateLiberapayPayments": "Cartes bancaires (Stripe), Prélèvement SEPA (EUR) et PayPal",
+  "donatePaymentMethodsLabel": "Moyens de paiement"
 }

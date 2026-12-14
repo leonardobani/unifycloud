@@ -4364,5 +4364,45 @@
   "quickPeekPlaybackLabel": "Playback",
   "@quickPeekPlaybackLabel": {
     "description": "Metadata row label for video playback source (Live stream / Local / Cached)."
+  },
+  "donateButton": "Donate",
+  "@donateButton": {
+    "description": "Simple button label in Settings -> About that opens the Donate dialog."
+  },
+  "donateDialogThanksTitle": "Thank you for supporting UnifyCloud!",
+  "@donateDialogThanksTitle": {
+    "description": "Animated thank-you heading at the top of the Donate dialog."
+  },
+  "donateDialogThanksMessage": "UnifyCloud is free, open-source, and built independently. Every contribution helps keep development active and ad-free.",
+  "@donateDialogThanksMessage": {
+    "description": "Warm thank-you message in the Donate dialog."
+  },
+  "donateKofiBadge": "Best for one-time",
+  "@donateKofiBadge": {
+    "description": "Badge explaining Ko-fi's primary donation style."
+  },
+  "donateKofiDescription": "Ideal for a quick single tip (also supports monthly memberships) with 0% platform fee on tips.",
+  "@donateKofiDescription": {
+    "description": "Short description of what Ko-fi is best used for."
+  },
+  "donateKofiPayments": "PayPal, Credit/Debit Cards, Apple Pay & Google Pay",
+  "@donateKofiPayments": {
+    "description": "Supported payment methods on Ko-fi."
+  },
+  "donateLiberapayBadge": "Best for recurring",
+  "@donateLiberapayBadge": {
+    "description": "Badge explaining Liberapay's primary donation style."
+  },
+  "donateLiberapayDescription": "Non-profit open-source funding platform built for recurring weekly, monthly, or yearly donations.",
+  "@donateLiberapayDescription": {
+    "description": "Short description of what Liberapay is best used for."
+  },
+  "donateLiberapayPayments": "Credit/Debit Cards (Stripe), SEPA Direct Debit (EUR) & PayPal",
+  "@donateLiberapayPayments": {
+    "description": "Supported payment methods on Liberapay."
+  },
+  "donatePaymentMethodsLabel": "Payment methods",
+  "@donatePaymentMethodsLabel": {
+    "description": "Label prefix for supported payment methods on each donation card."
   }
 }

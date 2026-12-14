@@ -5505,6 +5505,66 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Playback'**
   String get quickPeekPlaybackLabel;
+
+  /// Simple button label in Settings -> About that opens the Donate dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Donate'**
+  String get donateButton;
+
+  /// Animated thank-you heading at the top of the Donate dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Thank you for supporting UnifyCloud!'**
+  String get donateDialogThanksTitle;
+
+  /// Warm thank-you message in the Donate dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'UnifyCloud is free, open-source, and built independently. Every contribution helps keep development active and ad-free.'**
+  String get donateDialogThanksMessage;
+
+  /// Badge explaining Ko-fi's primary donation style.
+  ///
+  /// In en, this message translates to:
+  /// **'Best for one-time'**
+  String get donateKofiBadge;
+
+  /// Short description of what Ko-fi is best used for.
+  ///
+  /// In en, this message translates to:
+  /// **'Ideal for a quick single tip (also supports monthly memberships) with 0% platform fee on tips.'**
+  String get donateKofiDescription;
+
+  /// Supported payment methods on Ko-fi.
+  ///
+  /// In en, this message translates to:
+  /// **'PayPal, Credit/Debit Cards, Apple Pay & Google Pay'**
+  String get donateKofiPayments;
+
+  /// Badge explaining Liberapay's primary donation style.
+  ///
+  /// In en, this message translates to:
+  /// **'Best for recurring'**
+  String get donateLiberapayBadge;
+
+  /// Short description of what Liberapay is best used for.
+  ///
+  /// In en, this message translates to:
+  /// **'Non-profit open-source funding platform built for recurring weekly, monthly, or yearly donations.'**
+  String get donateLiberapayDescription;
+
+  /// Supported payment methods on Liberapay.
+  ///
+  /// In en, this message translates to:
+  /// **'Credit/Debit Cards (Stripe), SEPA Direct Debit (EUR) & PayPal'**
+  String get donateLiberapayPayments;
+
+  /// Label prefix for supported payment methods on each donation card.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment methods'**
+  String get donatePaymentMethodsLabel;
 }
 
 class _AppLocalizationsDelegate
