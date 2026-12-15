@@ -14,6 +14,7 @@ import '../models/cloud_models.dart';
 import '../models/search_models.dart';
 import '../models/shared_models.dart';
 import '../models/transfer_models.dart';
+import '../models/trash_models.dart';
 
 /// Priority levels for directory listing & FFI RPC requests on the background worker pool.
 class ListDirectoryPriority {
@@ -41,6 +42,10 @@ const String _opGetWebOpenUrl = 'getWebOpenUrl';
 const String _opResolveCloudLink = 'resolveCloudLink';
 const String _opStartMediaStream = 'startMediaStream';
 const String _opStopMediaStream = 'stopMediaStream';
+const String _opListTrash = 'listTrash';
+const String _opRestoreTrashItem = 'restoreTrashItem';
+const String _opDeleteTrashItem = 'deleteTrashItem';
+const String _opEmptyTrash = 'emptyTrash';
 
 void _ffiWorkerMain(SendPort mainPort) {
   final receivePort = ReceivePort();
@@ -146,6 +151,30 @@ void _ffiWorkerMain(SendPort mainPort) {
         _opStopMediaStream => worker._stopMediaStreamInternal(
             args[0]! as String,
           ),
+        _opListTrash => worker._listTrashInternal(
+            remote: args[0]! as String,
+          ),
+        _opRestoreTrashItem => () {
+            worker._restoreTrashItemInternal(
+              remote: args[0]! as String,
+              itemId: args[1]! as String,
+              originalPath: args[2]! as String,
+            );
+            return null;
+          }(),
+        _opDeleteTrashItem => () {
+            worker._deleteTrashItemInternal(
+              remote: args[0]! as String,
+              itemId: args[1]! as String,
+            );
+            return null;
+          }(),
+        _opEmptyTrash => () {
+            worker._emptyTrashInternal(
+              remote: args[0]! as String,
+            );
+            return null;
+          }(),
         _ => throw UnsupportedError('Unknown FFI worker op: $op'),
       };
       replyPort.send((true, result));
@@ -1572,6 +1601,131 @@ class RcloneService {
         (data) => data as Map<String, dynamic>,
       );
       return response.success && (response.data?['stopped'] as bool? ?? false);
+    });
+  }
+
+  /// Lists trashed / deleted items inside [remote]'s cloud Trash / Recycle Bin.
+  Future<TrashListResult> listTrash({
+    required String remote,
+    int priority = ListDirectoryPriority.foreground,
+  }) async {
+    if (_isCustomDylib) {
+      return _listTrashInternal(remote: remote);
+    }
+    return _pool.enqueue<TrashListResult>(
+      op: _opListTrash,
+      args: [remote],
+      priority: priority,
+    );
+  }
+
+  TrashListResult _listTrashInternal({required String remote}) {
+    return using((Arena arena) {
+      final cRemote = remote.toNativeUtf8(allocator: arena).cast<ffi.Char>();
+      final raw = _invokeAndFree(() => _bindings.ListTrash(cRemote));
+      final response = RcloneResponse.fromJson(
+        raw,
+        (data) => TrashListResult.fromJson(data as Map<String, dynamic>),
+      );
+      if (!response.success) {
+        throw Exception('ListTrash failed: ${response.error}');
+      }
+      return response.data ?? const TrashListResult();
+    });
+  }
+
+  /// Restores a trashed item back to [remote].
+  Future<void> restoreTrashItem({
+    required String remote,
+    required String itemId,
+    String originalPath = '',
+  }) async {
+    if (_isCustomDylib) {
+      _restoreTrashItemInternal(
+        remote: remote,
+        itemId: itemId,
+        originalPath: originalPath,
+      );
+      return;
+    }
+    await _pool.enqueue<void>(
+      op: _opRestoreTrashItem,
+      args: [remote, itemId, originalPath],
+    );
+  }
+
+  void _restoreTrashItemInternal({
+    required String remote,
+    required String itemId,
+    String originalPath = '',
+  }) {
+    using((Arena arena) {
+      final cRemote = remote.toNativeUtf8(allocator: arena).cast<ffi.Char>();
+      final cId = itemId.toNativeUtf8(allocator: arena).cast<ffi.Char>();
+      final cOrig =
+          originalPath.toNativeUtf8(allocator: arena).cast<ffi.Char>();
+      final raw = _invokeAndFree(
+        () => _bindings.RestoreTrashItem(cRemote, cId, cOrig),
+      );
+      final response = RcloneResponse.fromJson(raw, (data) => data);
+      if (!response.success) {
+        throw Exception('RestoreTrashItem failed: ${response.error}');
+      }
+    });
+  }
+
+  /// Permanently deletes a single item from [remote]'s Trash.
+  Future<void> deleteTrashItem({
+    required String remote,
+    required String itemId,
+  }) async {
+    if (_isCustomDylib) {
+      _deleteTrashItemInternal(remote: remote, itemId: itemId);
+      return;
+    }
+    await _pool.enqueue<void>(
+      op: _opDeleteTrashItem,
+      args: [remote, itemId],
+    );
+  }
+
+  void _deleteTrashItemInternal({
+    required String remote,
+    required String itemId,
+  }) {
+    using((Arena arena) {
+      final cRemote = remote.toNativeUtf8(allocator: arena).cast<ffi.Char>();
+      final cId = itemId.toNativeUtf8(allocator: arena).cast<ffi.Char>();
+      final raw = _invokeAndFree(
+        () => _bindings.DeleteTrashItem(cRemote, cId),
+      );
+      final response = RcloneResponse.fromJson(raw, (data) => data);
+      if (!response.success) {
+        throw Exception('DeleteTrashItem failed: ${response.error}');
+      }
+    });
+  }
+
+  /// Permanently empties [remote]'s Trash / Recycle Bin where supported.
+  Future<void> emptyTrash({required String remote}) async {
+    if (_isCustomDylib) {
+      _emptyTrashInternal(remote: remote);
+      return;
+    }
+    await _pool.enqueue<void>(
+      op: _opEmptyTrash,
+      args: [remote],
+    );
+  }
+
+  void _emptyTrashInternal({required String remote}) {
+    using((Arena arena) {
+      final cRemote = remote.toNativeUtf8(allocator: arena).cast<ffi.Char>();
+      final raw = _invokeAndFree(() => _bindings.EmptyTrash(cRemote));
+      final response = RcloneResponse.fromJson(raw, (data) => data);
+      if (!response.success) {
+        throw Exception('EmptyTrash failed: ${response.error}');
+      }
     });
   }
 }

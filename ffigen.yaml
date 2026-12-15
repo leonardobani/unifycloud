@@ -35,6 +35,13 @@ functions:
     - 'ListSharedWithMe'
     - 'StartSharedTransfer'
     - 'GetWebOpenURL'
+    - 'ResolveCloudLink'
+    - 'StartMediaStream'
+    - 'StopMediaStream'
+    - 'ListTrash'
+    - 'RestoreTrashItem'
+    - 'DeleteTrashItem'
+    - 'EmptyTrash'
     - 'FreeString'
 preamble: |
   // AUTO GENERATED FILE, DO NOT EDIT.

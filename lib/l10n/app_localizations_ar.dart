@@ -3367,4 +3367,59 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get dualPaneModeOffDesc =>
       'البقاء دائماً في وضع المستكشف الكلاسيكي بلوحة واحدة.';
+
+  @override
+  String get trashEmptyMessage => 'سلة المهملات فارغة';
+
+  @override
+  String get trashEmptyButton => 'إفراغ سلة المهملات';
+
+  @override
+  String get trashEmptyConfirmTitle => 'إفراغ سلة المهملات؟';
+
+  @override
+  String trashEmptyConfirmPrompt(String remote) {
+    return 'سيتم حذف جميع العناصر في سلة مهملات \"$remote\" نهائياً. لا يمكن التراجع عن هذا الإجراء.';
+  }
+
+  @override
+  String get trashEmptiedSuccess => 'تم إفراغ سلة المهملات';
+
+  @override
+  String get restoreFromTrash => 'استعادة';
+
+  @override
+  String trashRestoredSuccess(String name) {
+    return 'تمت استعادة \"$name\"';
+  }
+
+  @override
+  String trashRestoreFailed(String name, String error) {
+    return 'تعذّرت استعادة \"$name\": $error';
+  }
+
+  @override
+  String get deletePermanently => 'حذف نهائي';
+
+  @override
+  String get trashDeleteConfirmTitle => 'حذف نهائي؟';
+
+  @override
+  String trashDeleteConfirmPrompt(String name) {
+    return 'سيتم حذف \"$name\" نهائياً ولن يمكن استعادته.';
+  }
+
+  @override
+  String trashDeletedPermanentlySuccess(String name) {
+    return 'تم حذف \"$name\" نهائياً';
+  }
+
+  @override
+  String trashItemsCount(int count) {
+    return '$count عنصر في سلة المهملات';
+  }
+
+  @override
+  String get trashDropboxRetentionNote =>
+      'يحذف Dropbox الملفات المحذوفة تلقائياً بعد فترة الاحتفاظ. يمكنك استعادة العناصر الفردية من هنا.';
 }

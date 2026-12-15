@@ -4577,5 +4577,94 @@
   "dualPaneModeOffDesc": "Always stay in classic single-pane explorer mode.",
   "@dualPaneModeOffDesc": {
     "description": "Description shown when Dual-Pane Commander Mode is set to Off."
+  },
+  "trashEmptyMessage": "Trash is empty",
+  "@trashEmptyMessage": {
+    "description": "Empty state message shown when a drive's Trash has no items."
+  },
+  "trashEmptyButton": "Empty Trash",
+  "@trashEmptyButton": {
+    "description": "Action button to permanently empty a drive's Trash."
+  },
+  "trashEmptyConfirmTitle": "Empty Trash?",
+  "@trashEmptyConfirmTitle": {
+    "description": "Confirmation dialog title before permanently emptying Trash."
+  },
+  "trashEmptyConfirmPrompt": "All items in \"{remote}\" Trash will be permanently deleted. This action cannot be undone.",
+  "@trashEmptyConfirmPrompt": {
+    "description": "Confirmation dialog message before permanently emptying Trash.",
+    "placeholders": {
+      "remote": {
+        "type": "String"
+      }
+    }
+  },
+  "trashEmptiedSuccess": "Trash emptied",
+  "@trashEmptiedSuccess": {
+    "description": "Snackbar shown after emptying Trash."
+  },
+  "restoreFromTrash": "Restore",
+  "@restoreFromTrash": {
+    "description": "Action label to restore a trashed item."
+  },
+  "trashRestoredSuccess": "Restored \"{name}\"",
+  "@trashRestoredSuccess": {
+    "description": "Snackbar shown after restoring an item from Trash.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "trashRestoreFailed": "Failed to restore \"{name}\": {error}",
+  "@trashRestoreFailed": {
+    "description": "Error snackbar shown when restoring an item from Trash fails.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "deletePermanently": "Delete permanently",
+  "@deletePermanently": {
+    "description": "Action label to permanently delete an item from Trash."
+  },
+  "trashDeleteConfirmTitle": "Delete permanently?",
+  "@trashDeleteConfirmTitle": {
+    "description": "Confirmation dialog title before permanently deleting a single Trash item."
+  },
+  "trashDeleteConfirmPrompt": "\"{name}\" will be permanently deleted and cannot be recovered.",
+  "@trashDeleteConfirmPrompt": {
+    "description": "Confirmation dialog message before permanently deleting a single Trash item.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "trashDeletedPermanentlySuccess": "Permanently deleted \"{name}\"",
+  "@trashDeletedPermanentlySuccess": {
+    "description": "Snackbar shown after permanently deleting an item from Trash.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "trashItemsCount": "{count} items in Trash",
+  "@trashItemsCount": {
+    "description": "Summary count shown in the Trash header bar.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "trashDropboxRetentionNote": "Dropbox removes deleted files automatically after the retention period. Individual items can be restored here.",
+  "@trashDropboxRetentionNote": {
+    "description": "Informational banner shown in Dropbox Trash explaining automatic retention."
   }
 }

@@ -654,6 +654,83 @@ class RcloneBindings {
           ffi.Pointer<ffi.Char>,
         )
       >();
+
+  ffi.Pointer<ffi.Char> ListTrash(ffi.Pointer<ffi.Char> remote) {
+    return _ListTrash(remote);
+  }
+
+  late final _ListTrashPtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)>
+      >('ListTrash');
+  late final _ListTrash =
+      _ListTrashPtr.asFunction<
+        ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)
+      >();
+
+  ffi.Pointer<ffi.Char> RestoreTrashItem(
+    ffi.Pointer<ffi.Char> remote,
+    ffi.Pointer<ffi.Char> itemID,
+    ffi.Pointer<ffi.Char> originalPath,
+  ) {
+    return _RestoreTrashItem(remote, itemID, originalPath);
+  }
+
+  late final _RestoreTrashItemPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+          )
+        >
+      >('RestoreTrashItem');
+  late final _RestoreTrashItem =
+      _RestoreTrashItemPtr.asFunction<
+        ffi.Pointer<ffi.Char> Function(
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+        )
+      >();
+
+  ffi.Pointer<ffi.Char> DeleteTrashItem(
+    ffi.Pointer<ffi.Char> remote,
+    ffi.Pointer<ffi.Char> itemID,
+  ) {
+    return _DeleteTrashItem(remote, itemID);
+  }
+
+  late final _DeleteTrashItemPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+          )
+        >
+      >('DeleteTrashItem');
+  late final _DeleteTrashItem =
+      _DeleteTrashItemPtr.asFunction<
+        ffi.Pointer<ffi.Char> Function(
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+        )
+      >();
+
+  ffi.Pointer<ffi.Char> EmptyTrash(ffi.Pointer<ffi.Char> remote) {
+    return _EmptyTrash(remote);
+  }
+
+  late final _EmptyTrashPtr =
+      _lookup<
+        ffi.NativeFunction<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)>
+      >('EmptyTrash');
+  late final _EmptyTrash =
+      _EmptyTrashPtr.asFunction<
+        ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)
+      >();
 }
 
 typedef GoChan = ffi.Pointer<ffi.Void>;

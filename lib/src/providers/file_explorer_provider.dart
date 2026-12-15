@@ -11,6 +11,7 @@ import '../models/drive_section.dart';
 import '../models/settings_models.dart';
 import '../models/shared_models.dart';
 import '../models/transfer_models.dart';
+import '../models/trash_models.dart';
 import '../services/bug_report_service.dart';
 import '../services/directory_cache_service.dart';
 import '../services/file_opener_service.dart';
@@ -67,6 +68,10 @@ class FileExplorerState {
     this.sharedBreadcrumbs = const [],
     this.sharedWarning,
     this.sharedWarningDismissed = false,
+    this.trashItems = const [],
+    this.trashSupportsEmpty = false,
+    this.trashWarning,
+    this.trashWarningDismissed = false,
   });
   final String? currentRemote;
   final String currentPath;
@@ -85,21 +90,42 @@ class FileExplorerState {
   final List<SharedBreadcrumb> sharedBreadcrumbs;
   final String? sharedWarning;
   final bool sharedWarningDismissed;
+  final List<TrashItem> trashItems;
+  final bool trashSupportsEmpty;
+  final String? trashWarning;
+  final bool trashWarningDismissed;
 
   /// Whether this pane is currently browsing a standalone per-cloud "Shared with me" source.
   bool get isSharedMode => SharedRemoteKey.isSharedRemote(currentRemote);
+
+  /// Whether this pane is currently browsing a cloud's Trash / Recycle Bin.
+  bool get isTrashMode => TrashRemoteKey.isTrashRemote(currentRemote);
+
+  /// Whether the active section is a special non-writable explorer view (Shared or Trash).
+  bool get isSpecialSection => isSharedMode || isTrashMode;
 
   /// Underlying configured cloud remote name when [isSharedMode] is `true`.
   String? get sharedBaseRemote =>
       isSharedMode ? SharedRemoteKey.baseRemote(currentRemote!) : null;
 
-  /// Underlying real drive/remote name regardless of the active section.
-  String? get baseRemoteName =>
-      currentRemote == null ? null : SharedRemoteKey.baseRemote(currentRemote!);
+  /// Underlying configured cloud remote name when [isTrashMode] is `true`.
+  String? get trashBaseRemote =>
+      isTrashMode ? TrashRemoteKey.baseRemote(currentRemote!) : null;
 
-  /// Active section inside the current drive (`private`, `shared`, or future `trash`).
-  DriveSection get activeSection =>
-      isSharedMode ? DriveSection.shared : DriveSection.private;
+  /// Underlying real drive/remote name regardless of the active section.
+  String? get baseRemoteName {
+    if (currentRemote == null) return null;
+    if (isSharedMode) return SharedRemoteKey.baseRemote(currentRemote!);
+    if (isTrashMode) return TrashRemoteKey.baseRemote(currentRemote!);
+    return currentRemote;
+  }
+
+  /// Active section inside the current drive (`private`, `shared`, or `trash`).
+  DriveSection get activeSection {
+    if (isSharedMode) return DriveSection.shared;
+    if (isTrashMode) return DriveSection.trash;
+    return DriveSection.private;
+  }
 
   FileExplorerState copyWith({
     String? currentRemote,
@@ -119,6 +145,10 @@ class FileExplorerState {
     List<SharedBreadcrumb>? sharedBreadcrumbs,
     String? Function()? sharedWarning,
     bool? sharedWarningDismissed,
+    List<TrashItem>? trashItems,
+    bool? trashSupportsEmpty,
+    String? Function()? trashWarning,
+    bool? trashWarningDismissed,
   }) {
     return FileExplorerState(
       currentRemote: currentRemote ?? this.currentRemote,
@@ -140,6 +170,12 @@ class FileExplorerState {
           sharedWarning != null ? sharedWarning() : this.sharedWarning,
       sharedWarningDismissed:
           sharedWarningDismissed ?? this.sharedWarningDismissed,
+      trashItems: trashItems ?? this.trashItems,
+      trashSupportsEmpty: trashSupportsEmpty ?? this.trashSupportsEmpty,
+      trashWarning:
+          trashWarning != null ? trashWarning() : this.trashWarning,
+      trashWarningDismissed:
+          trashWarningDismissed ?? this.trashWarningDismissed,
     );
   }
 
@@ -159,6 +195,8 @@ class FileExplorerState {
       Expando<List<CloudItem>>('FileExplorerState.displayItems');
   static final Expando<List<SharedItem>> _displaySharedItemsCache =
       Expando<List<SharedItem>>('FileExplorerState.displaySharedItems');
+  static final Expando<List<TrashItem>> _displayTrashItemsCache =
+      Expando<List<TrashItem>>('FileExplorerState.displayTrashItems');
 
   /// Calculates the breadcrumbs trail from the current remote and path (memoized per state).
   List<BreadcrumbItem> get breadcrumbs {
@@ -290,6 +328,67 @@ class FileExplorerState {
     _displaySharedItemsCache[this] = result;
     return result;
   }
+
+  /// Returns trashed items filtered by local search query and sorted with directories first.
+  List<TrashItem> get displayTrashItems {
+    final cached = _displayTrashItemsCache[this];
+    if (cached != null) return cached;
+
+    final query = searchQuery.trim().toLowerCase();
+    final hasQuery = query.isNotEmpty;
+
+    final filtered = <({TrashItem item, String lowerName})>[];
+    for (final item in trashItems) {
+      final lower = item.name.toLowerCase();
+      final origLower = (item.originalPath ?? '').toLowerCase();
+      if (hasQuery && !lower.contains(query) && !origLower.contains(query)) {
+        continue;
+      }
+      filtered.add((item: item, lowerName: lower));
+    }
+
+    filtered.sort((a, b) {
+      if (a.item.isDir && !b.item.isDir) return -1;
+      if (!a.item.isDir && b.item.isDir) return 1;
+
+      switch (sortMode) {
+        case FileSortMode.nameAsc:
+          return a.lowerName.compareTo(b.lowerName);
+        case FileSortMode.nameDesc:
+          return b.lowerName.compareTo(a.lowerName);
+        case FileSortMode.sizeAsc:
+          return a.item.size.compareTo(b.item.size);
+        case FileSortMode.sizeDesc:
+          return b.item.size.compareTo(a.item.size);
+        case FileSortMode.dateAsc:
+          final aDate = a.item.trashedTime ?? a.item.modTime;
+          final bDate = b.item.trashedTime ?? b.item.modTime;
+          if (aDate == null) return 1;
+          if (bDate == null) return -1;
+          return aDate.compareTo(bDate);
+        case FileSortMode.dateDesc:
+          final aDate = a.item.trashedTime ?? a.item.modTime;
+          final bDate = b.item.trashedTime ?? b.item.modTime;
+          if (aDate == null) return 1;
+          if (bDate == null) return -1;
+          return bDate.compareTo(aDate);
+      }
+    });
+
+    final result = List<TrashItem>.unmodifiable(filtered.map((e) => e.item));
+    _displayTrashItemsCache[this] = result;
+    return result;
+  }
+}
+
+class _TrashCacheEntry {
+  const _TrashCacheEntry({
+    required this.result,
+    required this.cachedAt,
+  });
+
+  final TrashListResult result;
+  final DateTime cachedAt;
 }
 
 class _SharedFolderCacheEntry {
@@ -314,12 +413,15 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
   bool _pendingBackgroundRefresh = false;
   final LinkedHashMap<String, _SharedFolderCacheEntry> _sharedFolderCache =
       LinkedHashMap<String, _SharedFolderCacheEntry>();
+  final LinkedHashMap<String, _TrashCacheEntry> _trashCache =
+      LinkedHashMap<String, _TrashCacheEntry>();
   final Map<String, String> _lastPrivatePathByRemote = {};
   final Map<String, List<SharedBreadcrumb>> _lastSharedBreadcrumbsByRemote = {};
 
   @override
   FileExplorerState build() {
     _sharedFolderCache.clear();
+    _trashCache.clear();
     _lastPrivatePathByRemote.clear();
     _lastSharedBreadcrumbsByRemote.clear();
     _isBackgroundRefreshing = false;
@@ -335,12 +437,21 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
   }
 
   /// Sets the active remote and loads its root (or specified) directory.
-  /// Supports standalone per-cloud "Shared with me" virtual remotes (`__uc_shared__:<remote>`).
+  /// Supports standalone per-cloud "Shared with me" (`__uc_shared__:<remote>`)
+  /// and Trash (`__uc_trash__:<remote>`) virtual remotes.
   Future<void> openRemote(String remote, {String path = ''}) async {
     if (SharedRemoteKey.isSharedRemote(remote)) {
       await _loadSharedDirectory(
         virtualRemote: remote,
         breadcrumbs: const [],
+        forceRefresh: false,
+        resetViewFilters: true,
+      );
+      return;
+    }
+    if (TrashRemoteKey.isTrashRemote(remote)) {
+      await _loadTrashDirectory(
+        virtualRemote: remote,
         forceRefresh: false,
         resetViewFilters: true,
       );
@@ -361,15 +472,15 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
     DriveSection section, {
     String path = '',
   }) async {
-    final cleanBase = SharedRemoteKey.baseRemote(baseRemote);
+    final cleanBase =
+        TrashRemoteKey.baseRemote(SharedRemoteKey.baseRemote(baseRemote));
     switch (section) {
       case DriveSection.private:
         await openRemote(cleanBase, path: path);
       case DriveSection.shared:
         await openRemote(SharedRemoteKey.forRemote(cleanBase));
       case DriveSection.trash:
-        // Phase 2 hook: fallback safely to private until Trash backend lands.
-        await openRemote(cleanBase, path: path);
+        await openRemote(TrashRemoteKey.forRemote(cleanBase));
     }
   }
 
@@ -383,7 +494,7 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
     if (state.isSharedMode) {
       _lastSharedBreadcrumbsByRemote[baseRemote] =
           List<SharedBreadcrumb>.unmodifiable(state.sharedBreadcrumbs);
-    } else {
+    } else if (!state.isTrashMode) {
       _lastPrivatePathByRemote[baseRemote] = state.currentPath;
     }
 
@@ -406,8 +517,11 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
           resetViewFilters: true,
         );
       case DriveSection.trash:
-        // Phase 2 hook: Trash backend will be wired here.
-        return;
+        await _loadTrashDirectory(
+          virtualRemote: TrashRemoteKey.forRemote(baseRemote),
+          forceRefresh: false,
+          resetViewFilters: true,
+        );
     }
   }
 
@@ -493,6 +607,13 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
     }
   }
 
+  /// Dismisses the current non-fatal trash warning banner for this session.
+  void dismissTrashWarning() {
+    if (!state.trashWarningDismissed) {
+      state = state.copyWith(trashWarningDismissed: true);
+    }
+  }
+
   /// Navigates to a specific subfolder within the current remote.
   Future<void> navigateTo(String path) async {
     final remote = state.currentRemote;
@@ -501,6 +622,9 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
       if (path.isEmpty) {
         await navigateSharedBreadcrumb(-1);
       }
+      return;
+    }
+    if (state.isTrashMode) {
       return;
     }
     final normalizedPath = DirectoryCacheService.normalizePath(path);
@@ -519,6 +643,7 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
       await navigateSharedBreadcrumb(state.sharedBreadcrumbs.length - 2);
       return;
     }
+    if (state.isTrashMode) return;
     if (state.currentPath.isEmpty) return;
     final parent = p.posix.dirname(state.currentPath);
     final nextPath = (parent == '.' || parent == '/') ? '' : parent;
@@ -532,6 +657,31 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
     final virtualPrefix = '${SharedRemoteKey.forRemote(cleanBase)}::';
     _sharedFolderCache.removeWhere((k, _) => k.startsWith(virtualPrefix));
     _lastSharedBreadcrumbsByRemote.remove(cleanBase);
+  }
+
+  /// Invalidates cached Trash listing for [baseRemote].
+  void invalidateTrashRemote(String baseRemote) {
+    final cleanBase =
+        TrashRemoteKey.baseRemote(SharedRemoteKey.baseRemote(baseRemote));
+    _trashCache.remove(TrashRemoteKey.forRemote(cleanBase));
+  }
+
+  TrashListResult? _getFreshTrashCache(String virtualRemote) {
+    final entry = _trashCache.remove(virtualRemote);
+    if (entry == null) return null;
+    if (DateTime.now().difference(entry.cachedAt) > sharedFolderCacheTtl) {
+      return null;
+    }
+    _trashCache[virtualRemote] = entry;
+    return entry.result;
+  }
+
+  void _putTrashCache(String virtualRemote, TrashListResult result) {
+    _trashCache.remove(virtualRemote);
+    _trashCache[virtualRemote] = _TrashCacheEntry(
+      result: result,
+      cachedAt: DateTime.now(),
+    );
   }
 
   SharedListResult? _getFreshSharedCache(String cacheKey) {
@@ -562,6 +712,7 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
     _isBackgroundRefreshing = false;
     _pendingBackgroundRefresh = false;
     _sharedFolderCache.clear();
+    _trashCache.clear();
     state = FileExplorerState(
       showHiddenFiles: state.showHiddenFiles,
       viewMode: state.viewMode,
@@ -599,7 +750,7 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
       return false;
     }
 
-    if (state.isSharedMode) {
+    if (state.isSharedMode || state.isTrashMode) {
       return true;
     }
 
@@ -678,6 +829,37 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
         return;
       }
 
+      if (state.isTrashMode) {
+        final requestId = ++_navRequestId;
+        _trashCache.remove(remote);
+        state = state.copyWith(isLoading: false, isRefreshing: true);
+        try {
+          final result = await _rcloneService.listTrash(
+            remote: TrashRemoteKey.baseRemote(remote),
+          );
+          if (!ref.mounted ||
+              requestId != _navRequestId ||
+              state.currentRemote != remote) {
+            return;
+          }
+          _putTrashCache(remote, result);
+          state = state.copyWith(
+            trashItems: result.items,
+            trashSupportsEmpty: result.supportsEmptyTrash,
+            trashWarning: () => result.warning,
+            isLoading: false,
+            isRefreshing: false,
+          );
+        } catch (_) {
+          if (ref.mounted &&
+              requestId == _navRequestId &&
+              state.currentRemote == remote) {
+            state = state.copyWith(isRefreshing: false);
+          }
+        }
+        return;
+      }
+
       final normalizedPath = DirectoryCacheService.normalizePath(state.currentPath);
       final requestId = ++_navRequestId;
       state = state.copyWith(isLoading: false, isRefreshing: true);
@@ -734,6 +916,15 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
       );
       return;
     }
+    if (state.isTrashMode) {
+      _trashCache.remove(remote);
+      await _loadTrashDirectory(
+        virtualRemote: remote,
+        forceRefresh: true,
+        resetViewFilters: false,
+      );
+      return;
+    }
     final normalizedPath = DirectoryCacheService.normalizePath(state.currentPath);
     await _loadDirectory(
       remote: remote,
@@ -746,7 +937,7 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
   /// Speculatively prefetches a single hovered subfolder at elevated priority.
   void prefetchFolderOnHover(String folderPath) {
     final remote = state.currentRemote;
-    if (remote == null || remote.isEmpty || state.isSharedMode) return;
+    if (remote == null || remote.isEmpty || state.isSpecialSection) return;
     _cache.prefetchSingleFolder(
       remote: remote,
       path: folderPath,
@@ -779,6 +970,10 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
           sharedBreadcrumbs: List<SharedBreadcrumb>.unmodifiable(breadcrumbs),
           sharedWarning: () => cached.warning,
           sharedWarningDismissed: false,
+          trashItems: const [],
+          trashSupportsEmpty: false,
+          trashWarning: () => null,
+          trashWarningDismissed: false,
           isLoading: false,
           isRefreshing: false,
           searchQuery: resetViewFilters ? '' : state.searchQuery,
@@ -803,6 +998,10 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
       sharedBreadcrumbs: List<SharedBreadcrumb>.unmodifiable(breadcrumbs),
       sharedWarning: () => keepExisting ? state.sharedWarning : null,
       sharedWarningDismissed: keepExisting && state.sharedWarningDismissed,
+      trashItems: const [],
+      trashSupportsEmpty: false,
+      trashWarning: () => null,
+      trashWarningDismissed: false,
       isLoading: !keepExisting,
       isRefreshing: keepExisting,
       searchQuery: resetViewFilters ? '' : state.searchQuery,
@@ -842,6 +1041,161 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
         isRefreshing: false,
         error: e.toString(),
       );
+    }
+  }
+
+  Future<void> _loadTrashDirectory({
+    required String virtualRemote,
+    required bool forceRefresh,
+    required bool resetViewFilters,
+  }) async {
+    final requestId = ++_navRequestId;
+    final baseRemote = TrashRemoteKey.baseRemote(virtualRemote);
+
+    if (!forceRefresh) {
+      final cached = _getFreshTrashCache(virtualRemote);
+      if (cached != null) {
+        state = state.copyWith(
+          currentRemote: virtualRemote,
+          currentPath: '',
+          items: const [],
+          sharedItems: const [],
+          sharedBreadcrumbs: const [],
+          sharedWarning: () => null,
+          sharedWarningDismissed: false,
+          trashItems: cached.items,
+          trashSupportsEmpty: cached.supportsEmptyTrash,
+          trashWarning: () => cached.warning,
+          trashWarningDismissed: false,
+          isLoading: false,
+          isRefreshing: false,
+          searchQuery: resetViewFilters ? '' : state.searchQuery,
+          isSearching: resetViewFilters ? false : state.isSearching,
+          selectedPaths: const {},
+          selectionModeActive: false,
+        );
+        return;
+      }
+    }
+
+    final keepExisting = forceRefresh &&
+        state.currentRemote == virtualRemote &&
+        state.trashItems.isNotEmpty;
+
+    state = state.copyWith(
+      currentRemote: virtualRemote,
+      currentPath: '',
+      items: const [],
+      sharedItems: const [],
+      sharedBreadcrumbs: const [],
+      sharedWarning: () => null,
+      sharedWarningDismissed: false,
+      trashItems: keepExisting ? state.trashItems : const [],
+      trashSupportsEmpty: keepExisting ? state.trashSupportsEmpty : false,
+      trashWarning: () => keepExisting ? state.trashWarning : null,
+      trashWarningDismissed: false,
+      isLoading: !keepExisting,
+      isRefreshing: keepExisting,
+      searchQuery: resetViewFilters ? '' : state.searchQuery,
+      isSearching: resetViewFilters ? false : state.isSearching,
+      selectedPaths: const {},
+      selectionModeActive: false,
+    );
+
+    try {
+      final result = await _rcloneService.listTrash(remote: baseRemote);
+      if (!ref.mounted ||
+          requestId != _navRequestId ||
+          state.currentRemote != virtualRemote) {
+        return;
+      }
+      _putTrashCache(virtualRemote, result);
+      state = state.copyWith(
+        trashItems: result.items,
+        trashSupportsEmpty: result.supportsEmptyTrash,
+        trashWarning: () => result.warning,
+        trashWarningDismissed: false,
+        isLoading: false,
+        isRefreshing: false,
+      );
+    } catch (e) {
+      if (!ref.mounted ||
+          requestId != _navRequestId ||
+          state.currentRemote != virtualRemote) {
+        return;
+      }
+      state = state.copyWith(
+        isLoading: false,
+        isRefreshing: false,
+        error: e.toString(),
+      );
+    }
+  }
+
+  /// Restores [item] from the current cloud's Trash and invalidates cached
+  /// private directory listings so the restored item appears immediately.
+  Future<void> restoreTrashItem(TrashItem item) async {
+    final baseRemote = item.remote.isNotEmpty
+        ? item.remote
+        : (state.baseRemoteName ?? '');
+    if (baseRemote.isEmpty) return;
+
+    await _rcloneService.restoreTrashItem(
+      remote: baseRemote,
+      itemId: item.id,
+      originalPath: item.originalPath ?? '',
+    );
+    if (!ref.mounted) return;
+
+    _cache.invalidateRemote(baseRemote);
+    final virtualRemote = TrashRemoteKey.forRemote(baseRemote);
+    _trashCache.remove(virtualRemote);
+
+    if (state.currentRemote == virtualRemote) {
+      final remaining = state.trashItems
+          .where((t) => t.id != item.id)
+          .toList(growable: false);
+      state = state.copyWith(trashItems: remaining);
+    }
+  }
+
+  /// Permanently deletes a single [item] from the current cloud's Trash.
+  Future<void> deleteTrashItemPermanently(TrashItem item) async {
+    final baseRemote = item.remote.isNotEmpty
+        ? item.remote
+        : (state.baseRemoteName ?? '');
+    if (baseRemote.isEmpty) return;
+
+    await _rcloneService.deleteTrashItem(
+      remote: baseRemote,
+      itemId: item.id,
+    );
+    if (!ref.mounted) return;
+
+    final virtualRemote = TrashRemoteKey.forRemote(baseRemote);
+    _trashCache.remove(virtualRemote);
+
+    if (state.currentRemote == virtualRemote) {
+      final remaining = state.trashItems
+          .where((t) => t.id != item.id)
+          .toList(growable: false);
+      state = state.copyWith(trashItems: remaining);
+    }
+  }
+
+  /// Permanently empties the Trash for the currently open cloud drive.
+  Future<void> emptyTrash() async {
+    final baseRemote = state.baseRemoteName;
+    if (baseRemote == null || baseRemote.isEmpty) return;
+
+    await _rcloneService.emptyTrash(remote: baseRemote);
+    if (!ref.mounted) return;
+
+    final virtualRemote = TrashRemoteKey.forRemote(baseRemote);
+    _trashCache.remove(virtualRemote);
+
+    if (state.currentRemote == virtualRemote) {
+      state = state.copyWith(trashItems: const []);
     }
   }
 
@@ -888,6 +1242,10 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
         sharedBreadcrumbs: const [],
         sharedWarning: () => null,
         sharedWarningDismissed: false,
+        trashItems: const [],
+        trashSupportsEmpty: false,
+        trashWarning: () => null,
+        trashWarningDismissed: false,
         isLoading: false,
         isRefreshing: lookup.isStale,
         searchQuery: resetViewFilters ? '' : state.searchQuery,
@@ -923,6 +1281,10 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
       sharedBreadcrumbs: const [],
       sharedWarning: () => null,
       sharedWarningDismissed: false,
+      trashItems: const [],
+      trashSupportsEmpty: false,
+      trashWarning: () => null,
+      trashWarningDismissed: false,
       isLoading: !keepExistingItems,
       isRefreshing: keepExistingItems,
       searchQuery: resetViewFilters ? '' : state.searchQuery,
@@ -1046,7 +1408,7 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
     bool clearSelectionAfter = false,
   }) async {
     final remote = state.currentRemote;
-    if (remote == null || state.isSharedMode) return;
+    if (remote == null || state.isSpecialSection) return;
     if (items.isEmpty) return;
 
     final currentPath = state.currentPath;
@@ -1071,6 +1433,7 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
       }
       if (!ref.mounted) return;
       _cache.invalidateDirectory(remote, currentPath);
+      invalidateTrashRemote(remote);
       if (clearSelectionAfter) {
         clearSelection();
       }
@@ -1144,7 +1507,7 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
   /// Creates a new directory in the current remote path.
   Future<void> createDirectory(String name) async {
     final remote = state.currentRemote;
-    if (remote == null || state.isSharedMode) return;
+    if (remote == null || state.isSpecialSection) return;
 
     final validatedName = _validateEntryName(name);
     final targetPath = state.currentPath.isEmpty
@@ -1179,7 +1542,7 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
   /// Atomically renames a file or directory using server-side `MoveItem`.
   Future<void> renameItem(CloudItem item, String newName) async {
     final remote = state.currentRemote;
-    if (remote == null || state.isSharedMode) return;
+    if (remote == null || state.isSpecialSection) return;
 
     final validatedName = _validateEntryName(newName);
     if (validatedName == item.name) {

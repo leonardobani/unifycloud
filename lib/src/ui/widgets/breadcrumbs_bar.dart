@@ -115,6 +115,7 @@ class _BreadcrumbsBarState extends ConsumerState<BreadcrumbsBar> {
       currentPath,
       breadcrumbs,
       isSharedMode,
+      isTrashMode,
       activeSection,
       sharedBreadcrumbs,
     ) = ref.watch(
@@ -124,6 +125,7 @@ class _BreadcrumbsBarState extends ConsumerState<BreadcrumbsBar> {
           s.currentPath,
           s.breadcrumbs,
           s.isSharedMode,
+          s.isTrashMode,
           s.activeSection,
           s.sharedBreadcrumbs,
         ),
@@ -131,6 +133,68 @@ class _BreadcrumbsBarState extends ConsumerState<BreadcrumbsBar> {
     );
 
     final colorScheme = Theme.of(context).colorScheme;
+
+    if (isTrashMode) {
+      if (currentRemote != _lastRemote || currentPath != _lastPath) {
+        _lastRemote = currentRemote;
+        _lastPath = currentPath;
+        _scheduleAutoScroll();
+      }
+      return _wrapWithBar(
+        context: context,
+        activeSection: activeSection,
+        trail: ListView.separated(
+          controller: _scrollController,
+          scrollDirection: Axis.horizontal,
+          itemCount: 2,
+          separatorBuilder: (context, index) => Icon(
+            Icons.chevron_right,
+            size: 18,
+            color: colorScheme.outlineVariant,
+          ),
+          itemBuilder: (context, index) {
+            final isHome = index == 0;
+            final isLast = index == 1;
+            return Center(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(6),
+                onTap: isHome ? () => context.go('/') : null,
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        isHome
+                            ? Icons.home_outlined
+                            : Icons.delete_outline_rounded,
+                        size: isHome ? 18 : 16,
+                        color: isLast
+                            ? colorScheme.primary
+                            : colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        isHome ? l10n.home : l10n.driveSectionTrash,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight:
+                              isLast ? FontWeight.w600 : FontWeight.normal,
+                          color: isLast
+                              ? colorScheme.primary
+                              : colorScheme.onSurface,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      );
+    }
 
     if (isSharedMode) {
       if (currentRemote != _lastRemote || currentPath != _lastPath) {

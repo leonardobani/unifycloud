@@ -3397,4 +3397,59 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get dualPaneModeOffDesc =>
       'Resta sempre nella classica modalità a singolo pannello.';
+
+  @override
+  String get trashEmptyMessage => 'Il cestino è vuoto';
+
+  @override
+  String get trashEmptyButton => 'Svuota cestino';
+
+  @override
+  String get trashEmptyConfirmTitle => 'Svuotare il cestino?';
+
+  @override
+  String trashEmptyConfirmPrompt(String remote) {
+    return 'Tutti gli elementi nel cestino di \"$remote\" verranno eliminati definitivamente. Questa azione non può essere annullata.';
+  }
+
+  @override
+  String get trashEmptiedSuccess => 'Cestino svuotato';
+
+  @override
+  String get restoreFromTrash => 'Ripristina';
+
+  @override
+  String trashRestoredSuccess(String name) {
+    return '\"$name\" ripristinato';
+  }
+
+  @override
+  String trashRestoreFailed(String name, String error) {
+    return 'Impossibile ripristinare \"$name\": $error';
+  }
+
+  @override
+  String get deletePermanently => 'Elimina definitivamente';
+
+  @override
+  String get trashDeleteConfirmTitle => 'Eliminare definitivamente?';
+
+  @override
+  String trashDeleteConfirmPrompt(String name) {
+    return '\"$name\" verrà eliminato definitivamente e non potrà essere recuperato.';
+  }
+
+  @override
+  String trashDeletedPermanentlySuccess(String name) {
+    return '\"$name\" eliminato definitivamente';
+  }
+
+  @override
+  String trashItemsCount(int count) {
+    return '$count elementi nel cestino';
+  }
+
+  @override
+  String get trashDropboxRetentionNote =>
+      'Dropbox rimuove automaticamente i file eliminati al termine del periodo di conservazione. Da qui puoi ripristinare i singoli elementi.';
 }

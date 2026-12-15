@@ -951,5 +951,19 @@
   "dualPaneModeOff": "Disattivata",
   "dualPaneModeAlwaysDesc": "Mostra sempre due pannelli affiancati, anche su schermi piccoli e in verticale.",
   "dualPaneModeLandscapeOnlyDesc": "Attiva automaticamente i due pannelli in orizzontale; usa un singolo pannello in verticale.",
-  "dualPaneModeOffDesc": "Resta sempre nella classica modalità a singolo pannello."
+  "dualPaneModeOffDesc": "Resta sempre nella classica modalità a singolo pannello.",
+  "trashEmptyMessage": "Il cestino è vuoto",
+  "trashEmptyButton": "Svuota cestino",
+  "trashEmptyConfirmTitle": "Svuotare il cestino?",
+  "trashEmptyConfirmPrompt": "Tutti gli elementi nel cestino di \"{remote}\" verranno eliminati definitivamente. Questa azione non può essere annullata.",
+  "trashEmptiedSuccess": "Cestino svuotato",
+  "restoreFromTrash": "Ripristina",
+  "trashRestoredSuccess": "\"{name}\" ripristinato",
+  "trashRestoreFailed": "Impossibile ripristinare \"{name}\": {error}",
+  "deletePermanently": "Elimina definitivamente",
+  "trashDeleteConfirmTitle": "Eliminare definitivamente?",
+  "trashDeleteConfirmPrompt": "\"{name}\" verrà eliminato definitivamente e non potrà essere recuperato.",
+  "trashDeletedPermanentlySuccess": "\"{name}\" eliminato definitivamente",
+  "trashItemsCount": "{count} elementi nel cestino",
+  "trashDropboxRetentionNote": "Dropbox rimuove automaticamente i file eliminati al termine del periodo di conservazione. Da qui puoi ripristinare i singoli elementi."
 }

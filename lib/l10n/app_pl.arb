@@ -951,5 +951,19 @@
   "dualPaneModeOff": "Wyłączony",
   "dualPaneModeAlwaysDesc": "Zawsze pokazuj dwa panele obok siebie, nawet na mniejszych ekranach i w pionie.",
   "dualPaneModeLandscapeOnlyDesc": "Automatycznie włączaj dwa panele w orientacji poziomej; pojedynczy panel w pionie.",
-  "dualPaneModeOffDesc": "Zawsze korzystaj z klasycznego widoku pojedynczego panelu."
+  "dualPaneModeOffDesc": "Zawsze korzystaj z klasycznego widoku pojedynczego panelu.",
+  "trashEmptyMessage": "Kosz jest pusty",
+  "trashEmptyButton": "Opróżnij kosz",
+  "trashEmptyConfirmTitle": "Opróżnić kosz?",
+  "trashEmptyConfirmPrompt": "Wszystkie elementy w koszu \"{remote}\" zostaną trwale usunięte. Tej operacji nie można cofnąć.",
+  "trashEmptiedSuccess": "Kosz został opróżniony",
+  "restoreFromTrash": "Przywróć",
+  "trashRestoredSuccess": "Przywrócono \"{name}\"",
+  "trashRestoreFailed": "Nie udało się przywrócić \"{name}\": {error}",
+  "deletePermanently": "Usuń trwale",
+  "trashDeleteConfirmTitle": "Usunąć trwale?",
+  "trashDeleteConfirmPrompt": "\"{name}\" zostanie trwale usunięty bez możliwości odzyskania.",
+  "trashDeletedPermanentlySuccess": "Trwale usunięto \"{name}\"",
+  "trashItemsCount": "{count} elementów w koszu",
+  "trashDropboxRetentionNote": "Dropbox automatycznie usuwa skasowane pliki po okresie przechowywania. Możesz tutaj przywrócić pojedyncze elementy."
 }

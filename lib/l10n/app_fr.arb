@@ -951,5 +951,19 @@
   "dualPaneModeOff": "Désactivé",
   "dualPaneModeAlwaysDesc": "Afficher toujours deux panneaux côte à côte, même sur petits écrans et en portrait.",
   "dualPaneModeLandscapeOnlyDesc": "Activer automatiquement les deux panneaux en mode paysage ; panneau unique en portrait.",
-  "dualPaneModeOffDesc": "Rester toujours dans l'explorateur classique à panneau unique."
+  "dualPaneModeOffDesc": "Rester toujours dans l'explorateur classique à panneau unique.",
+  "trashEmptyMessage": "La corbeille est vide",
+  "trashEmptyButton": "Vider la corbeille",
+  "trashEmptyConfirmTitle": "Vider la corbeille ?",
+  "trashEmptyConfirmPrompt": "Tous les éléments de la corbeille de \"{remote}\" seront supprimés définitivement. Cette action est irréversible.",
+  "trashEmptiedSuccess": "Corbeille vidée",
+  "restoreFromTrash": "Restaurer",
+  "trashRestoredSuccess": "\"{name}\" restauré",
+  "trashRestoreFailed": "Impossible de restaurer \"{name}\" : {error}",
+  "deletePermanently": "Supprimer définitivement",
+  "trashDeleteConfirmTitle": "Supprimer définitivement ?",
+  "trashDeleteConfirmPrompt": "\"{name}\" sera supprimé définitivement et ne pourra pas être récupéré.",
+  "trashDeletedPermanentlySuccess": "\"{name}\" supprimé définitivement",
+  "trashItemsCount": "{count} éléments dans la corbeille",
+  "trashDropboxRetentionNote": "Dropbox supprime automatiquement les fichiers effacés après la période de rétention. Vous pouvez restaurer des éléments individuellement ici."
 }

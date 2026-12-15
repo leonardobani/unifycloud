@@ -30,7 +30,7 @@ class CommanderActionBar extends ConsumerWidget {
     final srcState = ref.read(srcProvider);
     final dstState = ref.read(dstProvider);
 
-    if (srcState.isSharedMode || dstState.isSharedMode) {
+    if (srcState.isSpecialSection || dstState.isSpecialSection) {
       return;
     }
 
@@ -131,9 +131,9 @@ class CommanderActionBar extends ConsumerWidget {
     final hasLeftSelection = leftState.selectedCount > 0;
     final hasRightSelection = rightState.selectedCount > 0;
     final canTransferLeftToRight =
-        !leftState.isSharedMode && !rightState.isSharedMode;
+        !leftState.isSpecialSection && !rightState.isSpecialSection;
     final canTransferRightToLeft =
-        !rightState.isSharedMode && !leftState.isSharedMode;
+        !rightState.isSpecialSection && !leftState.isSpecialSection;
 
     final colorScheme = Theme.of(context).colorScheme;
 

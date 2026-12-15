@@ -14,6 +14,7 @@ import '../../models/pane_drag_data.dart';
 import '../../models/quick_peek_models.dart';
 import '../../models/settings_models.dart';
 import '../../models/shared_models.dart';
+import '../../models/trash_models.dart';
 import '../../providers/clipboard_provider.dart';
 import '../../providers/cloud_accounts_provider.dart';
 import '../../providers/device_mounts_provider.dart';
@@ -670,8 +671,10 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
         : null;
     final hasOppositeRemote = oppositeState?.currentRemote != null &&
         oppositeState!.currentRemote!.trim().isNotEmpty &&
-        !oppositeState.isSharedMode;
+        !oppositeState.isSpecialSection;
     final isSharedMode = state.isSharedMode;
+    final isTrashMode = state.isTrashMode;
+    final isSpecialSection = state.isSpecialSection;
     final baseRemoteName = state.baseRemoteName;
     final currentRemoteObj = remotesState.remotes
         .where((r) => r.name == baseRemoteName)
@@ -680,10 +683,12 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
     final hasActiveTransfers = ref.watch(
       transferProvider.select((s) => s.activeCount > 0),
     );
-    final currentMountObj =
-        isSharedMode ? null : mountsState.findByRemoteName(state.currentRemote);
-    final isCurrentCrypt = !isSharedMode && (currentRemoteObj?.isCrypt ?? false);
-    final isLocalBacked = !isSharedMode &&
+    final currentMountObj = isSpecialSection
+        ? null
+        : mountsState.findByRemoteName(state.currentRemote);
+    final isCurrentCrypt =
+        !isSpecialSection && (currentRemoteObj?.isCrypt ?? false);
+    final isLocalBacked = !isSpecialSection &&
         _isLocalBackedRemote(
           currentRemoteObj,
           state.currentRemote,
@@ -746,7 +751,9 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
           final oppRemoteRaw = ref.read(widget.oppositeProvider!).currentRemote;
           final oppRemote = oppRemoteRaw == null
               ? null
-              : SharedRemoteKey.baseRemote(oppRemoteRaw);
+              : TrashRemoteKey.baseRemote(
+                  SharedRemoteKey.baseRemote(oppRemoteRaw),
+                );
           final alternative = remotesState.remotes
               .where((r) => r.name != oppRemote)
               .firstOrNull;
@@ -1244,7 +1251,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                   ),
                   if (!state.isSearching) ...[
                     if (compactActions) ...[
-                      if (!isSharedMode && !ultraCompact)
+                      if (!isSpecialSection && !ultraCompact)
                         _buildUploadButton(state),
                       PopupMenuButton<String>(
                         key: const ValueKey('explorer_overflow_menu'),
@@ -1279,7 +1286,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                           }
                         },
                         itemBuilder: (ctx) => [
-                          if (!isSharedMode && ultraCompact)
+                          if (!isSpecialSection && ultraCompact)
                             PopupMenuItem(
                               value: 'upload',
                               enabled: state.currentRemote != null,
@@ -1312,7 +1319,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                               ],
                             ),
                           ),
-                          if (!isSharedMode)
+                          if (!isSpecialSection)
                             PopupMenuItem(
                               value: 'select',
                               enabled: displayItems.isNotEmpty,
@@ -1351,7 +1358,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                               ],
                             ),
                           ),
-                          if (!isSharedMode)
+                          if (!isSpecialSection)
                             PopupMenuItem(
                               value: 'new_folder',
                               enabled: state.currentRemote != null,
@@ -1420,7 +1427,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                         ],
                       ),
                     ] else ...[
-                      if (!widget.isDualPane || isSharedMode)
+                      if (!widget.isDualPane || isSpecialSection)
                         IconButton(
                           icon: const Icon(Icons.refresh, size: 20),
                           tooltip: l10n.refreshCurrentFolder,
@@ -1428,7 +1435,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                               ? null
                               : () => ref.read(widget.provider.notifier).refresh(),
                         ),
-                      if (!isSharedMode)
+                      if (!isSpecialSection)
                         IconButton(
                           icon: const Icon(Icons.checklist_rounded, size: 20),
                           tooltip: l10n.multiSelection,
@@ -1471,7 +1478,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                           ref.read(widget.provider.notifier).setViewMode(next);
                         },
                       ),
-                      if (!isSharedMode) ...[
+                      if (!isSpecialSection) ...[
                         _buildUploadButton(state),
                         IconButton(
                           icon: const Icon(Icons.create_new_folder_outlined, size: 20),
@@ -1511,8 +1518,8 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
           ),
           body: DragTarget<PaneDragData>(
             onWillAcceptWithDetails: (details) {
-              // Accept drops from any other pane or remote (except into read-only Shared sources)
-              return state.currentRemote != null && !isSharedMode;
+              // Accept drops from any other pane or remote (except into Shared or Trash)
+              return state.currentRemote != null && !isSpecialSection;
             },
             onAcceptWithDetails: (details) {
               _handleDroppedData(details.data);
@@ -1592,14 +1599,28 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                             context,
                             state.sharedWarning!,
                           ),
+                        if (isTrashMode &&
+                            !state.trashWarningDismissed &&
+                            (state.trashWarning != null ||
+                                (currentRemoteObj?.type.toLowerCase() ==
+                                        'dropbox' &&
+                                    state.trashItems.isNotEmpty)))
+                          _buildTrashWarningBanner(
+                            context,
+                            state.trashWarning ?? l10n.trashDropboxRetentionNote,
+                          ),
+                        if (isTrashMode && state.trashItems.isNotEmpty)
+                          _buildTrashActionBar(context, state),
                         if (isLocalBacked && !hasStorageAccess)
                           _buildStoragePermissionBanner(context, ref, l10n),
-                        if (!isSharedMode)
+                        if (!isSpecialSection)
                           _buildClipboardBanner(context, ref, state),
                         if ((state.isLoading || state.isRefreshing) &&
                             (isSharedMode
                                 ? state.sharedItems.isNotEmpty
-                                : state.items.isNotEmpty))
+                                : isTrashMode
+                                    ? state.trashItems.isNotEmpty
+                                    : state.items.isNotEmpty))
                           const LinearProgressIndicator(minHeight: 3),
                         Expanded(
                           child: _buildContent(
@@ -1846,6 +1867,520 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
     );
   }
 
+  Widget _buildTrashWarningBanner(BuildContext context, String warning) {
+    final l10n = context.l10n;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.amber.withValues(alpha: 0.14),
+        border: Border(
+          bottom: BorderSide(
+            color: Theme.of(context).dividerColor.withValues(alpha: 0.12),
+          ),
+        ),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.info_outline, color: Colors.amber, size: 18),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              warning,
+              style: const TextStyle(fontSize: 12),
+              maxLines: 4,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          IconButton(
+            tooltip: l10n.close,
+            icon: const Icon(Icons.close, size: 16),
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+            padding: EdgeInsets.zero,
+            onPressed: () {
+              ref.read(widget.provider.notifier).dismissTrashWarning();
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTrashActionBar(BuildContext context, FileExplorerState state) {
+    final l10n = context.l10n;
+    final cs = Theme.of(context).colorScheme;
+    final count = state.displayTrashItems.length;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLow,
+        border: Border(
+          bottom: BorderSide(
+            color: Theme.of(context).dividerColor.withValues(alpha: 0.12),
+          ),
+        ),
+      ),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          Text(
+            l10n.trashItemsCount(count),
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w500,
+              color: cs.onSurfaceVariant,
+            ),
+          ),
+          if (state.trashSupportsEmpty)
+            TextButton.icon(
+              key: const ValueKey('trash_empty_button'),
+              style: TextButton.styleFrom(
+                foregroundColor: cs.error,
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              ),
+              icon: const Icon(Icons.delete_forever_outlined, size: 17),
+              label: Text(
+                l10n.trashEmptyButton,
+                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+              ),
+              onPressed: () => _handleEmptyTrash(state),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _handleRestoreTrashItem(TrashItem item) async {
+    final l10n = context.l10n;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(widget.provider.notifier).restoreTrashItem(item);
+      final base = item.remote.isNotEmpty
+          ? item.remote
+          : (ref.read(widget.provider).baseRemoteName ?? '');
+      if (base.isNotEmpty) {
+        unawaited(
+          ref.read(cloudAccountsProvider.notifier).refreshQuotasForRemotes({base}),
+        );
+      }
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(l10n.trashRestoredSuccess(item.name))),
+        );
+    } catch (e) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(l10n.trashRestoreFailed(item.name, e.toString())),
+          ),
+        );
+    }
+  }
+
+  Future<void> _handleDeleteTrashItemPermanently(TrashItem item) async {
+    final l10n = context.l10n;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l10n.trashDeleteConfirmTitle),
+        content: Text(l10n.trashDeleteConfirmPrompt(item.name)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(l10n.deletePermanently),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(widget.provider.notifier).deleteTrashItemPermanently(item);
+      final base = item.remote.isNotEmpty
+          ? item.remote
+          : (ref.read(widget.provider).baseRemoteName ?? '');
+      if (base.isNotEmpty) {
+        unawaited(
+          ref.read(cloudAccountsProvider.notifier).refreshQuotasForRemotes({base}),
+        );
+      }
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(l10n.trashDeletedPermanentlySuccess(item.name)),
+          ),
+        );
+    } catch (e) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(l10n.errorDeleting(e.toString()))),
+        );
+    }
+  }
+
+  Future<void> _handleEmptyTrash(FileExplorerState state) async {
+    final l10n = context.l10n;
+    final baseRemote = state.baseRemoteName ?? '';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l10n.trashEmptyConfirmTitle),
+        content: Text(l10n.trashEmptyConfirmPrompt(baseRemote)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(l10n.trashEmptyButton),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(widget.provider.notifier).emptyTrash();
+      if (baseRemote.isNotEmpty) {
+        unawaited(
+          ref
+              .read(cloudAccountsProvider.notifier)
+              .refreshQuotasForRemotes({baseRemote}),
+        );
+      }
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(l10n.trashEmptiedSuccess)),
+        );
+    } catch (e) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(l10n.errorDeleting(e.toString()))),
+        );
+    }
+  }
+
+  Widget _buildTrashItemMenu(BuildContext context, TrashItem item) {
+    final l10n = context.l10n;
+    if (!item.canRestore && !item.canDeletePermanently) {
+      return const SizedBox.shrink();
+    }
+    return PopupMenuButton<String>(
+      key: ValueKey('trash_item_menu_${item.id}'),
+      icon: const Icon(Icons.more_vert, size: 20),
+      tooltip: l10n.moreOptions,
+      onSelected: (action) {
+        if (action == 'restore') {
+          unawaited(_handleRestoreTrashItem(item));
+        } else if (action == 'delete_permanently') {
+          unawaited(_handleDeleteTrashItemPermanently(item));
+        }
+      },
+      itemBuilder: (ctx) => [
+        if (item.canRestore)
+          PopupMenuItem(
+            value: 'restore',
+            child: Row(
+              children: [
+                const Icon(Icons.restore_from_trash_rounded, size: 20),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    l10n.restoreFromTrash,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (item.canDeletePermanently)
+          PopupMenuItem(
+            value: 'delete_permanently',
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.delete_forever_outlined,
+                  size: 20,
+                  color: Colors.red,
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    l10n.deletePermanently,
+                    style: const TextStyle(color: Colors.red),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildTrashContent(
+    BuildContext context,
+    FileExplorerState state, {
+    double bottomPadding = 0,
+    bool compactRow = false,
+  }) {
+    final l10n = context.l10n;
+    final colorScheme = Theme.of(context).colorScheme;
+    final baseRemote = state.trashBaseRemote ?? state.baseRemoteName ?? '';
+
+    if (state.isLoading && state.trashItems.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const CircularProgressIndicator(),
+            const SizedBox(height: 16),
+            Text(
+              l10n.loadingFilesFromRemote(baseRemote),
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                color: colorScheme.onSurface,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              l10n.readingDirectory,
+              style: TextStyle(
+                fontSize: 12,
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (state.error != null) {
+      final errorType = CloudErrorType.fromError(state.error);
+      final isAuth = errorType == CloudErrorType.authExpired;
+      final accentColor = isAuth ? Colors.orange : Colors.red;
+
+      return Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24.0),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: accentColor.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(errorType.icon, size: 32, color: accentColor),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                errorType.localizedMessage(l10n),
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 12),
+              ExpandableErrorBox(
+                error: state.error.toString(),
+                accentColor: accentColor,
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: () => ref.read(widget.provider.notifier).refresh(),
+                icon: const Icon(Icons.refresh, size: 18),
+                label: Text(l10n.retry),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final items = state.displayTrashItems;
+    if (items.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(24, 24, 24, 24 + bottomPadding),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                Icons.delete_outline_rounded,
+                size: 56,
+                color: colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                state.searchQuery.isNotEmpty
+                    ? l10n.noMatchingResults(state.searchQuery)
+                    : l10n.trashEmptyMessage,
+                style: TextStyle(
+                  fontSize: 15,
+                  color: colorScheme.onSurfaceVariant,
+                ),
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (state.viewMode == FileViewMode.list) {
+      return ListView.separated(
+        padding: EdgeInsets.only(bottom: bottomPadding),
+        itemCount: items.length,
+        separatorBuilder: (context, index) => const Divider(height: 1),
+        itemBuilder: (context, index) {
+          final item = items[index];
+          final subtitleParts = <String>[
+            if (item.originalPath != null && item.originalPath!.isNotEmpty)
+              item.originalPath!,
+            item.isDir ? l10n.folder : _formatBytes(item.size),
+            if (item.trashedTime != null || item.modTime != null)
+              _formatDate(item.trashedTime ?? item.modTime),
+          ];
+
+          return ListTile(
+            contentPadding: compactRow
+                ? const EdgeInsets.symmetric(horizontal: 8)
+                : null,
+            horizontalTitleGap: compactRow ? 8 : null,
+            leading: FileTypeIcon(
+              fileName: item.name,
+              isDir: item.isDir,
+              size: compactRow ? 28 : 34,
+            ),
+            title: Text(
+              item.name,
+              style: TextStyle(
+                fontWeight: item.isDir ? FontWeight.bold : FontWeight.normal,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Text(
+              subtitleParts.join(' • '),
+              style: TextStyle(
+                fontSize: 12,
+                color: colorScheme.onSurfaceVariant,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: compactRow
+                ? _buildTrashItemMenu(context, item)
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (item.canRestore)
+                        IconButton(
+                          key: ValueKey('trash_restore_${item.id}'),
+                          icon: const Icon(
+                            Icons.restore_from_trash_rounded,
+                            size: 20,
+                          ),
+                          tooltip: l10n.restoreFromTrash,
+                          onPressed: () => _handleRestoreTrashItem(item),
+                        ),
+                      _buildTrashItemMenu(context, item),
+                    ],
+                  ),
+          );
+        },
+      );
+    }
+
+    return GridView.builder(
+      padding: EdgeInsets.fromLTRB(12, 12, 12, 12 + bottomPadding),
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 170,
+        crossAxisSpacing: 10,
+        mainAxisSpacing: 10,
+        childAspectRatio: 0.92,
+      ),
+      itemCount: items.length,
+      itemBuilder: (context, index) {
+        final item = items[index];
+        return Card(
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Stack(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(12.0),
+                child: Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      FileTypeIcon(
+                        fileName: item.name,
+                        isDir: item.isDir,
+                        size: 40,
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        item.name,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight:
+                              item.isDir ? FontWeight.bold : FontWeight.normal,
+                        ),
+                        maxLines: 2,
+                        textAlign: TextAlign.center,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        item.isDir ? l10n.folder : _formatBytes(item.size),
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Positioned(
+                top: 2,
+                right: 2,
+                child: _buildTrashItemMenu(context, item),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildContent(
     BuildContext context,
     FileExplorerState state,
@@ -1855,6 +2390,14 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
   }) {
     if (state.isSharedMode) {
       return _buildSharedContent(
+        context,
+        state,
+        bottomPadding: bottomPadding,
+        compactRow: compactRow,
+      );
+    }
+    if (state.isTrashMode) {
+      return _buildTrashContent(
         context,
         state,
         bottomPadding: bottomPadding,

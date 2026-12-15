@@ -3366,4 +3366,59 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get dualPaneModeOffDesc =>
       'Always stay in classic single-pane explorer mode.';
+
+  @override
+  String get trashEmptyMessage => 'Trash is empty';
+
+  @override
+  String get trashEmptyButton => 'Empty Trash';
+
+  @override
+  String get trashEmptyConfirmTitle => 'Empty Trash?';
+
+  @override
+  String trashEmptyConfirmPrompt(String remote) {
+    return 'All items in \"$remote\" Trash will be permanently deleted. This action cannot be undone.';
+  }
+
+  @override
+  String get trashEmptiedSuccess => 'Trash emptied';
+
+  @override
+  String get restoreFromTrash => 'Restore';
+
+  @override
+  String trashRestoredSuccess(String name) {
+    return 'Restored \"$name\"';
+  }
+
+  @override
+  String trashRestoreFailed(String name, String error) {
+    return 'Failed to restore \"$name\": $error';
+  }
+
+  @override
+  String get deletePermanently => 'Delete permanently';
+
+  @override
+  String get trashDeleteConfirmTitle => 'Delete permanently?';
+
+  @override
+  String trashDeleteConfirmPrompt(String name) {
+    return '\"$name\" will be permanently deleted and cannot be recovered.';
+  }
+
+  @override
+  String trashDeletedPermanentlySuccess(String name) {
+    return 'Permanently deleted \"$name\"';
+  }
+
+  @override
+  String trashItemsCount(int count) {
+    return '$count items in Trash';
+  }
+
+  @override
+  String get trashDropboxRetentionNote =>
+      'Dropbox removes deleted files automatically after the retention period. Individual items can be restored here.';
 }

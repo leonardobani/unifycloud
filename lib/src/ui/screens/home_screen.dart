@@ -585,42 +585,112 @@ class HomeScreen extends ConsumerWidget {
                               Row(
                                 children: [
                                   Expanded(
-                                    child: FilledButton.tonalIcon(
-                                      onPressed: () {
-                                        ref
-                                            .read(fileExplorerProvider.notifier)
-                                            .openRemote(remote.name);
-                                        context.go('/explorer');
-                                      },
-                                      icon: const Icon(Icons.folder_open, size: 18),
-                                      label: Text(
-                                        l10n.exploreFiles,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
+                                    child: SizedBox(
+                                      height: 38,
+                                      child: FilledButton.tonalIcon(
+                                        style: FilledButton.styleFrom(
+                                          minimumSize: const Size(0, 38),
+                                          tapTargetSize:
+                                              MaterialTapTargetSize.shrinkWrap,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                          ),
+                                        ),
+                                        onPressed: () {
+                                          ref
+                                              .read(fileExplorerProvider.notifier)
+                                              .openRemote(remote.name);
+                                          context.go('/explorer');
+                                        },
+                                        icon: const Icon(
+                                          Icons.folder_open,
+                                          size: 18,
+                                        ),
+                                        label: Text(
+                                          l10n.exploreFiles,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
                                       ),
                                     ),
                                   ),
                                   if (remote.supportsShared) ...[
-                                    const SizedBox(width: 8),
-                                    IconButton.outlined(
-                                      key: ValueKey(
-                                        'home_shared_with_me_${remote.name}',
+                                    const SizedBox(width: 6),
+                                    SizedBox(
+                                      width: 38,
+                                      height: 38,
+                                      child: IconButton.outlined(
+                                        key: ValueKey(
+                                          'home_shared_with_me_${remote.name}',
+                                        ),
+                                        tooltip: l10n.sharedWithMe,
+                                        padding: EdgeInsets.zero,
+                                        constraints: const BoxConstraints.tightFor(
+                                          width: 38,
+                                          height: 38,
+                                        ),
+                                        style: IconButton.styleFrom(
+                                          tapTargetSize:
+                                              MaterialTapTargetSize.shrinkWrap,
+                                          side: BorderSide(
+                                            color: colorScheme.outlineVariant,
+                                          ),
+                                        ),
+                                        onPressed: () {
+                                          ref
+                                              .read(
+                                                fileExplorerProvider.notifier,
+                                              )
+                                              .openRemoteSection(
+                                                remote.name,
+                                                DriveSection.shared,
+                                              );
+                                          context.go('/explorer');
+                                        },
+                                        icon: const Icon(
+                                          Icons.people_outline,
+                                          size: 18,
+                                        ),
                                       ),
-                                      tooltip: l10n.sharedWithMe,
-                                      onPressed: () {
-                                        ref
-                                            .read(
-                                              fileExplorerProvider.notifier,
-                                            )
-                                            .openRemoteSection(
-                                              remote.name,
-                                              DriveSection.shared,
-                                            );
-                                        context.go('/explorer');
-                                      },
-                                      icon: const Icon(
-                                        Icons.people_outline,
-                                        size: 20,
+                                    ),
+                                  ],
+                                  if (remote.supportsTrash) ...[
+                                    const SizedBox(width: 6),
+                                    SizedBox(
+                                      width: 38,
+                                      height: 38,
+                                      child: IconButton.outlined(
+                                        key: ValueKey(
+                                          'home_trash_${remote.name}',
+                                        ),
+                                        tooltip: l10n.driveSectionTrash,
+                                        padding: EdgeInsets.zero,
+                                        constraints: const BoxConstraints.tightFor(
+                                          width: 38,
+                                          height: 38,
+                                        ),
+                                        style: IconButton.styleFrom(
+                                          tapTargetSize:
+                                              MaterialTapTargetSize.shrinkWrap,
+                                          side: BorderSide(
+                                            color: colorScheme.outlineVariant,
+                                          ),
+                                        ),
+                                        onPressed: () {
+                                          ref
+                                              .read(
+                                                fileExplorerProvider.notifier,
+                                              )
+                                              .openRemoteSection(
+                                                remote.name,
+                                                DriveSection.trash,
+                                              );
+                                          context.go('/explorer');
+                                        },
+                                        icon: const Icon(
+                                          Icons.delete_outline_rounded,
+                                          size: 18,
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -874,7 +944,13 @@ class _DeviceDisksSection extends ConsumerWidget {
                       ],
                       SizedBox(
                         width: double.infinity,
+                        height: 38,
                         child: FilledButton.tonalIcon(
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(0, 38),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                          ),
                           onPressed: () {
                             ref
                                 .read(fileExplorerProvider.notifier)
@@ -882,7 +958,11 @@ class _DeviceDisksSection extends ConsumerWidget {
                             context.go('/explorer');
                           },
                           icon: const Icon(Icons.folder_open, size: 18),
-                          label: Text(l10n.exploreFiles),
+                          label: Text(
+                            l10n.exploreFiles,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       ),
                     ],

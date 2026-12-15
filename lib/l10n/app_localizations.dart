@@ -5817,6 +5817,90 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Always stay in classic single-pane explorer mode.'**
   String get dualPaneModeOffDesc;
+
+  /// Empty state message shown when a drive's Trash has no items.
+  ///
+  /// In en, this message translates to:
+  /// **'Trash is empty'**
+  String get trashEmptyMessage;
+
+  /// Action button to permanently empty a drive's Trash.
+  ///
+  /// In en, this message translates to:
+  /// **'Empty Trash'**
+  String get trashEmptyButton;
+
+  /// Confirmation dialog title before permanently emptying Trash.
+  ///
+  /// In en, this message translates to:
+  /// **'Empty Trash?'**
+  String get trashEmptyConfirmTitle;
+
+  /// Confirmation dialog message before permanently emptying Trash.
+  ///
+  /// In en, this message translates to:
+  /// **'All items in \"{remote}\" Trash will be permanently deleted. This action cannot be undone.'**
+  String trashEmptyConfirmPrompt(String remote);
+
+  /// Snackbar shown after emptying Trash.
+  ///
+  /// In en, this message translates to:
+  /// **'Trash emptied'**
+  String get trashEmptiedSuccess;
+
+  /// Action label to restore a trashed item.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore'**
+  String get restoreFromTrash;
+
+  /// Snackbar shown after restoring an item from Trash.
+  ///
+  /// In en, this message translates to:
+  /// **'Restored \"{name}\"'**
+  String trashRestoredSuccess(String name);
+
+  /// Error snackbar shown when restoring an item from Trash fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to restore \"{name}\": {error}'**
+  String trashRestoreFailed(String name, String error);
+
+  /// Action label to permanently delete an item from Trash.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete permanently'**
+  String get deletePermanently;
+
+  /// Confirmation dialog title before permanently deleting a single Trash item.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete permanently?'**
+  String get trashDeleteConfirmTitle;
+
+  /// Confirmation dialog message before permanently deleting a single Trash item.
+  ///
+  /// In en, this message translates to:
+  /// **'\"{name}\" will be permanently deleted and cannot be recovered.'**
+  String trashDeleteConfirmPrompt(String name);
+
+  /// Snackbar shown after permanently deleting an item from Trash.
+  ///
+  /// In en, this message translates to:
+  /// **'Permanently deleted \"{name}\"'**
+  String trashDeletedPermanentlySuccess(String name);
+
+  /// Summary count shown in the Trash header bar.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} items in Trash'**
+  String trashItemsCount(int count);
+
+  /// Informational banner shown in Dropbox Trash explaining automatic retention.
+  ///
+  /// In en, this message translates to:
+  /// **'Dropbox removes deleted files automatically after the retention period. Individual items can be restored here.'**
+  String get trashDropboxRetentionNote;
 }
 
 class _AppLocalizationsDelegate

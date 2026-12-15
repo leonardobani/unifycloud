@@ -61,7 +61,7 @@ class FileContextMenuRegion extends ConsumerWidget {
     final oppositeState = oppositeProvider != null ? ref.read(oppositeProvider!) : null;
     final hasOppositeRemote = oppositeState?.currentRemote != null &&
         oppositeState!.currentRemote!.trim().isNotEmpty &&
-        !oppositeState.isSharedMode;
+        !oppositeState.isSpecialSection;
 
     final opener = ref.read(fileOpenerServiceProvider);
     final settings = ref.read(settingsProvider);

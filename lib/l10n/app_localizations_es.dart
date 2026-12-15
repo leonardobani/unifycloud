@@ -3407,4 +3407,59 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get dualPaneModeOffDesc =>
       'Mantener siempre el explorador clásico de un solo panel.';
+
+  @override
+  String get trashEmptyMessage => 'La papelera está vacía';
+
+  @override
+  String get trashEmptyButton => 'Vaciar papelera';
+
+  @override
+  String get trashEmptyConfirmTitle => '¿Vaciar la papelera?';
+
+  @override
+  String trashEmptyConfirmPrompt(String remote) {
+    return 'Todos los elementos de la papelera de \"$remote\" se eliminarán de forma permanente. Esta acción no se puede deshacer.';
+  }
+
+  @override
+  String get trashEmptiedSuccess => 'Papelera vaciada';
+
+  @override
+  String get restoreFromTrash => 'Restaurar';
+
+  @override
+  String trashRestoredSuccess(String name) {
+    return '\"$name\" restaurado';
+  }
+
+  @override
+  String trashRestoreFailed(String name, String error) {
+    return 'Error al restaurar \"$name\": $error';
+  }
+
+  @override
+  String get deletePermanently => 'Eliminar permanentemente';
+
+  @override
+  String get trashDeleteConfirmTitle => '¿Eliminar permanentemente?';
+
+  @override
+  String trashDeleteConfirmPrompt(String name) {
+    return '\"$name\" se eliminará permanentemente y no se podrá recuperar.';
+  }
+
+  @override
+  String trashDeletedPermanentlySuccess(String name) {
+    return '\"$name\" eliminado permanentemente';
+  }
+
+  @override
+  String trashItemsCount(int count) {
+    return '$count elementos en la papelera';
+  }
+
+  @override
+  String get trashDropboxRetentionNote =>
+      'Dropbox elimina automáticamente los archivos borrados tras el período de retención. Aquí puedes restaurar elementos individuales.';
 }

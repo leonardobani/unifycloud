@@ -3387,4 +3387,59 @@ class AppLocalizationsPl extends AppLocalizations {
   @override
   String get dualPaneModeOffDesc =>
       'Zawsze korzystaj z klasycznego widoku pojedynczego panelu.';
+
+  @override
+  String get trashEmptyMessage => 'Kosz jest pusty';
+
+  @override
+  String get trashEmptyButton => 'Opróżnij kosz';
+
+  @override
+  String get trashEmptyConfirmTitle => 'Opróżnić kosz?';
+
+  @override
+  String trashEmptyConfirmPrompt(String remote) {
+    return 'Wszystkie elementy w koszu \"$remote\" zostaną trwale usunięte. Tej operacji nie można cofnąć.';
+  }
+
+  @override
+  String get trashEmptiedSuccess => 'Kosz został opróżniony';
+
+  @override
+  String get restoreFromTrash => 'Przywróć';
+
+  @override
+  String trashRestoredSuccess(String name) {
+    return 'Przywrócono \"$name\"';
+  }
+
+  @override
+  String trashRestoreFailed(String name, String error) {
+    return 'Nie udało się przywrócić \"$name\": $error';
+  }
+
+  @override
+  String get deletePermanently => 'Usuń trwale';
+
+  @override
+  String get trashDeleteConfirmTitle => 'Usunąć trwale?';
+
+  @override
+  String trashDeleteConfirmPrompt(String name) {
+    return '\"$name\" zostanie trwale usunięty bez możliwości odzyskania.';
+  }
+
+  @override
+  String trashDeletedPermanentlySuccess(String name) {
+    return 'Trwale usunięto \"$name\"';
+  }
+
+  @override
+  String trashItemsCount(int count) {
+    return '$count elementów w koszu';
+  }
+
+  @override
+  String get trashDropboxRetentionNote =>
+      'Dropbox automatycznie usuwa skasowane pliki po okresie przechowywania. Możesz tutaj przywrócić pojedyncze elementy.';
 }

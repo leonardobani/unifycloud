@@ -74,6 +74,7 @@ type RemoteInfo struct {
 	Description    string `json:"description,omitempty"`
 	Remote         string `json:"remote,omitempty"`
 	SupportsShared bool   `json:"supports_shared,omitempty"`
+	SupportsTrash  bool   `json:"supports_trash,omitempty"`
 }
 
 // FileItem describes a file or directory item returned by ListDirectory or Search.
@@ -616,6 +617,7 @@ func ListRemotesInternal() Response {
 			Description:    r.Description,
 			Remote:         remoteTarget,
 			SupportsShared: remoteSupportsSharedWithMe(mem, r.Name, r.Type),
+			SupportsTrash:  remoteSupportsTrash(mem, r.Name, r.Type),
 		})
 	}
 	return ResponseSuccess(list)
@@ -2988,6 +2990,62 @@ func StopMediaStream(streamId *C.char) *C.char {
 	}
 	return safeCResponse(func() Response {
 		return StopMediaStreamInternal(id)
+	})
+}
+
+//export ListTrash
+func ListTrash(remote *C.char) *C.char {
+	rem := ""
+	if remote != nil {
+		rem = C.GoString(remote)
+	}
+	return safeCResponse(func() Response {
+		return ListTrashInternal(rem)
+	})
+}
+
+//export RestoreTrashItem
+func RestoreTrashItem(remote *C.char, itemID *C.char, originalPath *C.char) *C.char {
+	rem := ""
+	if remote != nil {
+		rem = C.GoString(remote)
+	}
+	id := ""
+	if itemID != nil {
+		id = C.GoString(itemID)
+	}
+	orig := ""
+	if originalPath != nil {
+		orig = C.GoString(originalPath)
+	}
+	return safeCResponse(func() Response {
+		return RestoreTrashItemInternal(rem, id, orig)
+	})
+}
+
+//export DeleteTrashItem
+func DeleteTrashItem(remote *C.char, itemID *C.char) *C.char {
+	rem := ""
+	if remote != nil {
+		rem = C.GoString(remote)
+	}
+	id := ""
+	if itemID != nil {
+		id = C.GoString(itemID)
+	}
+	return safeCResponse(func() Response {
+		return DeleteTrashItemInternal(rem, id)
+	})
+}
+
+//export EmptyTrash
+func EmptyTrash(remote *C.char) *C.char {
+	rem := ""
+	if remote != nil {
+		rem = C.GoString(remote)
+	}
+	return safeCResponse(func() Response {
+		return EmptyTrashInternal(rem)
 	})
 }
 

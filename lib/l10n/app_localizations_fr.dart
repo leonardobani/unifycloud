@@ -3421,4 +3421,59 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get dualPaneModeOffDesc =>
       'Rester toujours dans l\'explorateur classique à panneau unique.';
+
+  @override
+  String get trashEmptyMessage => 'La corbeille est vide';
+
+  @override
+  String get trashEmptyButton => 'Vider la corbeille';
+
+  @override
+  String get trashEmptyConfirmTitle => 'Vider la corbeille ?';
+
+  @override
+  String trashEmptyConfirmPrompt(String remote) {
+    return 'Tous les éléments de la corbeille de \"$remote\" seront supprimés définitivement. Cette action est irréversible.';
+  }
+
+  @override
+  String get trashEmptiedSuccess => 'Corbeille vidée';
+
+  @override
+  String get restoreFromTrash => 'Restaurer';
+
+  @override
+  String trashRestoredSuccess(String name) {
+    return '\"$name\" restauré';
+  }
+
+  @override
+  String trashRestoreFailed(String name, String error) {
+    return 'Impossible de restaurer \"$name\" : $error';
+  }
+
+  @override
+  String get deletePermanently => 'Supprimer définitivement';
+
+  @override
+  String get trashDeleteConfirmTitle => 'Supprimer définitivement ?';
+
+  @override
+  String trashDeleteConfirmPrompt(String name) {
+    return '\"$name\" sera supprimé définitivement et ne pourra pas être récupéré.';
+  }
+
+  @override
+  String trashDeletedPermanentlySuccess(String name) {
+    return '\"$name\" supprimé définitivement';
+  }
+
+  @override
+  String trashItemsCount(int count) {
+    return '$count éléments dans la corbeille';
+  }
+
+  @override
+  String get trashDropboxRetentionNote =>
+      'Dropbox supprime automatiquement les fichiers effacés après la période de rétention. Vous pouvez restaurer des éléments individuellement ici.';
 }

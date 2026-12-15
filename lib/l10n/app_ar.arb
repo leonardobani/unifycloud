@@ -951,5 +951,19 @@
   "dualPaneModeOff": "إيقاف",
   "dualPaneModeAlwaysDesc": "عرض لوحتين متجاورتين دائماً، حتى على الشاشات الصغيرة وفي الوضع العمودي.",
   "dualPaneModeLandscapeOnlyDesc": "تفعيل اللوحتين تلقائياً في الوضع الأفقي فقط؛ واستخدام لوحة واحدة في الوضع العمودي.",
-  "dualPaneModeOffDesc": "البقاء دائماً في وضع المستكشف الكلاسيكي بلوحة واحدة."
+  "dualPaneModeOffDesc": "البقاء دائماً في وضع المستكشف الكلاسيكي بلوحة واحدة.",
+  "trashEmptyMessage": "سلة المهملات فارغة",
+  "trashEmptyButton": "إفراغ سلة المهملات",
+  "trashEmptyConfirmTitle": "إفراغ سلة المهملات؟",
+  "trashEmptyConfirmPrompt": "سيتم حذف جميع العناصر في سلة مهملات \"{remote}\" نهائياً. لا يمكن التراجع عن هذا الإجراء.",
+  "trashEmptiedSuccess": "تم إفراغ سلة المهملات",
+  "restoreFromTrash": "استعادة",
+  "trashRestoredSuccess": "تمت استعادة \"{name}\"",
+  "trashRestoreFailed": "تعذّرت استعادة \"{name}\": {error}",
+  "deletePermanently": "حذف نهائي",
+  "trashDeleteConfirmTitle": "حذف نهائي؟",
+  "trashDeleteConfirmPrompt": "سيتم حذف \"{name}\" نهائياً ولن يمكن استعادته.",
+  "trashDeletedPermanentlySuccess": "تم حذف \"{name}\" نهائياً",
+  "trashItemsCount": "{count} عنصر في سلة المهملات",
+  "trashDropboxRetentionNote": "يحذف Dropbox الملفات المحذوفة تلقائياً بعد فترة الاحتفاظ. يمكنك استعادة العناصر الفردية من هنا."
 }
