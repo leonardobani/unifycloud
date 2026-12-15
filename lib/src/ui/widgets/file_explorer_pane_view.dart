@@ -181,7 +181,6 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
           );
       if (!mounted) return;
       ref.read(widget.provider.notifier).clearSelection();
-      await ref.read(widget.oppositeProvider!.notifier).refresh();
     } catch (e) {
       if (mounted) {
         messenger.showSnackBar(
@@ -511,7 +510,6 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
               content: Text(l10n.filesAddedToUploadQueue(jobs.length)),
             ),
           );
-          await ref.read(widget.provider.notifier).refresh();
         }
       } catch (e) {
         if (mounted) {
@@ -529,15 +527,12 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
               dstPath: state.currentPath,
               dialogTitle: l10n.selectFolderToUpload,
             );
-        if (mounted) {
-          if (jobs.isNotEmpty) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(l10n.folderAddedToUploadQueue(jobs.length)),
-              ),
-            );
-          }
-          await ref.read(widget.provider.notifier).refresh();
+        if (mounted && jobs.isNotEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(l10n.folderAddedToUploadQueue(jobs.length)),
+            ),
+          );
         }
       } catch (e) {
         if (mounted) {
@@ -590,8 +585,6 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
             dstPath: targetPath,
             isMove: data.isMove,
           );
-      if (!mounted) return;
-      await ref.read(widget.provider.notifier).refresh();
     } catch (e) {
       if (mounted) {
         messenger.showSnackBar(
@@ -2679,8 +2672,6 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                 dstRemote: oppositeState.currentRemote!,
                 dstPath: oppositeState.currentPath,
               );
-          if (!mounted) return;
-          await ref.read(widget.oppositeProvider!.notifier).refresh();
         }
       case 'move_to_opposite':
         if (oppositeState?.currentRemote != null) {
@@ -2703,8 +2694,6 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                 dstPath: oppositeState.currentPath,
                 isMove: true,
               );
-          if (!mounted) return;
-          await ref.read(widget.oppositeProvider!.notifier).refresh();
         }
       case 'copy':
         ref.read(clipboardProvider.notifier).copy(item, currentRemote);
@@ -3148,9 +3137,6 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                     dstRemote: oppositeState.currentRemote!,
                     dstPath: oppositeState.currentPath,
                   );
-              if (mounted) {
-                await ref.read(widget.oppositeProvider!.notifier).refresh();
-              }
             }
           : null;
 

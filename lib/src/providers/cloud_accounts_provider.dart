@@ -164,6 +164,44 @@ class CloudAccountsNotifier extends Notifier<CloudAccountsState> {
     }
   }
 
+  /// Quietly refreshes storage quotas for only [remoteNames] in the background
+  /// (e.g. after a transfer or sync batch finishes) without setting `isLoading: true`.
+  Future<void> refreshQuotasForRemotes(Set<String> remoteNames) async {
+    if (!ref.mounted || remoteNames.isEmpty || state.remotes.isEmpty) return;
+    final cleanTargets = remoteNames
+        .map((n) => n.trim())
+        .where((n) => n.isNotEmpty)
+        .toSet();
+    if (cleanTargets.isEmpty) return;
+
+    final matching = state.remotes
+        .where((r) => cleanTargets.contains(r.name))
+        .toList(growable: false);
+    if (matching.isEmpty) return;
+
+    final updatedByName = <String, StorageQuota>{};
+    await Future.wait(
+      matching.map((remote) async {
+        try {
+          final quota = await _rcloneService.getRemoteAbout(remote.name);
+          if (quota != null && quota.hasData) {
+            updatedByName[remote.name] = quota;
+          }
+        } catch (_) {}
+      }),
+    );
+    if (!ref.mounted || updatedByName.isEmpty) return;
+
+    final nextRemotes = state.remotes
+        .map(
+          (r) => updatedByName.containsKey(r.name)
+              ? r.copyWith(quota: updatedByName[r.name])
+              : r,
+        )
+        .toList(growable: false);
+    state = state.copyWith(remotes: nextRemotes);
+  }
+
   /// Adds a new remote directly in RAM and persists the encrypted configuration.
   Future<void> addRemote({
     required String name,

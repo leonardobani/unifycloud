@@ -300,12 +300,16 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
   RcloneService get _rcloneService => ref.read(rcloneServiceProvider);
   DirectoryCacheService get _cache => ref.read(directoryCacheServiceProvider);
   int _navRequestId = 0;
+  bool _isBackgroundRefreshing = false;
+  bool _pendingBackgroundRefresh = false;
   final LinkedHashMap<String, _SharedFolderCacheEntry> _sharedFolderCache =
       LinkedHashMap<String, _SharedFolderCacheEntry>();
 
   @override
   FileExplorerState build() {
     _sharedFolderCache.clear();
+    _isBackgroundRefreshing = false;
+    _pendingBackgroundRefresh = false;
     ref.listen<bool>(
       settingsProvider.select((s) => s.showHiddenFiles),
       (previous, next) {
@@ -483,6 +487,8 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
   /// Resets the explorer pane to an empty state (e.g. after Clear All Credentials).
   void reset() {
     _navRequestId++;
+    _isBackgroundRefreshing = false;
+    _pendingBackgroundRefresh = false;
     _sharedFolderCache.clear();
     state = FileExplorerState(
       showHiddenFiles: state.showHiddenFiles,
@@ -502,6 +508,144 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
       throw ArgumentError('Invalid item name: "$rawName"');
     }
     return trimmed;
+  }
+
+  /// Returns `true` when this pane is currently displaying [remote] at [dirPath]
+  /// (or an ancestor/descendant directory when enabled), so completed transfers
+  /// and sync jobs only refresh relevant open panes.
+  bool isViewingAffectedTarget({
+    required String remote,
+    required String dirPath,
+    bool matchAncestors = true,
+    bool matchDescendants = false,
+  }) {
+    final currentRemote = state.currentRemote?.trim() ?? '';
+    final targetRemote = remote.trim();
+    if (currentRemote.isEmpty ||
+        targetRemote.isEmpty ||
+        currentRemote != targetRemote) {
+      return false;
+    }
+
+    if (state.isSharedMode) {
+      return true;
+    }
+
+    final panePath = DirectoryCacheService.normalizePath(state.currentPath);
+    final cleanTarget = DirectoryCacheService.normalizePath(dirPath);
+    if (panePath == cleanTarget) return true;
+    if (matchAncestors) {
+      if (panePath.isEmpty || cleanTarget.startsWith('$panePath/')) {
+        return true;
+      }
+    }
+    if (matchDescendants) {
+      if (cleanTarget.isEmpty || panePath.startsWith('$cleanTarget/')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Non-disruptively refreshes the currently viewed folder after a background
+  /// transfer or sync completes:
+  /// - Keeps existing items visible (no full-screen loading spinner flash).
+  /// - Preserves active multi-selection (pruning only paths that disappeared)
+  ///   and active search filters.
+  /// - Coalesces overlapping requests with a single follow-up refresh so the
+  ///   final post-transfer state is never missed.
+  /// - Fails quietly on transient network errors without wiping the listing.
+  Future<void> refreshInBackground() async {
+    final remote = state.currentRemote;
+    if (remote == null || remote.trim().isEmpty || !ref.mounted) return;
+
+    if (_isBackgroundRefreshing) {
+      _pendingBackgroundRefresh = true;
+      return;
+    }
+
+    _isBackgroundRefreshing = true;
+    try {
+      if (state.isSharedMode) {
+        final breadcrumbs = List<SharedBreadcrumb>.from(state.sharedBreadcrumbs);
+        final activeCrumb = breadcrumbs.isNotEmpty ? breadcrumbs.last : null;
+        final cacheKey = '$remote::${activeCrumb?.cacheKey ?? 'ROOT'}';
+        final displayPath = breadcrumbs.map((b) => b.label).join('/');
+        final requestId = ++_navRequestId;
+        _sharedFolderCache.remove(cacheKey);
+
+        state = state.copyWith(isLoading: false, isRefreshing: true);
+        try {
+          final result = await _rcloneService.listSharedWithMe(
+            remote: SharedRemoteKey.baseRemote(remote),
+            folderId: activeCrumb?.folderId ?? '',
+            remoteDriveId: activeCrumb?.remoteDriveId ?? '',
+            folderPath: activeCrumb?.folderPath ?? '',
+          );
+          if (!ref.mounted ||
+              requestId != _navRequestId ||
+              state.currentRemote != remote ||
+              state.currentPath != displayPath) {
+            return;
+          }
+          _putSharedCache(cacheKey, result);
+          state = state.copyWith(
+            sharedItems: result.items,
+            sharedWarning: () => result.warning,
+            isLoading: false,
+            isRefreshing: false,
+          );
+        } catch (_) {
+          if (ref.mounted &&
+              requestId == _navRequestId &&
+              state.currentRemote == remote &&
+              state.currentPath == displayPath) {
+            state = state.copyWith(isRefreshing: false);
+          }
+        }
+        return;
+      }
+
+      final normalizedPath = DirectoryCacheService.normalizePath(state.currentPath);
+      final requestId = ++_navRequestId;
+      state = state.copyWith(isLoading: false, isRefreshing: true);
+
+      try {
+        final freshItems = await _cache.fetchDirectory(
+          remote: remote,
+          path: normalizedPath,
+          forceRefresh: true,
+        );
+        if (!_isActiveRequest(requestId, remote, normalizedPath)) return;
+
+        final availablePaths = freshItems.map((i) => i.path).toSet();
+        final retainedSelection = state.selectedPaths.isEmpty
+            ? const <String>{}
+            : state.selectedPaths.where(availablePaths.contains).toSet();
+
+        state = state.copyWith(
+          items: freshItems,
+          isLoading: false,
+          isRefreshing: false,
+          selectedPaths: retainedSelection,
+        );
+        _schedulePrefetchFor(
+          remote: remote,
+          path: normalizedPath,
+          items: freshItems,
+        );
+      } catch (_) {
+        if (_isActiveRequest(requestId, remote, normalizedPath)) {
+          state = state.copyWith(isRefreshing: false);
+        }
+      }
+    } finally {
+      _isBackgroundRefreshing = false;
+      if (_pendingBackgroundRefresh && ref.mounted) {
+        _pendingBackgroundRefresh = false;
+        unawaited(refreshInBackground());
+      }
+    }
   }
 
   /// Refreshes items in the current remote and path, bypassing the RAM cache.
@@ -1040,7 +1184,6 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
         }
       }
       clearSelection();
-      await refresh();
     }
 
     return launchedJobs;

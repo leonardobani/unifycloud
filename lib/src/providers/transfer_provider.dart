@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../l10n/l10n_extension.dart';
 import '../models/cloud_error.dart';
 import '../models/cloud_models.dart';
+import '../models/device_mount.dart';
 import '../models/shared_models.dart';
 import '../models/transfer_models.dart';
 import '../services/background_service.dart';
@@ -20,6 +21,8 @@ import '../services/notification_service.dart';
 import '../services/rclone_service.dart';
 import '../services/tray_service.dart';
 import 'cloud_accounts_provider.dart';
+import 'device_mounts_provider.dart';
+import 'file_explorer_provider.dart';
 import 'settings_provider.dart';
 
 class _ActiveTransferMetrics {
@@ -128,31 +131,68 @@ class _PendingTransferSpec {
       );
 }
 
+class _TransferRefreshTarget {
+  const _TransferRefreshTarget({
+    required this.remote,
+    required this.dirPath,
+    this.matchAncestors = true,
+    this.matchDescendants = false,
+  });
+
+  final String remote;
+  final String dirPath;
+  final bool matchAncestors;
+  final bool matchDescendants;
+}
+
 final transferProvider =
     NotifierProvider<TransferNotifier, TransferState>(TransferNotifier.new);
 
 class TransferNotifier extends Notifier<TransferState> {
+  TransferNotifier({
+    this.refreshDebounceDuration = const Duration(milliseconds: 350),
+  });
+
   static const String _pendingPrefix = 'pending_';
 
+  final Duration refreshDebounceDuration;
+
   Timer? _pollingTimer;
+  Timer? _refreshDebounceTimer;
   bool _isPollingInFlight = false;
   bool _isDrainingPending = false;
   int _pendingSeq = 0;
   final Map<String, TransferStatus> _lastKnownStatuses = {};
+  final Set<String> _handledCompletedJobIds = {};
   final List<TransferJob> _completedInBatch = [];
   final Queue<_PendingTransferSpec> _pendingQueue = Queue();
+  final Map<String, _TransferRefreshTarget> _pendingRefreshTargets = {};
+  final Set<String> _pendingQuotaRemotes = {};
+  bool _pendingLocalQuotaRefresh = false;
 
   @override
   TransferState build() {
     _lastKnownStatuses.clear();
+    _handledCompletedJobIds.clear();
     _completedInBatch.clear();
     _pendingQueue.clear();
+    _pendingRefreshTargets.clear();
+    _pendingQuotaRemotes.clear();
+    _pendingLocalQuotaRefresh = false;
+    _refreshDebounceTimer?.cancel();
+    _refreshDebounceTimer = null;
     _isPollingInFlight = false;
     _isDrainingPending = false;
     ref.onDispose(() {
       _pollingTimer?.cancel();
       _pollingTimer = null;
+      _refreshDebounceTimer?.cancel();
+      _refreshDebounceTimer = null;
       _pendingQueue.clear();
+      _pendingRefreshTargets.clear();
+      _pendingQuotaRemotes.clear();
+      _pendingLocalQuotaRefresh = false;
+      _handledCompletedJobIds.clear();
     });
     // Initial fetch of existing transfers
     Future.microtask(loadTransfers);
@@ -208,7 +248,9 @@ class TransferNotifier extends Notifier<TransferState> {
           if (!ref.mounted) return;
           _lastKnownStatuses[job.id] = job.status;
           updatedBackend.insert(0, job);
-          if (job.isActive) {
+          if (job.status == TransferStatus.completed) {
+            _handleJobCompleted(job);
+          } else if (job.isActive) {
             activeCount++;
           }
         } catch (e) {
@@ -304,7 +346,11 @@ class TransferNotifier extends Notifier<TransferState> {
       transfers: [job, ...state.transfers.where((t) => t.id != job.id)],
     );
 
-    _startPolling();
+    if (job.status == TransferStatus.completed) {
+      _handleJobCompleted(job);
+    }
+
+    _checkPollingStatus();
     return job;
   }
 
@@ -334,6 +380,8 @@ class TransferNotifier extends Notifier<TransferState> {
           status == TransferStatus.failed ||
           status == TransferStatus.cancelled,
     );
+    _handledCompletedJobIds
+        .removeWhere((id) => !_lastKnownStatuses.containsKey(id));
     await loadTransfers();
   }
 
@@ -430,8 +478,10 @@ class TransferNotifier extends Notifier<TransferState> {
     final cloudRoot = dstPath.isEmpty ? rootDirName : '$dstPath/$rootDirName';
 
     // Ensure the root remote directory exists (covers empty directories)
+    var createdRootDir = false;
     try {
       await _rclone.makeDir(remote: dstRemote, dirPath: cloudRoot);
+      createdRootDir = true;
     } catch (_) {
       // Ignored if cloud backend handles directories implicitly
     }
@@ -459,6 +509,21 @@ class TransferNotifier extends Notifier<TransferState> {
         try {
           await _rclone.makeDir(remote: dstRemote, dirPath: subDirDstPath);
         } catch (_) {}
+      }
+    }
+
+    if (createdRootDir && ref.mounted) {
+      final cleanDstDir = DirectoryCacheService.normalizePath(dstPath);
+      try {
+        final cache = ref.read(directoryCacheServiceProvider);
+        _invalidateDirectoryAndAncestors(cache, dstRemote, cleanDstDir);
+      } catch (_) {}
+      if (launchedJobs.isEmpty) {
+        _addPendingRefreshTarget(
+          remote: dstRemote,
+          dirPath: cleanDstDir,
+        );
+        _scheduleAffectedPaneRefresh();
       }
     }
 
@@ -528,7 +593,11 @@ class TransferNotifier extends Notifier<TransferState> {
       transfers: [job, ...state.transfers.where((t) => t.id != job.id)],
     );
 
-    _startPolling();
+    if (job.status == TransferStatus.completed) {
+      _handleJobCompleted(job);
+    }
+
+    _checkPollingStatus();
     return job;
   }
 
@@ -725,8 +794,7 @@ class TransferNotifier extends Notifier<TransferState> {
         if (job.status == TransferStatus.completed &&
             previous != null &&
             previous != TransferStatus.completed) {
-          _completedInBatch.add(job);
-          _invalidateTransferCache(job);
+          _handleJobCompleted(job);
         } else if (job.status == TransferStatus.failed &&
             previous != TransferStatus.failed &&
             settings.errorNotificationsEnabled) {
@@ -762,26 +830,320 @@ class TransferNotifier extends Notifier<TransferState> {
 
     // Prune status entries for jobs that have been cleared or pruned from Go.
     _lastKnownStatuses.removeWhere((id, _) => !presentIds.contains(id));
+    _handledCompletedJobIds.removeWhere((id) => !presentIds.contains(id));
   }
 
-  void _invalidateTransferCache(TransferJob job) {
-    try {
-      final cache = ref.read(directoryCacheServiceProvider);
-      if (job.dstRemote.isNotEmpty) {
-        final dstDir =
-            p.posix.dirname(DirectoryCacheService.normalizePath(job.dstPath));
-        cache.invalidateDirectory(
-          job.dstRemote,
-          (dstDir == '.' || dstDir == '/') ? '' : dstDir,
+  /// Returns `true` when [rawPath] points inside UnifyCloud's internal preview,
+  /// vault preview, or thumbnail cache folders (which should never trigger
+  /// Explorer refreshes or mount quota reloads).
+  static bool isInternalCachePath(String rawPath) {
+    final normalized = rawPath.replaceAll(r'\', '/');
+    for (final segment in normalized.split('/')) {
+      final lower = segment.trim().toLowerCase();
+      if (lower == FileOpenerService.regularCacheFolderName ||
+          lower == FileOpenerService.vaultCacheFolderName ||
+          lower == FileOpenerService.thumbnailCacheFolderName) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void _handleJobCompleted(TransferJob job) {
+    if (!ref.mounted) return;
+    if (_handledCompletedJobIds.contains(job.id)) return;
+    _handledCompletedJobIds.add(job.id);
+    _completedInBatch.add(job);
+
+    final targets = _collectAffectedTargets(job);
+    _invalidateTargetsInCache(job, targets);
+
+    for (final target in targets) {
+      _addPendingRefreshTarget(
+        remote: target.remote,
+        dirPath: target.dirPath,
+        matchAncestors: target.matchAncestors,
+        matchDescendants: target.matchDescendants,
+      );
+    }
+
+    _recordAffectedQuotaSources(job);
+
+    if (targets.isNotEmpty ||
+        _pendingQuotaRemotes.isNotEmpty ||
+        _pendingLocalQuotaRefresh) {
+      _scheduleAffectedPaneRefresh();
+    }
+  }
+
+  List<_TransferRefreshTarget> _collectAffectedTargets(TransferJob job) {
+    final targets = <_TransferRefreshTarget>[];
+
+    // 1. Destination directory (cloud remote, device mount, or local path).
+    final dstRemote = job.dstRemote.trim();
+    if (dstRemote.isNotEmpty) {
+      final cleanDst = DirectoryCacheService.normalizePath(job.dstPath);
+      final rawDstDir = cleanDst.isEmpty ? '' : p.posix.dirname(cleanDst);
+      final dstDir = (rawDstDir == '.' || rawDstDir == '/') ? '' : rawDstDir;
+      targets.add(
+        _TransferRefreshTarget(
+          remote: dstRemote,
+          dirPath: dstDir,
+        ),
+      );
+    } else if (job.dstPath.trim().isNotEmpty &&
+        !isInternalCachePath(job.dstPath)) {
+      final localDir = p.dirname(p.normalize(job.dstPath.trim()));
+      targets.addAll(
+        _resolveLocalDirectoryTargets(localDir, matchAncestors: true),
+      );
+    }
+
+    // 2. Source directory for moves (so moved items vanish from open source panes).
+    if (job.isMove) {
+      final srcRemote = job.srcRemote.trim();
+      if (srcRemote.isNotEmpty) {
+        final cleanSrc = DirectoryCacheService.normalizePath(job.srcPath);
+        final rawSrcDir = cleanSrc.isEmpty ? '' : p.posix.dirname(cleanSrc);
+        final srcDir = (rawSrcDir == '.' || rawSrcDir == '/') ? '' : rawSrcDir;
+        targets.add(
+          _TransferRefreshTarget(
+            remote: srcRemote,
+            dirPath: srcDir,
+            matchAncestors: false,
+          ),
+        );
+      } else if (job.srcPath.trim().isNotEmpty &&
+          !isInternalCachePath(job.srcPath)) {
+        final localDir = p.dirname(p.normalize(job.srcPath.trim()));
+        targets.addAll(
+          _resolveLocalDirectoryTargets(localDir, matchAncestors: false),
         );
       }
-      if (job.isMove && job.srcRemote.isNotEmpty) {
-        final srcDir =
-            p.posix.dirname(DirectoryCacheService.normalizePath(job.srcPath));
-        cache.invalidateDirectory(
-          job.srcRemote,
-          (srcDir == '.' || srcDir == '/') ? '' : srcDir,
-        );
+    }
+
+    return targets;
+  }
+
+  List<_TransferRefreshTarget> _resolveLocalDirectoryTargets(
+    String localDirPath, {
+    required bool matchAncestors,
+  }) {
+    final results = <_TransferRefreshTarget>[];
+    final seenRemotes = <String>{};
+
+    try {
+      if (ref.read(deviceMountsProvider.exists)) {
+        final mounts = ref.read(deviceMountsProvider).mounts;
+        for (final mount in mounts) {
+          final rel = mount.relativePosixPath(localDirPath);
+          if (rel != null && seenRemotes.add(mount.remoteName)) {
+            results.add(
+              _TransferRefreshTarget(
+                remote: mount.remoteName,
+                dirPath: rel,
+                matchAncestors: matchAncestors,
+              ),
+            );
+          }
+        }
+      }
+    } catch (_) {}
+
+    try {
+      if (ref.read(cloudAccountsProvider.exists)) {
+        final remotes = ref.read(cloudAccountsProvider).remotes;
+        for (final remote in remotes) {
+          if (remote.type.trim().toLowerCase() != 'local') continue;
+          if (seenRemotes.contains(remote.name)) continue;
+          final configuredRoot = remote.remote?.trim() ?? '';
+          final rootPath = configuredRoot.isNotEmpty
+              ? configuredRoot
+              : (Platform.isWindows ? '' : '/');
+          if (rootPath.isEmpty) continue;
+          final rel = DeviceMount.relativePosixPathForRoot(
+            rootPath: rootPath,
+            localPath: localDirPath,
+          );
+          if (rel != null && seenRemotes.add(remote.name)) {
+            results.add(
+              _TransferRefreshTarget(
+                remote: remote.name,
+                dirPath: rel,
+                matchAncestors: matchAncestors,
+              ),
+            );
+          }
+        }
+      }
+    } catch (_) {}
+
+    return results;
+  }
+
+  void _invalidateTargetsInCache(
+    TransferJob job,
+    List<_TransferRefreshTarget> targets,
+  ) {
+    try {
+      final cache = ref.read(directoryCacheServiceProvider);
+      final cleanDstRemote = job.dstRemote.trim();
+      final cleanDstPath = DirectoryCacheService.normalizePath(job.dstPath);
+      final cleanSrcRemote = job.srcRemote.trim();
+      final cleanSrcPath = DirectoryCacheService.normalizePath(job.srcPath);
+
+      for (final target in targets) {
+        if (target.matchAncestors) {
+          _invalidateDirectoryAndAncestors(
+            cache,
+            target.remote,
+            target.dirPath,
+          );
+          if (cleanDstRemote == target.remote && cleanDstPath.isNotEmpty) {
+            cache.invalidateSubtree(target.remote, cleanDstPath);
+          }
+        } else {
+          cache.invalidateDirectory(target.remote, target.dirPath);
+          if (job.isMove &&
+              cleanSrcRemote == target.remote &&
+              cleanSrcPath.isNotEmpty) {
+            cache.invalidateSubtree(target.remote, cleanSrcPath);
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  void _invalidateDirectoryAndAncestors(
+    DirectoryCacheService cache,
+    String remote,
+    String dirPath,
+  ) {
+    final cleanRemote = remote.trim();
+    if (cleanRemote.isEmpty) return;
+    var current = DirectoryCacheService.normalizePath(dirPath);
+    cache.invalidateDirectory(cleanRemote, current);
+    while (current.isNotEmpty) {
+      final parent = p.posix.dirname(current);
+      current = (parent == '.' || parent == '/') ? '' : parent;
+      cache.invalidateDirectory(cleanRemote, current);
+    }
+  }
+
+  void _recordAffectedQuotaSources(TransferJob job) {
+    final dstRemote = job.dstRemote.trim();
+    if (dstRemote.isNotEmpty) {
+      if (DeviceMount.isDeviceMountRemoteName(dstRemote)) {
+        _pendingLocalQuotaRefresh = true;
+      } else if (!SharedRemoteKey.isSharedRemote(dstRemote)) {
+        _pendingQuotaRemotes.add(dstRemote);
+      }
+    } else if (job.dstPath.trim().isNotEmpty &&
+        !isInternalCachePath(job.dstPath)) {
+      _pendingLocalQuotaRefresh = true;
+    }
+
+    if (job.isMove) {
+      final srcRemote = job.srcRemote.trim();
+      if (srcRemote.isNotEmpty) {
+        if (DeviceMount.isDeviceMountRemoteName(srcRemote)) {
+          _pendingLocalQuotaRefresh = true;
+        } else if (!SharedRemoteKey.isSharedRemote(srcRemote)) {
+          _pendingQuotaRemotes.add(srcRemote);
+        }
+      } else if (job.srcPath.trim().isNotEmpty &&
+          !isInternalCachePath(job.srcPath)) {
+        _pendingLocalQuotaRefresh = true;
+      }
+    }
+  }
+
+  void _addPendingRefreshTarget({
+    required String remote,
+    required String dirPath,
+    bool matchAncestors = true,
+    bool matchDescendants = false,
+  }) {
+    final cleanRemote = remote.trim();
+    if (cleanRemote.isEmpty) return;
+    final cleanDir = DirectoryCacheService.normalizePath(dirPath);
+    final key = '$cleanRemote::$cleanDir';
+    final existing = _pendingRefreshTargets[key];
+    _pendingRefreshTargets[key] = _TransferRefreshTarget(
+      remote: cleanRemote,
+      dirPath: cleanDir,
+      matchAncestors: (existing?.matchAncestors ?? false) || matchAncestors,
+      matchDescendants:
+          (existing?.matchDescendants ?? false) || matchDescendants,
+    );
+  }
+
+  void _scheduleAffectedPaneRefresh() {
+    if (!ref.mounted) return;
+    _refreshDebounceTimer?.cancel();
+    _refreshDebounceTimer = Timer(refreshDebounceDuration, () {
+      _refreshDebounceTimer = null;
+      if (!ref.mounted) return;
+      final isBatchIdle =
+          state.activeTransfers.isEmpty && _pendingQueue.isEmpty;
+      _flushAffectedPaneRefreshes(refreshQuotas: isBatchIdle);
+    });
+  }
+
+  void _flushAffectedPaneRefreshes({bool refreshQuotas = false}) {
+    if (!ref.mounted) return;
+
+    if (_pendingRefreshTargets.isNotEmpty) {
+      final targets = _pendingRefreshTargets.values.toList(growable: false);
+      _pendingRefreshTargets.clear();
+      _refreshMatchingExplorerPane(fileExplorerProvider, targets);
+      _refreshMatchingExplorerPane(secondaryFileExplorerProvider, targets);
+    }
+
+    if (refreshQuotas) {
+      if (_pendingQuotaRemotes.isNotEmpty) {
+        final remotes = Set<String>.from(_pendingQuotaRemotes);
+        _pendingQuotaRemotes.clear();
+        try {
+          if (ref.read(cloudAccountsProvider.exists)) {
+            unawaited(
+              ref
+                  .read(cloudAccountsProvider.notifier)
+                  .refreshQuotasForRemotes(remotes),
+            );
+          }
+        } catch (_) {}
+      }
+      if (_pendingLocalQuotaRefresh) {
+        _pendingLocalQuotaRefresh = false;
+        try {
+          if (ref.read(deviceMountsProvider.exists)) {
+            unawaited(
+              ref.read(deviceMountsProvider.notifier).refreshQuietly(),
+            );
+          }
+        } catch (_) {}
+      }
+    }
+  }
+
+  void _refreshMatchingExplorerPane(
+    NotifierProvider<FileExplorerNotifier, FileExplorerState> provider,
+    List<_TransferRefreshTarget> targets,
+  ) {
+    try {
+      if (!ref.read(provider.exists)) return;
+      final notifier = ref.read(provider.notifier);
+      final matches = targets.any(
+        (t) => notifier.isViewingAffectedTarget(
+          remote: t.remote,
+          dirPath: t.dirPath,
+          matchAncestors: t.matchAncestors,
+          matchDescendants: t.matchDescendants,
+        ),
+      );
+      if (matches) {
+        unawaited(notifier.refreshInBackground());
       }
     } catch (_) {}
   }
@@ -898,5 +1260,11 @@ class TransferNotifier extends Notifier<TransferState> {
       state = state.copyWith(isPolling: false);
     }
     _updateBackgroundMetrics();
+    // If a debounce timer is already running, let it finish its cloud indexing
+    // beat and flush both pane refreshes + Home quotas together. Otherwise
+    // flush any deferred batch-end updates (e.g., quiet Home quota refreshes).
+    if (_refreshDebounceTimer == null || !_refreshDebounceTimer!.isActive) {
+      _flushAffectedPaneRefreshes(refreshQuotas: true);
+    }
   }
 }

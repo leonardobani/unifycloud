@@ -97,7 +97,6 @@ class CommanderActionBar extends ConsumerWidget {
             isMove: isMove,
           );
       ref.read(srcProvider.notifier).clearSelection();
-      await ref.read(dstProvider.notifier).refresh();
     } catch (e) {
       messenger.showSnackBar(
         SnackBar(content: Text(l10n.errorTransferring(e.toString()))),

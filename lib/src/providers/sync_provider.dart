@@ -23,6 +23,7 @@ import '../services/tray_service.dart';
 import '../utils/token_utils.dart';
 import 'cloud_accounts_provider.dart';
 import 'device_mounts_provider.dart';
+import 'file_explorer_provider.dart';
 import 'settings_provider.dart';
 
 /// Live in-memory transfer progress for actively running sync rules (keyed by rule ID).
@@ -680,13 +681,7 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
               ),
             );
           }
-          if (rule.remote.isNotEmpty) {
-            try {
-              ref
-                  .read(directoryCacheServiceProvider)
-                  .invalidateSubtree(rule.remote, rule.remotePath);
-            } catch (_) {}
-          }
+          _handleSyncCompleted(rule);
           if (!DeviceMount.isDeviceMountRemoteName(rule.remote) &&
               rule.remote.isNotEmpty) {
             await _persistRefreshedConfigIfNeeded();
@@ -798,6 +793,108 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
     } finally {
       _isSyncingAll = false;
     }
+  }
+
+  void _handleSyncCompleted(SyncRule rule) {
+    if (!ref.mounted) return;
+    final targets = <({String remote, String dirPath})>[];
+    final cleanRemote = rule.remote.trim();
+    final cleanRemotePath = DirectoryCacheService.normalizePath(rule.remotePath);
+
+    if (cleanRemote.isNotEmpty) {
+      targets.add((remote: cleanRemote, dirPath: cleanRemotePath));
+    }
+
+    final localPath = rule.localPath.trim();
+    if (localPath.isNotEmpty) {
+      final seenRemotes = <String>{};
+      try {
+        if (ref.read(deviceMountsProvider.exists)) {
+          for (final mount in ref.read(deviceMountsProvider).mounts) {
+            final rel = mount.relativePosixPath(localPath);
+            if (rel != null && seenRemotes.add(mount.remoteName)) {
+              targets.add((remote: mount.remoteName, dirPath: rel));
+            }
+          }
+        }
+      } catch (_) {}
+
+      try {
+        if (ref.read(cloudAccountsProvider.exists)) {
+          for (final remote in ref.read(cloudAccountsProvider).remotes) {
+            if (remote.type.trim().toLowerCase() != 'local') continue;
+            if (seenRemotes.contains(remote.name)) continue;
+            final configuredRoot = remote.remote?.trim() ?? '';
+            final rootPath = configuredRoot.isNotEmpty
+                ? configuredRoot
+                : (Platform.isWindows ? '' : '/');
+            if (rootPath.isEmpty) continue;
+            final rel = DeviceMount.relativePosixPathForRoot(
+              rootPath: rootPath,
+              localPath: localPath,
+            );
+            if (rel != null && seenRemotes.add(remote.name)) {
+              targets.add((remote: remote.name, dirPath: rel));
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    try {
+      final cache = ref.read(directoryCacheServiceProvider);
+      for (final target in targets) {
+        cache.invalidateSubtree(target.remote, target.dirPath);
+        if (target.dirPath.isNotEmpty) {
+          final parent = p.posix.dirname(target.dirPath);
+          cache.invalidateDirectory(
+            target.remote,
+            (parent == '.' || parent == '/') ? '' : parent,
+          );
+        }
+      }
+    } catch (_) {}
+
+    void refreshPaneIfAffected(
+      NotifierProvider<FileExplorerNotifier, FileExplorerState> provider,
+    ) {
+      try {
+        if (!ref.read(provider.exists)) return;
+        final notifier = ref.read(provider.notifier);
+        final matches = targets.any(
+          (t) => notifier.isViewingAffectedTarget(
+            remote: t.remote,
+            dirPath: t.dirPath,
+            matchDescendants: true,
+          ),
+        );
+        if (matches) {
+          unawaited(notifier.refreshInBackground());
+        }
+      } catch (_) {}
+    }
+
+    refreshPaneIfAffected(fileExplorerProvider);
+    refreshPaneIfAffected(secondaryFileExplorerProvider);
+
+    if (cleanRemote.isNotEmpty &&
+        !DeviceMount.isDeviceMountRemoteName(cleanRemote)) {
+      try {
+        if (ref.read(cloudAccountsProvider.exists)) {
+          unawaited(
+            ref
+                .read(cloudAccountsProvider.notifier)
+                .refreshQuotasForRemotes({cleanRemote}),
+          );
+        }
+      } catch (_) {}
+    }
+
+    try {
+      if (ref.read(deviceMountsProvider.exists)) {
+        unawaited(ref.read(deviceMountsProvider.notifier).refreshQuietly());
+      }
+    } catch (_) {}
   }
 
   void _updateRuleInState(String ruleId, SyncRule Function(SyncRule) transform) {

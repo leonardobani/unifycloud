@@ -386,24 +386,24 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      // 1. Move right (uses left selectedPaths) -> touches transfer, leaves clipboard empty, clears selection & refreshes right
+      // 1. Move right (uses left selectedPaths) -> dispatches transfer, leaves clipboard empty, avoids premature start-time refresh
       await tapBar(find.text(l10n.moveRightWithCount(1)));
       expect(fakeRclone.transfers.last['isMove'], isTrue);
       expect(fakeRclone.transfers.last['dstRemote'], 'OneDrive');
       expect(fakeRclone.transfers.last['dstPath'], 'Archives/photo.jpg');
       expect(container.read(clipboardProvider).hasItem, isFalse);
-      expect(rightNotifier.refreshCalls, 1);
+      expect(rightNotifier.refreshCalls, 0);
 
       // Clear previous SnackBar
       await tester.pump(const Duration(seconds: 3));
 
-      // 2. Copy left (uses right displayItems) -> refreshes left
+      // 2. Copy left (uses right displayItems) -> avoids premature start-time refresh
       await tapBar(find.text(l10n.copyLeft));
       expect(fakeRclone.transfers.last['srcRemote'], 'OneDrive');
       expect(fakeRclone.transfers.last['dstRemote'], 'GoogleDrive');
       expect(fakeRclone.transfers.last['dstPath'], 'Work/doc.pdf');
       expect(fakeRclone.transfers.last['isMove'], isFalse);
-      expect(leftNotifier.refreshCalls, 1);
+      expect(leftNotifier.refreshCalls, 0);
 
       await tester.pump(const Duration(seconds: 3));
 
@@ -420,8 +420,8 @@ void main() {
 
       // 4. Refresh both panes icon button
       await tapBar(find.byTooltip(l10n.refreshBothPanesTooltip));
-      expect(leftNotifier.refreshCalls, 3);
-      expect(rightNotifier.refreshCalls, 2);
+      expect(leftNotifier.refreshCalls, 1);
+      expect(rightNotifier.refreshCalls, 1);
 
       // 5. Swap panes icon button swaps remotes & paths
       await tapBar(find.byTooltip(l10n.swapPanesTooltip));

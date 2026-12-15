@@ -54,6 +54,7 @@ class DeviceMountsNotifier extends Notifier<DeviceMountsState>
   bool _disposed = false;
   bool _isRefreshing = false;
   bool _refreshPending = false;
+  bool _refreshPendingQuiet = true;
   final Set<String> _registeredRemotes = {};
 
   DeviceMountsService get _service => ref.read(deviceMountsServiceProvider);
@@ -96,14 +97,24 @@ class DeviceMountsNotifier extends Notifier<DeviceMountsState>
   }
 
   /// Re-scans OS storage mounts and syncs ephemeral in-memory rclone remotes.
-  Future<void> refresh() async {
+  Future<void> refresh() => _refreshInternal(quiet: false);
+
+  /// Quietly refreshes OS storage mounts and quotas without toggling `isLoading`
+  /// or clobbering state on transient errors when mounts are already loaded.
+  Future<void> refreshQuietly() => _refreshInternal(quiet: true);
+
+  Future<void> _refreshInternal({required bool quiet}) async {
     if (_disposed) return;
     if (_isRefreshing) {
       _refreshPending = true;
+      _refreshPendingQuiet = _refreshPendingQuiet && quiet;
       return;
     }
     _isRefreshing = true;
-    state = state.copyWith(isLoading: true);
+    _refreshPendingQuiet = true;
+    if (!quiet || state.mounts.isEmpty) {
+      state = state.copyWith(isLoading: true);
+    }
     try {
       var includeAll = false;
       try {
@@ -152,12 +163,16 @@ class DeviceMountsNotifier extends Notifier<DeviceMountsState>
       state = state.copyWith(isLoading: false, mounts: enriched);
     } catch (e) {
       if (_disposed) return;
-      state = state.copyWith(isLoading: false, error: e.toString());
+      if (!quiet || state.mounts.isEmpty) {
+        state = state.copyWith(isLoading: false, error: e.toString());
+      }
     } finally {
       _isRefreshing = false;
       if (_refreshPending && !_disposed) {
+        final nextQuiet = _refreshPendingQuiet;
         _refreshPending = false;
-        unawaited(refresh());
+        _refreshPendingQuiet = true;
+        unawaited(_refreshInternal(quiet: nextQuiet));
       }
     }
   }

@@ -164,6 +164,9 @@ class _FakeAccountsNotifier extends Notifier<CloudAccountsState>
   Future<void> loadRemotes() async {}
 
   @override
+  Future<void> refreshQuotasForRemotes(Set<String> remoteNames) async {}
+
+  @override
   Future<void> deleteRemote(String name) async {}
 
   @override

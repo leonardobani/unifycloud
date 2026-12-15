@@ -1,3 +1,5 @@
+import 'package:path/path.dart' as p;
+
 import 'cloud_models.dart';
 
 /// Hardware / storage category of a mounted device volume.
@@ -84,6 +86,36 @@ class DeviceMount {
   static bool isDeviceMountRemoteName(String? remoteName) {
     return remoteName != null && remoteName.startsWith(kDeviceMountRemotePrefix);
   }
+
+  /// Resolves [localPath] relative to [rootPath] as a normalized POSIX path
+  /// (`""` when equal to [rootPath]), or `null` if [localPath] is outside [rootPath].
+  static String? relativePosixPathForRoot({
+    required String rootPath,
+    required String localPath,
+  }) {
+    final trimmedRoot = rootPath.trim();
+    final trimmedTarget = localPath.trim();
+    if (trimmedRoot.isEmpty || trimmedTarget.isEmpty) return null;
+
+    final cleanRoot = p.normalize(trimmedRoot);
+    final cleanTarget = p.normalize(trimmedTarget);
+    if (p.equals(cleanRoot, cleanTarget)) {
+      return '';
+    }
+    if (!p.isWithin(cleanRoot, cleanTarget)) {
+      return null;
+    }
+    final rel = p.relative(cleanTarget, from: cleanRoot);
+    if (rel.isEmpty || rel == '.') return '';
+    return p
+        .split(rel)
+        .where((s) => s.isNotEmpty && s != '.')
+        .join('/');
+  }
+
+  /// Resolves [localPath] relative to this mount's [mountPath], or `null` if outside.
+  String? relativePosixPath(String localPath) =>
+      relativePosixPathForRoot(rootPath: mountPath, localPath: localPath);
 
   @override
   bool operator ==(Object other) {

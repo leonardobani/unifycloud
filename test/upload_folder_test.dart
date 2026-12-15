@@ -346,7 +346,7 @@ void main() {
       expect(uploadNotifier.pickFilesCalls, isEmpty);
       expect(uploadNotifier.pickFolderCalls, isEmpty);
 
-      // 2. Tap 'Upload file' -> returns 1 job -> shows SnackBar & refreshes explorer
+      // 2. Tap 'Upload file' -> returns 1 job -> shows SnackBar without premature start-time refresh
       uploadNotifier.jobsToReturn = const [
         TransferJob(
           id: 'u1',
@@ -364,12 +364,12 @@ void main() {
       expect(uploadNotifier.pickFilesCalls, hasLength(1));
       expect(uploadNotifier.pickFilesCalls.first.dstRemote, 'GoogleDrive');
       expect(uploadNotifier.pickFilesCalls.first.dstPath, 'Work');
-      expect(explorerNotifier.refreshCalls, 1);
+      expect(explorerNotifier.refreshCalls, 0);
       expect(find.text(l10n.filesAddedToUploadQueue(1)), findsOneWidget);
 
       await tester.pump(const Duration(seconds: 4));
 
-      // 3. Tap 'Upload entire folder' when user cancels OS picker (empty list) -> refreshes directory without upload SnackBar
+      // 3. Tap 'Upload entire folder' when user cancels OS picker (empty list) -> no premature refresh or upload SnackBar
       uploadNotifier.jobsToReturn = const [];
       await tester.tap(find.byTooltip(l10n.uploadFromDevice));
       await tester.pumpAndSettle();
@@ -377,7 +377,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(uploadNotifier.pickFolderCalls, hasLength(1));
-      expect(explorerNotifier.refreshCalls, 2);
+      expect(explorerNotifier.refreshCalls, 0);
 
       // 4. Folder upload error -> displays error SnackBar safely
       uploadNotifier.errorToThrow = Exception('permission denied reading folder');
