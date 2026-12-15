@@ -23,23 +23,6 @@ class StorageSettingsSection extends ConsumerWidget {
   ];
   static const int _customPreviewLimitSentinel = -1;
 
-  String _formatPreviewAgeLabel(int hours, AppLocalizations l10n) {
-    if (hours >= 24 && hours % 24 == 0) {
-      return l10n.previewCacheDaysValue(hours ~/ 24);
-    }
-    return l10n.previewCacheHoursValue(hours);
-  }
-
-  String _formatPreviewSizeLabel(int mb, AppLocalizations l10n) {
-    if (mb >= 1024 && mb % 1024 == 0) {
-      return l10n.previewCacheGbValue((mb ~/ 1024).toString());
-    }
-    if (mb >= 1024 && mb % 512 == 0) {
-      return l10n.previewCacheGbValue((mb / 1024).toStringAsFixed(1));
-    }
-    return l10n.previewCacheMbValue(mb);
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
@@ -328,7 +311,7 @@ class StorageSettingsSection extends ConsumerWidget {
                   underline: const SizedBox.shrink(),
                   selectedItemBuilder: (context) => buildDropdownSelectedItems(
                     [
-                      ...ageOptions.map((h) => _formatPreviewAgeLabel(h, l10n)),
+                      ...ageOptions.map((h) => formatPreviewAgeLabel(h, l10n)),
                       l10n.previewCacheCustomOption,
                     ],
                     isCompact: isCompact,
@@ -338,7 +321,7 @@ class StorageSettingsSection extends ConsumerWidget {
                       (h) => DropdownMenuItem<int>(
                         value: h,
                         child: Text(
-                          _formatPreviewAgeLabel(h, l10n),
+                          formatPreviewAgeLabel(h, l10n),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -396,7 +379,7 @@ class StorageSettingsSection extends ConsumerWidget {
                   selectedItemBuilder: (context) => buildDropdownSelectedItems(
                     [
                       ...sizeOptions
-                          .map((mb) => _formatPreviewSizeLabel(mb, l10n)),
+                          .map((mb) => formatPreviewSizeLabel(mb, l10n)),
                       l10n.previewCacheCustomOption,
                     ],
                     isCompact: isCompact,
@@ -406,7 +389,7 @@ class StorageSettingsSection extends ConsumerWidget {
                       (mb) => DropdownMenuItem<int>(
                         value: mb,
                         child: Text(
-                          _formatPreviewSizeLabel(mb, l10n),
+                          formatPreviewSizeLabel(mb, l10n),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),

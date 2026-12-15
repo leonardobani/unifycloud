@@ -229,6 +229,7 @@ class AppNotificationService {
 
   bool _isInitialized = false;
   bool _permissionRequested = false;
+  bool _permissionGranted = false;
   DateTime? _lastProgressAt;
   String? _lastProgressSignature;
   DateTime? _lastSyncProgressAt;
@@ -265,13 +266,16 @@ class AppNotificationService {
     }
   }
 
-  /// Requests runtime OS notification permission (notably Android 13+) once per session.
-  Future<bool> requestPermissionsIfNeeded() async {
+  /// Requests runtime OS notification permission (notably Android 13+) once per
+  /// session unless [force] is `true` (e.g. when explicitly requested from an
+  /// interactive button).
+  Future<bool> requestPermissionsIfNeeded({bool force = false}) async {
     if (!isSupported) return false;
-    if (_permissionRequested) return true;
+    if (_permissionRequested && !force) return _permissionGranted;
     _permissionRequested = true;
     try {
-      return await _backend.requestPermissions();
+      _permissionGranted = await _backend.requestPermissions();
+      return _permissionGranted;
     } catch (e) {
       debugPrint('[AppNotificationService] Permission request failed: $e');
       return false;
