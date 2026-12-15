@@ -414,6 +414,22 @@ class FileOpenerService {
     );
   }
 
+  static const Set<String> _cloudLinkMimes = {
+    'application/x-link-html',
+    'application/x-link-desktop',
+    'application/x-link-url',
+    'application/x-link-webloc',
+  };
+
+  /// Whether [item] is an rclone-synthesized cloud link shortcut (e.g. `.link.html`
+  /// for unexportable Google Workspace files like My Maps, Forms, or Sites).
+  static bool isCloudLinkItem(CloudItem item) {
+    if (item.isDir) return false;
+    final mime = (item.mimeType ?? '').trim().toLowerCase();
+    if (_cloudLinkMimes.contains(mime)) return true;
+    return item.name.trim().toLowerCase().endsWith('.link.html');
+  }
+
   /// Whether [item] on [remoteType] is eligible to open directly in its native
   /// Google Workspace or Microsoft 365 web app when "Open in native web apps" is enabled.
   static bool isNativeWebAppEligible({
@@ -427,6 +443,7 @@ class FileOpenerService {
 
     if (type == 'drive') {
       if (SharedItem.isGoogleNativeMime(mime)) return true;
+      if (isCloudLinkItem(item)) return true;
       if (_googleWebAppExts.contains(ext)) return true;
       if (mime.contains('officedocument') ||
           mime.contains('msword') ||
@@ -2150,10 +2167,15 @@ class FileOpenerService {
 
     try {
       // Open Google Workspace & Microsoft Office docs directly in native web apps when enabled.
+      // Unexportable Google Drive link items (.link.html / application/x-link-html) have no
+      // offline export format, so tapping them always opens their webViewLink directly unless
+      // forceLocal was explicitly requested.
+      final isLinkOnlyDriveItem = remoteType == 'drive' && isCloudLinkItem(item);
       if (!forceLocal &&
           !isVault &&
-          _safeReadSettings().openInNativeWebApps &&
-          isNativeWebAppEligible(remoteType: remoteType, item: item)) {
+          (isLinkOnlyDriveItem ||
+              (_safeReadSettings().openInNativeWebApps &&
+                  isNativeWebAppEligible(remoteType: remoteType, item: item)))) {
         final openedInWeb = await openInWebApp(
           context: context,
           remote: effectiveRemote,

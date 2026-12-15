@@ -757,3 +757,52 @@ func TestStartSharedTransfer_RejectsLocalDotDotTraversal(t *testing.T) {
 	}
 }
 
+func TestStartSharedTransfer_RejectsUnexportableGoogleWorkspaceMime(t *testing.T) {
+	InitRcloneInternal("")
+	if resp := SetRemoteConfigInternal("gdrive_map_test", "drive", `{"token":"{\"access_token\":\"tok\"}"}`); !resp.Success {
+		t.Fatalf("SetRemoteConfigInternal failed: %s", resp.Error)
+	}
+
+	exportable := []string{
+		"application/vnd.google-apps.document",
+		"application/vnd.google-apps.spreadsheet",
+		"application/vnd.google-apps.presentation",
+		"application/vnd.google-apps.drawing",
+		"application/vnd.google-apps.script",
+	}
+	for _, m := range exportable {
+		if !isExportableGoogleNativeDocMime(m) {
+			t.Errorf("expected %q to be exportable", m)
+		}
+	}
+
+	unexportable := []string{
+		"application/vnd.google-apps.map",
+		"application/vnd.google-apps.form",
+		"application/vnd.google-apps.site",
+		"application/vnd.google-apps.jam",
+	}
+	for _, m := range unexportable {
+		if isExportableGoogleNativeDocMime(m) {
+			t.Errorf("expected %q NOT to be exportable", m)
+		}
+	}
+
+	reqJSON, _ := json.Marshal(SharedTransferRequest{
+		Remote:     sharedRemotePrefix + "gdrive_map_test",
+		RemoteType: "drive",
+		ItemID:     "map_file_1",
+		ItemName:   "Copia di Lofoten Public",
+		MimeType:   "application/vnd.google-apps.map",
+		DstRemote:  "",
+		DstPath:    filepath.Join(t.TempDir(), "map.pdf"),
+	})
+	resp := StartSharedTransferInternal(string(reqJSON))
+	if resp.Success {
+		t.Fatalf("expected unexportable google map shared transfer to fail cleanly, got success: %+v", resp)
+	}
+	if !strings.Contains(strings.ToLower(resp.Error), "cannot be exported") {
+		t.Fatalf("expected clear non-exportable error, got: %q", resp.Error)
+	}
+}
+

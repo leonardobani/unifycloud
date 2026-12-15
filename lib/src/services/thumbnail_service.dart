@@ -254,10 +254,12 @@ class ThumbnailService {
       return ThumbnailFileKind.video;
     }
     if (_officeDocExts.contains(ext) ||
-        mime == 'application/vnd.google-apps.document' ||
-        mime == 'application/vnd.google-apps.spreadsheet' ||
-        mime == 'application/vnd.google-apps.presentation' ||
-        mime == 'application/vnd.google-apps.drawing' ||
+        item.name.trim().toLowerCase().endsWith('.link.html') ||
+        mime == 'application/x-link-html' ||
+        mime == 'application/x-link-desktop' ||
+        mime == 'application/x-link-url' ||
+        mime == 'application/x-link-webloc' ||
+        SharedItem.isGoogleNativeMime(mime) ||
         mime.contains('officedocument') ||
         mime.contains('msword') ||
         mime.contains('ms-excel') ||

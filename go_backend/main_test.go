@@ -1944,5 +1944,82 @@ func TestDeleteFileInternal_CryptFoldersAndLocalSymlinks(t *testing.T) {
 	}
 }
 
+func TestDriveDefaultExportFormats_IncludesLinkHtmlWithoutMutatingIni(t *testing.T) {
+	InitRcloneInternal("")
+
+	// 1. Existing Google Drive remote loaded from INI gets docx,xlsx,pptx,svg,link.html by default.
+	iniInput := `
+[gdrive_default]
+type = drive
+token = {"access_token":"abc"}
+
+[gdrive_custom]
+type = drive
+export_formats = pdf
+
+[gdrive_legacy]
+type = drive
+formats = odt,ods
+
+[my_dropbox]
+type = dropbox
+token = {"access_token":"xyz"}
+`
+	if resp := LoadConfigInMemoryInternal(iniInput); !resp.Success {
+		t.Fatalf("LoadConfigInMemoryInternal failed: %s", resp.Error)
+	}
+
+	mem := getMemStorage()
+	if got, ok := mem.GetValue("gdrive_default", "export_formats"); !ok || got != defaultDriveExportFormats {
+		t.Fatalf("gdrive_default export_formats = (%q, %v), want (%q, true)", got, ok, defaultDriveExportFormats)
+	}
+	if got, ok := mem.GetValue("gdrive_custom", "export_formats"); !ok || got != "pdf" {
+		t.Fatalf("gdrive_custom export_formats = (%q, %v), want (\"pdf\", true)", got, ok)
+	}
+	if got, ok := mem.GetValue("gdrive_legacy", "export_formats"); ok || got != "" {
+		t.Fatalf("gdrive_legacy export_formats = (%q, %v), want (\"\", false) when legacy formats is set", got, ok)
+	}
+	if got, ok := mem.GetValue("my_dropbox", "export_formats"); ok || got != "" {
+		t.Fatalf("my_dropbox export_formats = (%q, %v), want (\"\", false)", got, ok)
+	}
+
+	// Serialized INI must stay clean and not inject export_formats into gdrive_default.
+	serialized, err := mem.Serialize()
+	if err != nil {
+		t.Fatalf("Serialize failed: %v", err)
+	}
+	if strings.Contains(serialized, "link.html") {
+		t.Fatalf("Expected Serialize() not to persist virtual defaultDriveExportFormats, got:\n%s", serialized)
+	}
+
+	// 2. Newly configured Google Drive remote via SetRemoteConfigInternal also gets the default.
+	if resp := SetRemoteConfigInternal("gdrive_new", "drive", `{"token":"{\"access_token\":\"new\"}"}`); !resp.Success {
+		t.Fatalf("SetRemoteConfigInternal failed: %s", resp.Error)
+	}
+	if got, ok := mem.GetValue("gdrive_new", "export_formats"); !ok || got != defaultDriveExportFormats {
+		t.Fatalf("gdrive_new export_formats = (%q, %v), want (%q, true)", got, ok, defaultDriveExportFormats)
+	}
+}
+
+func TestPreserveDriveLinkExtension(t *testing.T) {
+	tests := []struct {
+		src  string
+		dst  string
+		want string
+	}{
+		{"Copia di Lofoten Public.link.html", "Lofoten 2026", "Lofoten 2026.link.html"},
+		{"Trips/Copia di Lofoten Public.link.html", "Trips/Lofoten 2026.link.html", "Trips/Lofoten 2026.link.html"},
+		{"Trips/Map.link.html", "Trips/NewMap.LINK.HTML", "Trips/NewMap.link.html"},
+		{"Trips/Doc.docx", "Trips/NewDoc.docx", "Trips/NewDoc.docx"},
+		{"Trips/Photo.jpg", "Trips/Renamed", "Trips/Renamed"},
+	}
+	for _, tc := range tests {
+		if got := preserveDriveLinkExtension(tc.src, tc.dst); got != tc.want {
+			t.Errorf("preserveDriveLinkExtension(%q, %q) = %q, want %q", tc.src, tc.dst, got, tc.want)
+		}
+	}
+}
+
+
 
 

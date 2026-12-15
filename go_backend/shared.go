@@ -117,6 +117,19 @@ func isGoogleNativeDocMime(mimeType string) bool {
 		m != "application/vnd.google-apps.shortcut"
 }
 
+func isExportableGoogleNativeDocMime(mimeType string) bool {
+	switch strings.ToLower(strings.TrimSpace(mimeType)) {
+	case "application/vnd.google-apps.document",
+		"application/vnd.google-apps.spreadsheet",
+		"application/vnd.google-apps.presentation",
+		"application/vnd.google-apps.drawing",
+		"application/vnd.google-apps.script":
+		return true
+	default:
+		return false
+	}
+}
+
 func googleDocExportSpec(mimeType string) (exportMime string, ext string) {
 	switch strings.ToLower(strings.TrimSpace(mimeType)) {
 	case "application/vnd.google-apps.document":
@@ -127,8 +140,10 @@ func googleDocExportSpec(mimeType string) (exportMime string, ext string) {
 		return "application/vnd.openxmlformats-officedocument.presentationml.presentation", ".pptx"
 	case "application/vnd.google-apps.drawing":
 		return "application/pdf", ".pdf"
+	case "application/vnd.google-apps.script":
+		return "application/vnd.google-apps.script+json", ".json"
 	default:
-		return "application/pdf", ".pdf"
+		return "", ""
 	}
 }
 
@@ -1552,6 +1567,9 @@ func StartSharedTransferInternal(requestJson string) Response {
 	if !isDropboxSharedLink && strings.TrimSpace(req.ItemID) == "" {
 		return ResponseError(fmt.Errorf("item_id is required for shared transfer on %s", remoteType))
 	}
+	if remoteType == "drive" && isGoogleNativeDocMime(req.MimeType) && !isExportableGoogleNativeDocMime(req.MimeType) {
+		return ResponseError(fmt.Errorf("this Google Workspace item cannot be exported; open it in browser instead"))
+	}
 
 	jobID := fmt.Sprintf("job_%d_%d", time.Now().UnixMilli(), atomic.AddInt64(&globalTransferManager.counter, 1))
 	ctx, cancel := context.WithCancel(context.Background())
@@ -1688,6 +1706,9 @@ func executeSharedStreamTransfer(
 				}
 			}
 			if isGoogleNativeDocMime(req.MimeType) {
+				if !isExportableGoogleNativeDocMime(req.MimeType) {
+					return fmt.Errorf("this Google Workspace item cannot be exported; open it in browser instead")
+				}
 				exportMime, _ := googleDocExportSpec(req.MimeType)
 				downloadURL = fmt.Sprintf(
 					"%s/drive/v3/files/%s/export?mimeType=%s",

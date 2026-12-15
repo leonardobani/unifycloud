@@ -96,9 +96,14 @@ class FileContextMenuRegion extends ConsumerWidget {
         );
       }
     }
-    final openWebByDefault = isLocal
-        ? settings.openLocalInNativeWebApps
-        : settings.openInNativeWebApps;
+    final isLinkOnlyDriveItem = !isLocal &&
+        !item.isDir &&
+        currentRemoteType == 'drive' &&
+        FileOpenerService.isCloudLinkItem(item);
+    final openWebByDefault = isLinkOnlyDriveItem ||
+        (isLocal
+            ? settings.openLocalInNativeWebApps
+            : settings.openInNativeWebApps);
 
     final result = await showMenu<String>(
       context: context,

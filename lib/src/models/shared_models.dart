@@ -157,6 +157,24 @@ class SharedItem {
         m != 'application/vnd.google-apps.shortcut';
   }
 
+  /// Whether Google Drive's `/files/{id}/export` endpoint supports exporting
+  /// this Google Workspace MIME type into a standalone file.
+  ///
+  /// Non-exportable types (e.g. Google My Maps, Forms, Sites, Jamboard) return
+  /// `false` and should be opened directly in the browser via `webUrl`.
+  static bool isExportableGoogleNativeMime(String? mime) {
+    switch ((mime ?? '').trim().toLowerCase()) {
+      case 'application/vnd.google-apps.document':
+      case 'application/vnd.google-apps.spreadsheet':
+      case 'application/vnd.google-apps.presentation':
+      case 'application/vnd.google-apps.drawing':
+      case 'application/vnd.google-apps.script':
+        return true;
+      default:
+        return false;
+    }
+  }
+
   /// Virtual remote key (`__uc_shared__:<remote>`).
   String get virtualRemote => SharedRemoteKey.forRemote(remote);
 
@@ -174,8 +192,9 @@ class SharedItem {
     return cleanId;
   }
 
-  /// Export file extension for Google Workspace native documents (`.docx`, `.xlsx`, `.pptx`, `.pdf`),
-  /// or empty string for normal binary files.
+  /// Export file extension for exportable Google Workspace native documents
+  /// (`.docx`, `.xlsx`, `.pptx`, `.pdf`, `.json`), or empty string for normal
+  /// binary files and unexportable Google Workspace items (Maps, Forms, Sites).
   String get exportExtension {
     if (!isGoogleNativeDoc && !isGoogleNativeMime(mimeType)) return '';
     switch ((mimeType ?? '').trim().toLowerCase()) {
@@ -187,8 +206,10 @@ class SharedItem {
         return '.pptx';
       case 'application/vnd.google-apps.drawing':
         return '.pdf';
+      case 'application/vnd.google-apps.script':
+        return '.json';
       default:
-        return '.pdf';
+        return '';
     }
   }
 
@@ -211,7 +232,15 @@ class SharedItem {
   bool get supportsDirectDownload {
     if (isDir) return false;
     final type = remoteType.toLowerCase();
-    if (type == 'drive' || type == 'onedrive') {
+    if (type == 'drive') {
+      if (id.trim().isEmpty) return false;
+      if (isGoogleNativeMime(mimeType) &&
+          !isExportableGoogleNativeMime(mimeType)) {
+        return false;
+      }
+      return true;
+    }
+    if (type == 'onedrive') {
       return id.trim().isNotEmpty;
     }
     if (type == 'webdav') {

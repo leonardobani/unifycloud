@@ -144,6 +144,15 @@ func (s *MemoryStorage) GetKeyList(section string) []string {
 	return res
 }
 
+const (
+	// Default Google Drive export formats including link.html as a fallback so
+	// unexportable Google Workspace items (My Maps, Forms, Sites, Jamboard, etc.)
+	// appear in listings, search, server-side copy/move/delete, and sync without
+	// breaking export/download of Docs, Sheets, Slides, or Drawings.
+	defaultDriveExportFormats = "docx,xlsx,pptx,svg,link.html"
+	driveLinkExtension        = ".link.html"
+)
+
 func (s *MemoryStorage) GetValue(section, key string) (string, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -152,6 +161,13 @@ func (s *MemoryStorage) GetValue(section, key string) (string, bool) {
 		return "", false
 	}
 	v, ok := sec[key]
+	if (!ok || strings.TrimSpace(v) == "") &&
+		key == "export_formats" &&
+		strings.EqualFold(strings.TrimSpace(sec["type"]), "drive") {
+		if legacy, hasLegacy := sec["formats"]; !hasLegacy || strings.TrimSpace(legacy) == "" {
+			return defaultDriveExportFormats, true
+		}
+	}
 	return v, ok
 }
 
@@ -365,6 +381,43 @@ func isLocalRemote(remote string) bool {
 		}
 	}
 	return false
+}
+
+func isDriveRemote(remote string) bool {
+	r := strings.TrimSpace(remote)
+	if r == "" {
+		return false
+	}
+	if idx := strings.Index(r, ":"); idx > 0 {
+		r = strings.TrimSpace(r[:idx])
+	}
+	if idx := strings.Index(r, ","); idx > 0 {
+		r = strings.TrimSpace(r[:idx])
+	}
+	if mem := getMemStorage(); mem != nil {
+		t, ok := mem.GetValue(r, "type")
+		if ok && strings.EqualFold(strings.TrimSpace(t), "drive") {
+			return true
+		}
+	}
+	return false
+}
+
+// preserveDriveLinkExtension ensures renaming an unexportable Google Workspace
+// linkObject (e.g. "Map.link.html" -> "New Map") keeps its ".link.html" suffix
+// so rclone's drive.Fs.Move performs a clean server-side rename instead of
+// returning fs.ErrorCantMove.
+func preserveDriveLinkExtension(srcPath, dstPath string) string {
+	if !strings.HasSuffix(strings.ToLower(srcPath), driveLinkExtension) {
+		return dstPath
+	}
+	if strings.HasSuffix(dstPath, driveLinkExtension) {
+		return dstPath
+	}
+	if strings.HasSuffix(strings.ToLower(dstPath), driveLinkExtension) {
+		return dstPath[:len(dstPath)-len(driveLinkExtension)] + driveLinkExtension
+	}
+	return dstPath + driveLinkExtension
 }
 
 func isAndroid() bool {
@@ -876,6 +929,9 @@ func MoveItemInternal(remote, srcPath, dstPath string, isDir bool) Response {
 
 	if trimmedSrc == "" || trimmedDst == "" {
 		return ResponseError(fmt.Errorf("srcPath and dstPath must not be empty"))
+	}
+	if !isDir && isDriveRemote(trimmedRemote) {
+		trimmedDst = preserveDriveLinkExtension(trimmedSrc, trimmedDst)
 	}
 	if trimmedRemote != "" && (containsDotDotSegment(trimmedSrc) || containsDotDotSegment(trimmedDst)) {
 		return ResponseError(fmt.Errorf("invalid path: path traversal is not allowed"))

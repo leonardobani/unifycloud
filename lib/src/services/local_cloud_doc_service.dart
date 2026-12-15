@@ -102,13 +102,14 @@ class LocalCloudDocParser {
 
     if (!UrlUtils.isValidHttpsUrl(uri)) return false;
 
-    return _isGoogleWorkspaceHost(host) ||
+    return _isGoogleWorkspaceUri(uri) ||
         _isMicrosoftCloudHost(host) ||
         _isDropboxHost(host);
   }
 
-  static bool _isGoogleWorkspaceHost(String host) {
-    return host == 'docs.google.com' ||
+  static bool _isGoogleWorkspaceUri(Uri uri) {
+    final host = uri.host.trim().toLowerCase();
+    if (host == 'docs.google.com' ||
         host == 'drive.google.com' ||
         host == 'sheets.google.com' ||
         host == 'slides.google.com' ||
@@ -116,7 +117,20 @@ class LocalCloudDocParser {
         host == 'drawings.google.com' ||
         host == 'jamboard.google.com' ||
         host == 'sites.google.com' ||
-        host == 'script.google.com';
+        host == 'script.google.com' ||
+        host == 'maps.google.com' ||
+        host == 'mymaps.google.com' ||
+        host == 'colab.research.google.com' ||
+        host == 'lookerstudio.google.com' ||
+        host == 'datastudio.google.com' ||
+        host == 'earth.google.com') {
+      return true;
+    }
+    if (host == 'www.google.com' || host == 'google.com') {
+      final lowerPath = uri.path.toLowerCase();
+      return lowerPath == '/maps' || lowerPath.startsWith('/maps/');
+    }
+    return false;
   }
 
   static bool _isMicrosoftCloudHost(String host) {
@@ -229,7 +243,7 @@ class LocalCloudDocParser {
         final uri = Uri.tryParse(rawUrl);
         if (uri != null &&
             UrlUtils.isValidHttpsUrl(uri) &&
-            _isGoogleWorkspaceHost(uri.host.toLowerCase())) {
+            _isGoogleWorkspaceUri(uri)) {
           return uri;
         }
       }

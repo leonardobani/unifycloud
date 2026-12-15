@@ -21,6 +21,7 @@ import 'package:unifycloud/src/providers/transfer_provider.dart';
 import 'package:unifycloud/src/services/file_opener_service.dart';
 import 'package:unifycloud/src/services/local_cloud_doc_service.dart';
 import 'package:unifycloud/src/services/rclone_service.dart';
+import 'package:unifycloud/src/services/thumbnail_service.dart';
 import 'package:unifycloud/src/ui/screens/settings/sections/files_settings_section.dart';
 
 class _InMemorySecureStorage extends Fake implements FlutterSecureStorage {
@@ -731,6 +732,203 @@ URL=https://docs.google.com/document/d/123456789/edit
         capturedRef.read(settingsProvider).nativeWebAppMode,
         NativeWebAppMode.off,
       );
+    });
+  });
+
+  group('Unexportable Google Workspace items (.link.html / My Maps / Forms / Sites)', () {
+    test('LocalCloudDocParser trusts Google My Maps, Colab, Looker Studio, Earth and rejects generic google.com paths', () {
+      final myMap = LocalCloudDocParser.extractCloudWebUrlFromContent(
+        fileName: 'Copia di Lofoten Public.link.html',
+        content:
+            '<html><head><meta http-equiv="refresh" content="0; url=https://www.google.com/maps/d/edit?mid=1LofotenMap&usp=drivesdk" /></head></html>',
+      );
+      expect(
+        myMap?.toString(),
+        'https://www.google.com/maps/d/edit?mid=1LofotenMap&usp=drivesdk',
+      );
+
+      final colab = LocalCloudDocParser.extractCloudWebUrlFromContent(
+        fileName: 'Notebook.link.html',
+        content:
+            '<html><head><meta http-equiv="refresh" content="0; url=https://colab.research.google.com/drive/1ColabId123" /></head></html>',
+      );
+      expect(
+        colab?.toString(),
+        'https://colab.research.google.com/drive/1ColabId123',
+      );
+
+      final looker = LocalCloudDocParser.extractCloudWebUrlFromContent(
+        fileName: 'Dashboard.link.html',
+        content:
+            '<html><head><meta http-equiv="refresh" content="0; url=https://lookerstudio.google.com/reporting/abc" /></head></html>',
+      );
+      expect(
+        looker?.toString(),
+        'https://lookerstudio.google.com/reporting/abc',
+      );
+
+      // Generic google.com search/redirect URLs must remain rejected.
+      final untrustedGooglePath = LocalCloudDocParser.extractCloudWebUrlFromContent(
+        fileName: 'Redirect.link.html',
+        content:
+            '<html><head><meta http-equiv="refresh" content="0; url=https://www.google.com/url?q=https://evil.example.com" /></head></html>',
+      );
+      expect(untrustedGooglePath, isNull);
+    });
+
+    test('FileOpenerService opens Drive .link.html items directly in browser even when nativeWebAppMode is off', () async {
+      final tempDir = await Directory.systemTemp.createTemp('uc_link_html_test_');
+      addTearDown(() async {
+        if (tempDir.existsSync()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+
+      final fakeRclone = _FakeWebDocRcloneService()
+        ..nextWebUrl = const WebOpenUrlResult(
+          url: 'https://www.google.com/maps/d/edit?mid=1LofotenMap',
+          mimeType: 'application/vnd.google-apps.map',
+        );
+      final openedWebUris = <Uri>[];
+      final openedLocalPaths = <String>[];
+
+      final container = ProviderContainer(
+        overrides: [
+          rcloneServiceProvider.overrideWithValue(fakeRclone),
+          settingsProvider.overrideWith(
+            () => SettingsNotifier(
+              const AppSettings(nativeWebAppMode: NativeWebAppMode.off),
+            ),
+          ),
+          cloudAccountsProvider.overrideWith(
+            () => _FakeAccountsNotifier(
+              const CloudAccountsState(
+                remotes: [
+                  CloudRemote(name: 'MyGDrive', type: 'drive'),
+                ],
+              ),
+            ),
+          ),
+          deviceMountsProvider.overrideWith(_FakeMountsNotifier.new),
+          fileOpenerServiceProvider.overrideWith(
+            (ref) => FileOpenerService(
+              rcloneService: fakeRclone,
+              ref: ref,
+              getTempDir: () async => tempDir,
+              getVaultTempDir: () async => tempDir,
+              openFile: (path) async {
+                openedLocalPaths.add(path);
+                return OpenResult();
+              },
+              openWebUrl: (uri) async {
+                openedWebUris.add(uri);
+                return true;
+              },
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      const mapLinkItem = CloudItem(
+        name: 'Copia di Lofoten Public.link.html',
+        path: 'Trips/Copia di Lofoten Public.link.html',
+        isDir: false,
+        size: 240,
+        mimeType: 'application/x-link-html',
+        id: 'map_drive_id_42',
+      );
+
+      expect(FileOpenerService.isCloudLinkItem(mapLinkItem), isTrue);
+      expect(
+        FileOpenerService.isNativeWebAppEligible(
+          remoteType: 'drive',
+          item: mapLinkItem,
+        ),
+        isTrue,
+      );
+      expect(
+        ThumbnailService.classifyFile(mapLinkItem),
+        ThumbnailFileKind.officeDoc,
+      );
+
+      final opener = container.read(fileOpenerServiceProvider);
+      await opener.openCloudItem(
+        item: mapLinkItem,
+        remote: 'MyGDrive',
+        currentPath: 'Trips',
+      );
+
+      expect(
+        openedWebUris.map((u) => u.toString()).toList(),
+        ['https://www.google.com/maps/d/edit?mid=1LofotenMap'],
+      );
+      expect(openedLocalPaths, isEmpty);
+      expect(fakeRclone.webUrlCalls, hasLength(1));
+      expect(fakeRclone.webUrlCalls.single.fileId, 'map_drive_id_42');
+
+      // Explicit forceLocal ("Download & open locally") downloads .link.html instead.
+      await opener.openCloudItem(
+        item: mapLinkItem,
+        remote: 'MyGDrive',
+        currentPath: 'Trips',
+        forceLocal: true,
+      );
+      expect(openedLocalPaths, hasLength(1));
+      expect(openedLocalPaths.single, endsWith('Copia di Lofoten Public.link.html'));
+    });
+
+    test('SharedItem distinguishes exportable vs unexportable Google Workspace items', () {
+      const sharedMap = SharedItem(
+        remote: 'MyGDrive',
+        remoteType: 'drive',
+        id: 'map_1',
+        name: 'Copia di Lofoten Public',
+        path: 'Copia di Lofoten Public',
+        isDir: false,
+        size: 0,
+        mimeType: 'application/vnd.google-apps.map',
+        webUrl: 'https://www.google.com/maps/d/edit?mid=1',
+        isGoogleNativeDoc: true,
+      );
+      const sharedForm = SharedItem(
+        remote: 'MyGDrive',
+        remoteType: 'drive',
+        id: 'form_1',
+        name: 'Feedback',
+        path: 'Feedback',
+        isDir: false,
+        size: 0,
+        mimeType: 'application/vnd.google-apps.form',
+        webUrl: 'https://docs.google.com/forms/d/1/edit',
+        isGoogleNativeDoc: true,
+      );
+      const sharedDoc = SharedItem(
+        remote: 'MyGDrive',
+        remoteType: 'drive',
+        id: 'doc_1',
+        name: 'Itinerary',
+        path: 'Itinerary',
+        isDir: false,
+        size: 0,
+        mimeType: 'application/vnd.google-apps.document',
+        webUrl: 'https://docs.google.com/document/d/1/edit',
+        isGoogleNativeDoc: true,
+      );
+
+      expect(SharedItem.isExportableGoogleNativeMime(sharedMap.mimeType), isFalse);
+      expect(sharedMap.exportExtension, isEmpty);
+      expect(sharedMap.effectiveDownloadName, 'Copia di Lofoten Public');
+      expect(sharedMap.supportsDirectDownload, isFalse);
+
+      expect(SharedItem.isExportableGoogleNativeMime(sharedForm.mimeType), isFalse);
+      expect(sharedForm.exportExtension, isEmpty);
+      expect(sharedForm.supportsDirectDownload, isFalse);
+
+      expect(SharedItem.isExportableGoogleNativeMime(sharedDoc.mimeType), isTrue);
+      expect(sharedDoc.exportExtension, '.docx');
+      expect(sharedDoc.effectiveDownloadName, 'Itinerary.docx');
+      expect(sharedDoc.supportsDirectDownload, isTrue);
     });
   });
 }
