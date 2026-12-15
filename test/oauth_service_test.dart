@@ -50,7 +50,12 @@ void main() {
       );
     });
 
-    test('getUnifyCloudClientId and getUnifyCloudClientSecret return valid defaults or null for unknown', () {
+    test('hasUnifyCloudCredentials, getUnifyCloudClientId, and getUnifyCloudClientSecret expose only dedicated credentials', () {
+      expect(OAuthService.hasUnifyCloudCredentials('drive'), isTrue);
+      expect(OAuthService.hasUnifyCloudCredentials('dropbox'), isFalse);
+      expect(OAuthService.hasUnifyCloudCredentials('onedrive'), isFalse);
+      expect(OAuthService.hasUnifyCloudCredentials('sftp'), isFalse);
+
       expect(
         OAuthService.getUnifyCloudClientId('drive'),
         equals('385045734963-5eltblchsoogc9e4fmfnpab4ah3tl5r8.apps.googleusercontent.com'),
@@ -64,12 +69,18 @@ void main() {
         sha256.convert(ascii.encode(driveSecret)).toString(),
         equals('07caf80aa83af038f14012cce7a5150d1235bd9945689da5935b71317937c4b6'),
       );
-      expect(OAuthService.getUnifyCloudClientId('dropbox'), equals(OAuthService.rcloneDropboxClientId));
-      expect(OAuthService.getUnifyCloudClientSecret('dropbox'), equals(OAuthService.rcloneDropboxClientSecret));
-      expect(OAuthService.getUnifyCloudClientId('onedrive'), equals(OAuthService.rcloneOneDriveClientId));
-      expect(OAuthService.getUnifyCloudClientSecret('onedrive'), equals(OAuthService.rcloneOneDriveClientSecret));
+      expect(OAuthService.getUnifyCloudClientId('dropbox'), isNull);
+      expect(OAuthService.getUnifyCloudClientSecret('dropbox'), isNull);
+      expect(OAuthService.getUnifyCloudClientId('onedrive'), isNull);
+      expect(OAuthService.getUnifyCloudClientSecret('onedrive'), isNull);
       expect(OAuthService.getUnifyCloudClientId('sftp'), isNull);
       expect(OAuthService.getUnifyCloudClientSecret('sftp'), isNull);
+
+      // Rclone fallback credentials remain available for all OAuth providers
+      expect(OAuthService.getRcloneClientId('dropbox'), equals(OAuthService.rcloneDropboxClientId));
+      expect(OAuthService.getRcloneClientSecret('dropbox'), equals(OAuthService.rcloneDropboxClientSecret));
+      expect(OAuthService.getRcloneClientId('onedrive'), equals(OAuthService.rcloneOneDriveClientId));
+      expect(OAuthService.getRcloneClientSecret('onedrive'), equals(OAuthService.rcloneOneDriveClientSecret));
     });
   });
 

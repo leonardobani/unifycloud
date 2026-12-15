@@ -242,12 +242,10 @@ class OAuthService {
   static const String _envDropboxClientSecret = String.fromEnvironment(
     'UC_DROPBOX_CLIENT_SECRET',
   );
-  static const String unifycloudDropboxClientId = _envDropboxClientId != ''
-      ? _envDropboxClientId
-      : rcloneDropboxClientId;
+  static const String unifycloudDropboxClientId = _envDropboxClientId;
   static const String unifycloudDropboxClientSecret = _envDropboxClientId != ''
       ? _envDropboxClientSecret
-      : rcloneDropboxClientSecret;
+      : '';
 
   static const String _envOneDriveClientId = String.fromEnvironment(
     'UC_ONEDRIVE_CLIENT_ID',
@@ -255,15 +253,30 @@ class OAuthService {
   static const String _envOneDriveClientSecret = String.fromEnvironment(
     'UC_ONEDRIVE_CLIENT_SECRET',
   );
-  static const String unifycloudOneDriveClientId = _envOneDriveClientId != ''
-      ? _envOneDriveClientId
-      : rcloneOneDriveClientId;
-  static const String unifycloudOneDriveClientSecret = _envOneDriveClientId != ''
-      ? _envOneDriveClientSecret
-      : rcloneOneDriveClientSecret;
+  static const String unifycloudOneDriveClientId = _envOneDriveClientId;
+  static const String unifycloudOneDriveClientSecret =
+      _envOneDriveClientId != '' ? _envOneDriveClientSecret : '';
 
-  /// Returns official UnifyCloud Client ID for [providerType].
+  /// Whether dedicated UnifyCloud OAuth2 credentials are configured for [providerType].
+  ///
+  /// Google Drive has built-in UnifyCloud credentials by default; Dropbox and
+  /// OneDrive become available automatically if supplied via `--dart-define`.
+  static bool hasUnifyCloudCredentials(String providerType) {
+    switch (providerType) {
+      case 'drive':
+        return unifycloudDriveClientId.isNotEmpty;
+      case 'dropbox':
+        return unifycloudDropboxClientId.isNotEmpty;
+      case 'onedrive':
+        return unifycloudOneDriveClientId.isNotEmpty;
+      default:
+        return false;
+    }
+  }
+
+  /// Returns official UnifyCloud Client ID for [providerType], or `null` if unavailable.
   static String? getUnifyCloudClientId(String providerType) {
+    if (!hasUnifyCloudCredentials(providerType)) return null;
     switch (providerType) {
       case 'drive':
         return unifycloudDriveClientId;
@@ -276,15 +289,20 @@ class OAuthService {
     }
   }
 
-  /// Returns official UnifyCloud Client Secret for [providerType].
+  /// Returns official UnifyCloud Client Secret for [providerType], or `null` if unavailable.
   static String? getUnifyCloudClientSecret(String providerType) {
+    if (!hasUnifyCloudCredentials(providerType)) return null;
     switch (providerType) {
       case 'drive':
         return unifycloudDriveClientSecret;
       case 'dropbox':
-        return unifycloudDropboxClientSecret;
+        return unifycloudDropboxClientSecret.isNotEmpty
+            ? unifycloudDropboxClientSecret
+            : null;
       case 'onedrive':
-        return unifycloudOneDriveClientSecret;
+        return unifycloudOneDriveClientSecret.isNotEmpty
+            ? unifycloudOneDriveClientSecret
+            : null;
       default:
         return null;
     }

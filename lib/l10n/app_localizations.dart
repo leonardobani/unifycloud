@@ -2284,10 +2284,16 @@ abstract class AppLocalizations {
   /// **'UnifyCloud (Official / Recommended)'**
   String get oauthOfficial;
 
+  /// Disabled OAuth mode option shown when official UnifyCloud credentials are not yet available for the selected provider.
+  ///
+  /// In en, this message translates to:
+  /// **'UnifyCloud (Coming soon)'**
+  String get oauthOfficialComingSoon;
+
   /// Localized message for oauth rclone.
   ///
   /// In en, this message translates to:
-  /// **'Rclone (Not recommended - Shared quota)'**
+  /// **'Rclone (Shared quota)'**
   String get oauthRclone;
 
   /// Localized message for oauth custom.
@@ -2989,13 +2995,13 @@ abstract class AppLocalizations {
   /// Localized message for rclone oauth title.
   ///
   /// In en, this message translates to:
-  /// **'Rclone Public Client ID (Not Recommended)'**
+  /// **'Rclone Public Client ID'**
   String get rcloneOauthTitle;
 
   /// Localized message for rclone oauth warning desc.
   ///
   /// In en, this message translates to:
-  /// **'Uses legacy public keys shared across all Rclone users. May experience slowdowns or rate limits due to shared quotas.'**
+  /// **'May experience slowdowns or rate limits due to shared quotas.'**
   String get rcloneOauthWarningDesc;
 
   /// Localized message for custom oauth guide info.

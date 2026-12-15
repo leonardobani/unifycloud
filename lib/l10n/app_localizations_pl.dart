@@ -1240,7 +1240,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get oauthOfficial => 'Oficjalna aplikacja (Zalecane)';
 
   @override
-  String get oauthRclone => 'Domyślne Rclone';
+  String get oauthOfficialComingSoon => 'UnifyCloud (Wkrótce)';
+
+  @override
+  String get oauthRclone => 'Rclone (Współdzielony limit)';
 
   @override
   String get oauthCustom => 'Własny Client ID i Secret';
@@ -1667,11 +1670,11 @@ class AppLocalizationsPl extends AppLocalizations {
       'Szybkie zweryfikowane logowanie z dedykowanymi poświadczeniami UnifyCloud. Kliknij „Rozpocznij logowanie w przeglądarce” bez ręcznej konfiguracji.';
 
   @override
-  String get rcloneOauthTitle => 'Publiczny Client ID Rclone (Niezalecane)';
+  String get rcloneOauthTitle => 'Publiczny Client ID Rclone';
 
   @override
   String get rcloneOauthWarningDesc =>
-      'Używa publicznych kluczy współdzielonych przez wszystkich użytkowników Rclone. Mogą wystąpić spowolnienia lub limity zapytań.';
+      'Mogą wystąpić spowolnienia lub limity zapytań.';
 
   @override
   String get customOauthGuideInfo =>

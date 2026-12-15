@@ -33,6 +33,7 @@ class _AddCloudScreenState extends ConsumerState<AddCloudScreen> {
 
   String _selectedProvider = 'drive';
   String _authMethod = 'unifycloud'; // 'unifycloud', 'rclone', or 'custom'
+  bool _hasManualAuthMethodChoice = false;
   final _formKey = GlobalKey<FormState>();
 
   final _nameController = TextEditingController();
@@ -71,6 +72,17 @@ class _AddCloudScreenState extends ConsumerState<AddCloudScreen> {
 
   bool get _isOAuth => _oauthProviders.contains(_selectedProvider);
 
+  String _resolveAuthMethodForProvider(String provider) {
+    final hasUnifyCloud = OAuthService.hasUnifyCloudCredentials(provider);
+    if (!hasUnifyCloud) {
+      return _authMethod == 'unifycloud' ? 'rclone' : _authMethod;
+    }
+    if (!_hasManualAuthMethodChoice) {
+      return 'unifycloud';
+    }
+    return _authMethod;
+  }
+
   List<Map<String, String>> _getAvailableProviders(AppLocalizations l10n) => [
     {'type': 'drive', 'name': 'Google Drive', 'subtitle': l10n.providerSubtitleDrive},
     {'type': 'dropbox', 'name': 'Dropbox', 'subtitle': l10n.providerSubtitleDropbox},
@@ -91,6 +103,7 @@ class _AddCloudScreenState extends ConsumerState<AddCloudScreen> {
     if (widget.initialTargetRemote != null) {
       _cryptTargetRemote = widget.initialTargetRemote;
     }
+    _authMethod = _resolveAuthMethodForProvider(_selectedProvider);
     _updateDefaultName(_selectedProvider);
   }
 
@@ -114,6 +127,7 @@ class _AddCloudScreenState extends ConsumerState<AddCloudScreen> {
   void _onProviderChanged(String type) {
     setState(() {
       _selectedProvider = type;
+      _authMethod = _resolveAuthMethodForProvider(type);
       _discoveredDriveId = null;
       _discoveredDriveType = null;
       _authenticatedClientId = null;
@@ -152,16 +166,26 @@ class _AddCloudScreenState extends ConsumerState<AddCloudScreen> {
       final ucId = OAuthService.getUnifyCloudClientId(_selectedProvider);
       final ucSecret = OAuthService.getUnifyCloudClientSecret(_selectedProvider);
 
-      if (ucId == null || ucId.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(l10n.noUnifyCloudClientId),
-          ),
-        );
-        return;
+      if (ucId != null && ucId.isNotEmpty) {
+        effectiveClientId = ucId;
+        effectiveClientSecret = ucSecret;
+      } else {
+        // Fallback transparently to Rclone if UnifyCloud credentials are unavailable.
+        final rcloneId = OAuthService.getRcloneClientId(_selectedProvider);
+        final rcloneSecret =
+            OAuthService.getRcloneClientSecret(_selectedProvider);
+        if (rcloneId == null || rcloneId.isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(l10n.noUnifyCloudClientId),
+            ),
+          );
+          return;
+        }
+        setState(() => _authMethod = 'rclone');
+        effectiveClientId = rcloneId;
+        effectiveClientSecret = rcloneSecret;
       }
-      effectiveClientId = ucId;
-      effectiveClientSecret = ucSecret;
     } else if (_authMethod == 'rclone') {
       final rcloneId = OAuthService.getRcloneClientId(_selectedProvider);
       final rcloneSecret =
@@ -511,36 +535,60 @@ class _AddCloudScreenState extends ConsumerState<AddCloudScreen> {
                     ),
                     const SizedBox(height: 16),
                     if (_isOAuth) ...[
-                      DropdownButtonFormField<String>(
-                        initialValue: _authMethod,
-                        isExpanded: true,
-                        decoration: InputDecoration(
-                          labelText: l10n.oauthMode,
-                          border: const OutlineInputBorder(),
-                          prefixIcon: const Icon(Icons.vpn_key_outlined),
-                        ),
-                        items: [
-                          DropdownMenuItem(
-                            value: 'unifycloud',
-                            child: Text(l10n.oauthOfficial),
-                          ),
-                          DropdownMenuItem(
-                            value: 'rclone',
-                            child: Text(l10n.oauthRclone),
-                          ),
-                          DropdownMenuItem(
-                            value: 'custom',
-                            child: Text(l10n.oauthCustom),
-                          ),
-                        ],
-                        onChanged: (val) {
-                          if (val != null) {
-                            setState(() {
-                              _authMethod = val;
-                              _authenticatedClientId = null;
-                              _authenticatedClientSecret = null;
-                            });
-                          }
+                      Builder(
+                        builder: (context) {
+                          final hasUnifyCloud =
+                              OAuthService.hasUnifyCloudCredentials(
+                            _selectedProvider,
+                          );
+                          final disabledColor = Theme.of(context)
+                              .colorScheme
+                              .onSurface
+                              .withValues(alpha: 0.45);
+                          return DropdownButtonFormField<String>(
+                            key: ValueKey(
+                              'oauth_mode_${_selectedProvider}_$_authMethod',
+                            ),
+                            initialValue: _authMethod,
+                            isExpanded: true,
+                            decoration: InputDecoration(
+                              labelText: l10n.oauthMode,
+                              border: const OutlineInputBorder(),
+                              prefixIcon: const Icon(Icons.vpn_key_outlined),
+                            ),
+                            items: [
+                              DropdownMenuItem(
+                                value: 'unifycloud',
+                                enabled: hasUnifyCloud,
+                                child: Text(
+                                  hasUnifyCloud
+                                      ? l10n.oauthOfficial
+                                      : l10n.oauthOfficialComingSoon,
+                                  style: hasUnifyCloud
+                                      ? null
+                                      : TextStyle(color: disabledColor),
+                                ),
+                              ),
+                              DropdownMenuItem(
+                                value: 'rclone',
+                                child: Text(l10n.oauthRclone),
+                              ),
+                              DropdownMenuItem(
+                                value: 'custom',
+                                child: Text(l10n.oauthCustom),
+                              ),
+                            ],
+                            onChanged: (val) {
+                              if (val == null) return;
+                              if (val == 'unifycloud' && !hasUnifyCloud) return;
+                              setState(() {
+                                _authMethod = val;
+                                _hasManualAuthMethodChoice = true;
+                                _authenticatedClientId = null;
+                                _authenticatedClientSecret = null;
+                              });
+                            },
+                          );
                         },
                       ),
                       const SizedBox(height: 12),

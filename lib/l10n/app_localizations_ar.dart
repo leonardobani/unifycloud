@@ -1233,7 +1233,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get oauthOfficial => 'UnifyCloud (رسمي / موصى به)';
 
   @override
-  String get oauthRclone => 'Rclone (غير موصى به - سعة مشتركة)';
+  String get oauthOfficialComingSoon => 'UnifyCloud (قريباً)';
+
+  @override
+  String get oauthRclone => 'Rclone (سعة مشتركة)';
 
   @override
   String get oauthCustom => 'معرف عميل شخصي (متقدم)';
@@ -1659,11 +1662,11 @@ class AppLocalizationsAr extends AppLocalizations {
       'تسجيل دخول سريع وموثق ببيانات اعتماد مخصصة لـ UnifyCloud. انقر على \"بدء تسجيل الدخول في المتصفح\" دون إعداد يدوي.';
 
   @override
-  String get rcloneOauthTitle => 'معرّف عميل Rclone العام (غير موصى به)';
+  String get rcloneOauthTitle => 'معرّف عميل Rclone العام';
 
   @override
   String get rcloneOauthWarningDesc =>
-      'يستخدم المفاتيح العامة المشتركة بين جميع مستخدمي Rclone. قد يواجه بطئاً أو حدوداً بسبب الحصص المشتركة.';
+      'قد يواجه بطئاً أو حدوداً بسبب الحصص المشتركة.';
 
   @override
   String get customOauthGuideInfo =>

@@ -160,6 +160,7 @@ void main() {
       _FakeOAuthService? oauth,
       bool storageGranted = true,
       bool wrapInLauncherButton = false,
+      String? initialProvider,
     }) {
       final fakeOauth = oauth ?? _FakeOAuthService();
       return ProviderScope(
@@ -180,14 +181,16 @@ void main() {
                     builder: (ctx) => FilledButton(
                       onPressed: () => Navigator.of(ctx).push<void>(
                         MaterialPageRoute(
-                          builder: (_) => const AddCloudScreen(),
+                          builder: (_) => AddCloudScreen(
+                            initialProvider: initialProvider,
+                          ),
                         ),
                       ),
                       child: const Text('LaunchAddCloud'),
                     ),
                   ),
                 )
-              : const AddCloudScreen(),
+              : AddCloudScreen(initialProvider: initialProvider),
         ),
       );
     }
@@ -288,11 +291,11 @@ void main() {
 
       await tester.tap(find.text('UnifyCloud (Official / Recommended)'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Rclone (Not recommended - Shared quota)').last);
+      await tester.tap(find.text('Rclone (Shared quota)').last);
       await tester.pumpAndSettle();
-      expect(find.text('Rclone Public Client ID (Not Recommended)'), findsOneWidget);
+      expect(find.text('Rclone Public Client ID'), findsOneWidget);
 
-      await tester.tap(find.text('Rclone (Not recommended - Shared quota)').first);
+      await tester.tap(find.text('Rclone (Shared quota)').first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Personal Client ID (Advanced)').last);
       await tester.pumpAndSettle();
@@ -403,7 +406,7 @@ void main() {
 
       await tester.tap(find.text('UnifyCloud (Official / Recommended)'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Rclone (Not recommended - Shared quota)').last);
+      await tester.tap(find.text('Rclone (Shared quota)').last);
       await tester.pumpAndSettle();
 
       final oauthBtn = find.text('Start Browser Login (OAuth2)');
@@ -637,5 +640,111 @@ void main() {
       expect(find.byType(AddCloudScreen), findsOneWidget);
       expect(find.byType(SnackBar), findsOneWidget);
     });
+
+    testWidgets(
+      'Dropbox and OneDrive disable UnifyCloud (Coming soon) and automatically fall back to Rclone',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(900, 1200));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final accounts = _RecordingCloudAccountsNotifier();
+        final oauth = _FakeOAuthService();
+        await tester.pumpWidget(createScreenApp(accounts: accounts, oauth: oauth));
+        await tester.pumpAndSettle();
+
+        // Starts on Google Drive with official UnifyCloud selected
+        expect(find.text('UnifyCloud (Official / Recommended)'), findsOneWidget);
+        expect(find.text('Official UnifyCloud Credentials'), findsOneWidget);
+
+        // Switching to Dropbox falls back transparently to Rclone
+        await tester.tap(find.text('Dropbox'));
+        await tester.pumpAndSettle();
+        expect(find.text('Rclone (Shared quota)'), findsOneWidget);
+        expect(find.text('Rclone Public Client ID'), findsOneWidget);
+        expect(find.text('Official UnifyCloud Credentials'), findsNothing);
+
+        // Opening dropdown shows disabled 'UnifyCloud (Coming soon)' item
+        await tester.tap(find.text('Rclone (Shared quota)'));
+        await tester.pumpAndSettle();
+        final comingSoonFinder = find.text('UnifyCloud (Coming soon)');
+        expect(comingSoonFinder, findsWidgets);
+        final comingSoonMenuItem = tester.widget<DropdownMenuItem<String>>(
+          find.ancestor(
+            of: comingSoonFinder.last,
+            matching: find.byType(DropdownMenuItem<String>),
+          ),
+        );
+        expect(comingSoonMenuItem.enabled, isFalse);
+
+        // Tapping the disabled item does not switch back to UnifyCloud
+        await tester.tap(comingSoonFinder.last, warnIfMissed: false);
+        await tester.pumpAndSettle();
+        // Dismiss dropdown menu by tapping Rclone option
+        await tester.tap(find.text('Rclone (Shared quota)').last);
+        await tester.pumpAndSettle();
+
+        // Authenticating on Dropbox uses Rclone client ID and omits client_id on save
+        final oauthBtn = find.text('Start Browser Login (OAuth2)');
+        await tester.ensureVisible(oauthBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(oauthBtn);
+        await tester.pumpAndSettle();
+        expect(oauth.authenticateCalls.last.providerType, 'dropbox');
+        expect(
+          oauth.authenticateCalls.last.clientId,
+          OAuthService.rcloneDropboxClientId,
+        );
+
+        // Switching to Microsoft OneDrive also falls back to Rclone
+        await tester.tap(find.text('Microsoft OneDrive'));
+        await tester.pumpAndSettle();
+        expect(find.text('Rclone (Shared quota)'), findsOneWidget);
+        expect(find.text('Rclone Public Client ID'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Switching Drive -> Dropbox -> Drive restores UnifyCloud unless user manually selected another mode; initialProvider onedrive starts on Rclone',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(900, 1200));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final accounts = _RecordingCloudAccountsNotifier();
+        await tester.pumpWidget(createScreenApp(accounts: accounts));
+        await tester.pumpAndSettle();
+
+        // Drive -> Dropbox (auto fallback) -> Drive (auto restores UnifyCloud)
+        await tester.tap(find.text('Dropbox'));
+        await tester.pumpAndSettle();
+        expect(find.text('Rclone (Shared quota)'), findsOneWidget);
+
+        await tester.tap(find.text('Google Drive'));
+        await tester.pumpAndSettle();
+        expect(find.text('UnifyCloud (Official / Recommended)'), findsOneWidget);
+        expect(find.text('Official UnifyCloud Credentials'), findsOneWidget);
+
+        // Manually choose Personal Client ID on Drive -> preserved across Dropbox -> Drive
+        await tester.tap(find.text('UnifyCloud (Official / Recommended)'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Personal Client ID (Advanced)').last);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Dropbox'));
+        await tester.pumpAndSettle();
+        expect(find.text('Personal Client ID (Advanced)'), findsOneWidget);
+
+        await tester.tap(find.text('Google Drive'));
+        await tester.pumpAndSettle();
+        expect(find.text('Personal Client ID (Advanced)'), findsOneWidget);
+
+        // Opening directly on OneDrive starts on Rclone instead of UnifyCloud
+        await tester.pumpWidget(
+          createScreenApp(accounts: accounts, initialProvider: 'onedrive'),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Rclone (Shared quota)'), findsOneWidget);
+        expect(find.text('Rclone Public Client ID'), findsOneWidget);
+      },
+    );
   });
 }

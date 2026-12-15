@@ -1724,7 +1724,11 @@
   "@oauthOfficial": {
     "description": "Localized message for oauth official."
   },
-  "oauthRclone": "Rclone (Not recommended - Shared quota)",
+  "oauthOfficialComingSoon": "UnifyCloud (Coming soon)",
+  "@oauthOfficialComingSoon": {
+    "description": "Disabled OAuth mode option shown when official UnifyCloud credentials are not yet available for the selected provider."
+  },
+  "oauthRclone": "Rclone (Shared quota)",
   "@oauthRclone": {
     "description": "Localized message for oauth rclone."
   },
@@ -2288,11 +2292,11 @@
   "@officialOauthActionDesc": {
     "description": "Localized message for official oauth action desc."
   },
-  "rcloneOauthTitle": "Rclone Public Client ID (Not Recommended)",
+  "rcloneOauthTitle": "Rclone Public Client ID",
   "@rcloneOauthTitle": {
     "description": "Localized message for rclone oauth title."
   },
-  "rcloneOauthWarningDesc": "Uses legacy public keys shared across all Rclone users. May experience slowdowns or rate limits due to shared quotas.",
+  "rcloneOauthWarningDesc": "May experience slowdowns or rate limits due to shared quotas.",
   "@rcloneOauthWarningDesc": {
     "description": "Localized message for rclone oauth warning desc."
   },
