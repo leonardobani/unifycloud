@@ -3402,21 +3402,21 @@ class AppLocalizationsFr extends AppLocalizations {
   String get driveSectionTrash => 'Corbeille';
 
   @override
-  String get dualPaneModeAlways => 'Toujours';
+  String get dualPaneModeAlways => 'Oui';
 
   @override
-  String get dualPaneModeLandscapeOnly => 'Paysage uniquement';
+  String get dualPaneModeLandscapeOnly => 'Paysage';
 
   @override
-  String get dualPaneModeOff => 'Désactivé';
+  String get dualPaneModeOff => 'Non';
 
   @override
   String get dualPaneModeAlwaysDesc =>
-      'Afficher toujours deux panneaux côte à côte, même sur petits écrans et en portrait.';
+      'Afficher deux panneaux côte à côte dès que l\'écran est assez large (600px+ en portrait ou paysage).';
 
   @override
   String get dualPaneModeLandscapeOnlyDesc =>
-      'Activer automatiquement les deux panneaux en mode paysage ; panneau unique en portrait.';
+      'Activer automatiquement les deux panneaux en mode paysage (600px+) ; panneau unique en portrait.';
 
   @override
   String get dualPaneModeOffDesc =>

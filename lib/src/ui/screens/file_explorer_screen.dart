@@ -8,8 +8,9 @@ import '../widgets/commander_action_bar.dart';
 import '../widgets/file_explorer_pane_view.dart';
 
 /// Full-featured file explorer screen with responsive adaptive layout:
-/// - Supports Dual-Pane Commander Mode on any device size based on
-///   [AppSettings.dualPaneMode] (`always`, `landscapeOnly`, `off`) and optional
+/// - Supports Dual-Pane Commander Mode whenever viewport width is at least
+///   [kMinDualPaneWidth] (`600px`) based on [AppSettings.dualPaneMode]
+///   (`always` / Yes, `landscapeOnly` / Landscape, `off` / No) and optional
 ///   per-session toggle via [dualPaneOverrideProvider].
 class FileExplorerScreen extends ConsumerWidget {
   const FileExplorerScreen({super.key});
@@ -57,10 +58,12 @@ class FileExplorerScreen extends ConsumerWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        final canUseDualPane = constraints.maxWidth >= kMinDualPaneWidth;
         final isLandscape = constraints.maxWidth > constraints.maxHeight;
         final showDualPane = resolveDualPaneActive(
           mode: dualPaneMode,
           isLandscape: isLandscape,
+          viewportWidth: constraints.maxWidth,
           sessionOverride: dualPaneOverride,
         );
 
@@ -84,7 +87,7 @@ class FileExplorerScreen extends ConsumerWidget {
                                 oppositeProvider: secondaryFileExplorerProvider,
                                 paneTitle: l10n.paneLeft,
                                 isDualPane: true,
-                                showDualPaneToggle: true,
+                                showDualPaneToggle: canUseDualPane,
                               ),
                             ),
                             const VerticalDivider(width: 1, thickness: 1),
@@ -112,7 +115,7 @@ class FileExplorerScreen extends ConsumerWidget {
                   body: FileExplorerPaneView(
                     provider: fileExplorerProvider,
                     oppositeProvider: secondaryFileExplorerProvider,
-                    showDualPaneToggle: true,
+                    showDualPaneToggle: canUseDualPane,
                   ),
                 ),
         );

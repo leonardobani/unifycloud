@@ -5782,37 +5782,37 @@ abstract class AppLocalizations {
   /// **'Trash'**
   String get driveSectionTrash;
 
-  /// Dropdown option enabling Dual-Pane Commander Mode on all devices and orientations.
+  /// Dropdown option enabling Dual-Pane Commander Mode whenever screen width is at least 600px.
   ///
   /// In en, this message translates to:
-  /// **'Always'**
+  /// **'Yes'**
   String get dualPaneModeAlways;
 
-  /// Dropdown option enabling Dual-Pane Commander Mode automatically only in landscape orientation.
+  /// Dropdown option enabling Dual-Pane Commander Mode automatically only in landscape orientation (600px+).
   ///
   /// In en, this message translates to:
-  /// **'Landscape only'**
+  /// **'Landscape'**
   String get dualPaneModeLandscapeOnly;
 
   /// Dropdown option disabling Dual-Pane Commander Mode (always single-pane).
   ///
   /// In en, this message translates to:
-  /// **'Off'**
+  /// **'No'**
   String get dualPaneModeOff;
 
-  /// Description shown when Dual-Pane Commander Mode is set to Always.
+  /// Description shown when Dual-Pane Commander Mode is set to Yes.
   ///
   /// In en, this message translates to:
-  /// **'Always show two side-by-side panes, even on smaller screens and portrait mode.'**
+  /// **'Show two side-by-side panes whenever the screen is wide enough (600px+ in portrait or landscape).'**
   String get dualPaneModeAlwaysDesc;
 
-  /// Description shown when Dual-Pane Commander Mode is set to Landscape only.
+  /// Description shown when Dual-Pane Commander Mode is set to Landscape.
   ///
   /// In en, this message translates to:
-  /// **'Activate two side-by-side panes automatically in landscape mode; use single pane in portrait.'**
+  /// **'Activate two side-by-side panes automatically in landscape mode (600px+); use single pane in portrait.'**
   String get dualPaneModeLandscapeOnlyDesc;
 
-  /// Description shown when Dual-Pane Commander Mode is set to Off.
+  /// Description shown when Dual-Pane Commander Mode is set to No.
   ///
   /// In en, this message translates to:
   /// **'Always stay in classic single-pane explorer mode.'**

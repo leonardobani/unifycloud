@@ -1637,13 +1637,24 @@ final secondaryFileExplorerProvider =
   FileExplorerNotifier.new,
 );
 
+/// Minimum explorer viewport width (logical px / dp) required to render two
+/// side-by-side panes cleanly (`>= 300px` per pane). Every modern phone in
+/// landscape (`640–932dp`) and unfolded foldables/tablets meet this threshold,
+/// while narrow portrait phones (`< 600dp`) fall back safely to single-pane.
+const double kMinDualPaneWidth = 600.0;
+
 /// Resolves whether Dual-Pane Commander mode should render for the current
-/// viewport orientation, honoring any per-session manual toggle override.
+/// viewport orientation and width, honoring any per-session manual toggle
+/// override while enforcing [kMinDualPaneWidth].
 bool resolveDualPaneActive({
   required DualPaneMode mode,
   required bool isLandscape,
+  double? viewportWidth,
   bool? sessionOverride,
 }) {
+  if (viewportWidth != null && viewportWidth < kMinDualPaneWidth) {
+    return false;
+  }
   if (sessionOverride != null) return sessionOverride;
   return switch (mode) {
     DualPaneMode.always => true,

@@ -103,12 +103,17 @@ enum NativeWebAppMode {
 }
 
 /// Controls when Dual-Pane Commander Mode is active in File Explorer.
+///
+/// Whenever the available explorer width is narrower than `600px`
+/// (`kMinDualPaneWidth`), Dual-Pane safely falls back to single-pane so the UI
+/// never becomes cramped on narrow portrait phones.
 enum DualPaneMode {
-  /// Always display two side-by-side panes, even on smaller screens and portrait mode.
+  /// Show two side-by-side panes whenever screen width is at least `600px`
+  /// (portrait or landscape).
   always,
 
   /// Automatically activate two side-by-side panes only in landscape orientation
-  /// (`width > height`); use single pane in portrait.
+  /// (`width > height` and `width >= 600px`); use single pane in portrait.
   landscapeOnly,
 
   /// Always stay in single-pane explorer mode.

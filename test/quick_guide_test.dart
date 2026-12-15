@@ -340,7 +340,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(dualPaneDropdown);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Off').last);
+        await tester.tap(find.text('No').last);
         await tester.pumpAndSettle();
         expect(container.read(settingsProvider).dualPaneMode, DualPaneMode.off);
         expect(container.read(settingsProvider).dualPaneEnabled, isFalse);
@@ -349,7 +349,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(dualPaneDropdown);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Always').last);
+        await tester.tap(find.text('Yes').last);
         await tester.pumpAndSettle();
         expect(container.read(settingsProvider).dualPaneMode, DualPaneMode.always);
 

@@ -655,9 +655,16 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.descendant(of: rightPane, matching: find.text('OldReport.pdf')), findsOneWidget);
 
-        // Shrink to narrow portrait Dual-Pane (360x800) with 3-section Trash -> zero overflow
+        // Shrink to 600px portrait Dual-Pane threshold (600x800) with 3-section Trash -> zero overflow
+        await tester.binding.setSurfaceSize(const Size(600, 800));
+        await tester.pumpAndSettle();
+        expect(find.byType(FileExplorerPaneView), findsNWidgets(2));
+        expect(tester.takeException(), isNull);
+
+        // Shrink below 600px (360x800) -> safely falls back to single-pane Trash with floating pill -> zero overflow
         await tester.binding.setSurfaceSize(const Size(360, 800));
         await tester.pumpAndSettle();
+        expect(find.byType(FileExplorerPaneView), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );

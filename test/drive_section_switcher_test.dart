@@ -446,12 +446,21 @@ void main() {
         findsOneWidget,
       );
 
-      // Resize down to a small portrait phone (360x800) with DualPaneMode.always ->
-      // still 2 panes, inline icons-only switchers, zero RenderFlex overflow
-      await tester.binding.setSurfaceSize(const Size(360, 800));
+      // At exact 600px portrait threshold (600x800) with DualPaneMode.always ->
+      // keeps 2 panes with inline switchers and zero RenderFlex overflow
+      await tester.binding.setSurfaceSize(const Size(600, 800));
       await tester.pumpAndSettle();
       expect(find.byType(FileExplorerPaneView), findsNWidgets(2));
       expect(find.byKey(const ValueKey('drive_section_switcher_inline')), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+
+      // Below 600px (narrow portrait phone 390x800) -> safely falls back to 1 pane
+      // with mobile bottom floating pill and zero overflow
+      await tester.binding.setSurfaceSize(const Size(390, 800));
+      await tester.pumpAndSettle();
+      expect(find.byType(FileExplorerPaneView), findsOneWidget);
+      expect(find.byKey(const ValueKey('drive_section_switcher_floating')), findsOneWidget);
+      expect(find.byKey(const ValueKey('drive_section_switcher_inline')), findsNothing);
       expect(tester.takeException(), isNull);
     });
   });

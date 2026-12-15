@@ -3368,21 +3368,21 @@ class AppLocalizationsPl extends AppLocalizations {
   String get driveSectionTrash => 'Kosz';
 
   @override
-  String get dualPaneModeAlways => 'Zawsze';
+  String get dualPaneModeAlways => 'Tak';
 
   @override
-  String get dualPaneModeLandscapeOnly => 'Tylko poziomo';
+  String get dualPaneModeLandscapeOnly => 'Poziomo';
 
   @override
-  String get dualPaneModeOff => 'Wyłączony';
+  String get dualPaneModeOff => 'Nie';
 
   @override
   String get dualPaneModeAlwaysDesc =>
-      'Zawsze pokazuj dwa panele obok siebie, nawet na mniejszych ekranach i w pionie.';
+      'Pokazuj dwa panele obok siebie, gdy ekran jest wystarczająco szeroki (600px+ w pionie i poziomie).';
 
   @override
   String get dualPaneModeLandscapeOnlyDesc =>
-      'Automatycznie włączaj dwa panele w orientacji poziomej; pojedynczy panel w pionie.';
+      'Automatycznie włączaj dwa panele w orientacji poziomej (600px+); pojedynczy panel w pionie.';
 
   @override
   String get dualPaneModeOffDesc =>

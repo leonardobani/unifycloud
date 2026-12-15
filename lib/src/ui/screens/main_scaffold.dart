@@ -201,6 +201,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
     required AppLocalizations l10n,
     required bool isExtended,
     required bool isDualPane,
+    required bool canUseDualPane,
     required Set<SidebarShortcut> sidebarShortcuts,
   }) {
     _syncRailAnimation(isExtended);
@@ -287,6 +288,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
                             l10n: l10n,
                             animationValue: t,
                             isDualPane: isDualPane,
+                            canUseDualPane: canUseDualPane,
                             sidebarShortcuts: sidebarShortcuts,
                           ),
                         ],
@@ -329,6 +331,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
     required AppLocalizations l10n,
     required double animationValue,
     required bool isDualPane,
+    required bool canUseDualPane,
     required Set<SidebarShortcut> sidebarShortcuts,
   }) {
     final items = <Widget>[];
@@ -373,7 +376,8 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
       );
     }
 
-    if (sidebarShortcuts.contains(SidebarShortcut.dualPaneMode)) {
+    if (canUseDualPane &&
+        sidebarShortcuts.contains(SidebarShortcut.dualPaneMode)) {
       addItem(
         _buildSidebarItem(
           context: context,
@@ -433,7 +437,11 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
           if (isDesktop) {
             final isExtended =
                 _isRailExtendedOverride ?? (constraints.maxWidth > 1000);
-            final isLandscape = constraints.maxWidth > constraints.maxHeight;
+            final railWidth =
+                isExtended ? _extendedRailWidth : _collapsedRailWidth;
+            final explorerWidth = constraints.maxWidth - railWidth - 1;
+            final canUseDualPane = explorerWidth >= kMinDualPaneWidth;
+            final isLandscape = explorerWidth > constraints.maxHeight;
             final dualPaneMode = ref.watch(
               settingsProvider.select((s) => s.dualPaneMode),
             );
@@ -441,6 +449,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
             final isDualPane = resolveDualPaneActive(
               mode: dualPaneMode,
               isLandscape: isLandscape,
+              viewportWidth: explorerWidth,
               sessionOverride: dualPaneOverride,
             );
             final sidebarShortcuts = ref.watch(
@@ -455,6 +464,7 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
                     l10n: l10n,
                     isExtended: isExtended,
                     isDualPane: isDualPane,
+                    canUseDualPane: canUseDualPane,
                     sidebarShortcuts: sidebarShortcuts,
                   ),
                   const VerticalDivider(thickness: 1, width: 1),

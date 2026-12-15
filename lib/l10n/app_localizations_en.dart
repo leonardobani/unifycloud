@@ -3347,21 +3347,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get driveSectionTrash => 'Trash';
 
   @override
-  String get dualPaneModeAlways => 'Always';
+  String get dualPaneModeAlways => 'Yes';
 
   @override
-  String get dualPaneModeLandscapeOnly => 'Landscape only';
+  String get dualPaneModeLandscapeOnly => 'Landscape';
 
   @override
-  String get dualPaneModeOff => 'Off';
+  String get dualPaneModeOff => 'No';
 
   @override
   String get dualPaneModeAlwaysDesc =>
-      'Always show two side-by-side panes, even on smaller screens and portrait mode.';
+      'Show two side-by-side panes whenever the screen is wide enough (600px+ in portrait or landscape).';
 
   @override
   String get dualPaneModeLandscapeOnlyDesc =>
-      'Activate two side-by-side panes automatically in landscape mode; use single pane in portrait.';
+      'Activate two side-by-side panes automatically in landscape mode (600px+); use single pane in portrait.';
 
   @override
   String get dualPaneModeOffDesc =>

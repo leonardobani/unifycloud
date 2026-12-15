@@ -3378,21 +3378,21 @@ class AppLocalizationsIt extends AppLocalizations {
   String get driveSectionTrash => 'Cestino';
 
   @override
-  String get dualPaneModeAlways => 'Sempre';
+  String get dualPaneModeAlways => 'Sì';
 
   @override
-  String get dualPaneModeLandscapeOnly => 'Solo orizzontale';
+  String get dualPaneModeLandscapeOnly => 'Orizzontale';
 
   @override
-  String get dualPaneModeOff => 'Disattivata';
+  String get dualPaneModeOff => 'No';
 
   @override
   String get dualPaneModeAlwaysDesc =>
-      'Mostra sempre due pannelli affiancati, anche su schermi piccoli e in verticale.';
+      'Mostra due pannelli affiancati quando lo schermo è abbastanza largo (almeno 600px, sia in verticale che in orizzontale).';
 
   @override
   String get dualPaneModeLandscapeOnlyDesc =>
-      'Attiva automaticamente i due pannelli in orizzontale; usa un singolo pannello in verticale.';
+      'Attiva automaticamente i due pannelli in orizzontale (almeno 600px); usa un singolo pannello in verticale.';
 
   @override
   String get dualPaneModeOffDesc =>

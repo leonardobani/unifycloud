@@ -3388,21 +3388,21 @@ class AppLocalizationsEs extends AppLocalizations {
   String get driveSectionTrash => 'Papelera';
 
   @override
-  String get dualPaneModeAlways => 'Siempre';
+  String get dualPaneModeAlways => 'Sí';
 
   @override
-  String get dualPaneModeLandscapeOnly => 'Solo horizontal';
+  String get dualPaneModeLandscapeOnly => 'Horizontal';
 
   @override
-  String get dualPaneModeOff => 'Desactivado';
+  String get dualPaneModeOff => 'No';
 
   @override
   String get dualPaneModeAlwaysDesc =>
-      'Mostrar siempre dos paneles lado a lado, incluso en pantallas pequeñas y modo vertical.';
+      'Mostrar dos paneles lado a lado cuando la pantalla sea lo suficientemente ancha (600px+ en vertical u horizontal).';
 
   @override
   String get dualPaneModeLandscapeOnlyDesc =>
-      'Activar dos paneles automáticamente en modo horizontal; usar panel único en vertical.';
+      'Activar dos paneles automáticamente en modo horizontal (600px+); usar panel único en vertical.';
 
   @override
   String get dualPaneModeOffDesc =>

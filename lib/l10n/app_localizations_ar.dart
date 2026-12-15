@@ -3348,21 +3348,21 @@ class AppLocalizationsAr extends AppLocalizations {
   String get driveSectionTrash => 'المهملات';
 
   @override
-  String get dualPaneModeAlways => 'دائماً';
+  String get dualPaneModeAlways => 'نعم';
 
   @override
-  String get dualPaneModeLandscapeOnly => 'الوضع الأفقي فقط';
+  String get dualPaneModeLandscapeOnly => 'أفقي';
 
   @override
-  String get dualPaneModeOff => 'إيقاف';
+  String get dualPaneModeOff => 'لا';
 
   @override
   String get dualPaneModeAlwaysDesc =>
-      'عرض لوحتين متجاورتين دائماً، حتى على الشاشات الصغيرة وفي الوضع العمودي.';
+      'عرض لوحتين متجاورتين متى كانت الشاشة عريضة بما يكفي (600px فأكثر عمودياً أو أفقياً).';
 
   @override
   String get dualPaneModeLandscapeOnlyDesc =>
-      'تفعيل اللوحتين تلقائياً في الوضع الأفقي فقط؛ واستخدام لوحة واحدة في الوضع العمودي.';
+      'تفعيل اللوحتين تلقائياً في الوضع الأفقي (600px فأكثر)؛ واستخدام لوحة واحدة في الوضع العمودي.';
 
   @override
   String get dualPaneModeOffDesc =>
