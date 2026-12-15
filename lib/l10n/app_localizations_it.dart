@@ -3132,36 +3132,76 @@ class AppLocalizationsIt extends AppLocalizations {
   String get quickGuideConnectCloud => 'Collega un Cloud';
 
   @override
+  String get quickGuideStepWelcome => 'Benvenuto';
+
+  @override
   String get quickGuidePage1Title => 'Benvenuto in UnifyCloud';
 
   @override
   String get quickGuidePage1Body =>
-      'Gestisci tutti i tuoi cloud e dischi locali in un unico posto. Scegli la tua lingua preferita per iniziare.';
+      'UnifyCloud riunisce tutti i tuoi cloud e dischi locali in un\'unica app semplice e privata. Scegli la tua lingua preferita per iniziare.';
+
+  @override
+  String get quickGuideIntroUnifiedTitle =>
+      'Tutti i tuoi file in un solo posto';
+
+  @override
+  String get quickGuideIntroUnifiedDesc =>
+      'Collega Google Drive, OneDrive, Dropbox, SFTP, WebDAV e i dischi locali per esplorare, spostare o cercare i file ovunque in una volta sola.';
+
+  @override
+  String get quickGuideIntroSyncTitle => 'Backup e sincronizzazione automatici';
+
+  @override
+  String get quickGuideIntroSyncDesc =>
+      'Mantieni aggiornate le cartelle tra dispositivo e cloud in automatico, oppure esegui backup sicuri in un\'unica direzione secondo i tuoi orari.';
+
+  @override
+  String get quickGuideIntroPrivacyTitle => 'Anteprime integrate e privacy';
+
+  @override
+  String get quickGuideIntroPrivacyDesc =>
+      'Guarda foto e video direttamente nell\'app, proteggi l\'accesso con un PIN e crea vault cifrati per i tuoi file più privati.';
+
+  @override
+  String get quickGuideFilesBody =>
+      'Personalizza come esplori cloud e dischi locali, guardi foto e video nell\'app e apri i documenti cloud.';
+
+  @override
+  String get quickGuideStorageBody =>
+      'Scegli dove salvare i download e bilancia velocità di navigazione, miniature visive e pulizia automatica della cache di anteprima.';
+
+  @override
+  String quickGuidePreviewCacheCurrentLimit(String limit) {
+    return 'Limite attuale: $limit (modificabile sempre nelle Impostazioni)';
+  }
+
+  @override
+  String get quickGuideNotificationsBody =>
+      'Resta aggiornato quando terminano i trasferimenti in background, si completano le sincronizzazioni pianificate o serve attenzione per un errore.';
+
+  @override
+  String get quickGuideAllowNotifications => 'Consenti notifiche';
+
+  @override
+  String get quickGuideNotificationsPermissionPrompt =>
+      'Concedi il permesso alle notifiche così potrai ricevere avvisi su trasferimenti, sincronizzazioni ed errori.';
+
+  @override
+  String get quickGuideNotificationsPermissionGranted =>
+      'Permesso notifiche attivo';
+
+  @override
+  String get quickGuideDesktopBody =>
+      'Integra UnifyCloud al meglio sul tuo desktop così sincronizzazioni e trasferimenti continuano in background nell\'area di notifica.';
+
+  @override
+  String get quickGuideSecurityBody =>
+      'UnifyCloud mantiene le credenziali cifrate sul dispositivo e supporta vault cifrati lato client. Se vuoi, proteggi l\'app con un PIN locale.';
 
   @override
   String get quickGuidePrivacyBadge =>
       'Zero-Plaintext • Le credenziali restano cifrate sul dispositivo';
-
-  @override
-  String get quickGuidePage2Title => 'Scegli lo Stile';
-
-  @override
-  String get quickGuidePage2Body =>
-      'Seleziona tema chiaro o scuro e la palette di colori. L\'anteprima si aggiorna in tempo reale.';
-
-  @override
-  String get quickGuidePage3Title => 'Personalizza l\'Area di Lavoro';
-
-  @override
-  String get quickGuidePage3Body =>
-      'Configura come esplori i file tra cloud e dischi locali. Puoi anche cercare su tutte le unità con la Ricerca Globale.';
-
-  @override
-  String get quickGuidePage4Title => 'Vault, Sincronizzazione e Privacy';
-
-  @override
-  String get quickGuidePage4Body =>
-      'UnifyCloud include crittografia lato client e sincronizzazione flessibile pronte all\'uso.';
 
   @override
   String get quickGuideVaultHighlight =>
@@ -3172,10 +3212,27 @@ class AppLocalizationsIt extends AppLocalizations {
       'Sync Intelligente: Copia (backup sicuro), Mirror o Sync bidirezionale manuale o pianificata.';
 
   @override
-  String get quickGuideSetupAppLock => 'Configura PIN di blocco';
+  String get quickGuideAboutTitle => 'Sviluppo attivo e Supporto';
 
   @override
-  String get quickGuideAppLockConfigured => 'PIN di blocco attivo';
+  String get quickGuideAboutBody =>
+      'È tutto pronto! Puoi modificare queste preferenze o riaprire questa guida in qualsiasi momento dalle Impostazioni.';
+
+  @override
+  String get quickGuideContactCardTitle =>
+      'Hai bisogno di aiuto o hai un\'idea?';
+
+  @override
+  String get quickGuideContactCardBody =>
+      'UnifyCloud è in sviluppo attivo. Se hai bisogno di aiuto, trovi un bug o vuoi suggerire una funzione, non esitare a contattarci.';
+
+  @override
+  String get quickGuideDonateCardTitle =>
+      'Gratuita e open-source — sostieni lo sviluppo';
+
+  @override
+  String get quickGuideDonateCardBody =>
+      'UnifyCloud è completamente gratuita, senza pubblicità né abbonamenti. Se ti piace usarla e vuoi sostenere lo sviluppo continuo, puoi fare una donazione.';
 
   @override
   String get quickPeekViewerTitle => 'Visualizzatore QuickPeek integrato';
@@ -3310,4 +3367,34 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get feedbackNoEmailAppError =>
       'Impossibile aprire automaticamente un\'app email. Copia l\'indirizzo sopra per inviare dal tuo client o webmail preferito.';
+
+  @override
+  String get driveSectionPrivate => 'Privato';
+
+  @override
+  String get driveSectionShared => 'Condivisi';
+
+  @override
+  String get driveSectionTrash => 'Cestino';
+
+  @override
+  String get dualPaneModeAlways => 'Sempre';
+
+  @override
+  String get dualPaneModeLandscapeOnly => 'Solo orizzontale';
+
+  @override
+  String get dualPaneModeOff => 'Disattivata';
+
+  @override
+  String get dualPaneModeAlwaysDesc =>
+      'Mostra sempre due pannelli affiancati, anche su schermi piccoli e in verticale.';
+
+  @override
+  String get dualPaneModeLandscapeOnlyDesc =>
+      'Attiva automaticamente i due pannelli in orizzontale; usa un singolo pannello in verticale.';
+
+  @override
+  String get dualPaneModeOffDesc =>
+      'Resta sempre nella classica modalità a singolo pannello.';
 }

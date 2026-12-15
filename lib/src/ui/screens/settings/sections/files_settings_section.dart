@@ -229,12 +229,10 @@ class FilesSettingsSection extends ConsumerWidget {
             },
           ),
           const Divider(height: 1),
-          SwitchListTile(
-            title: Text(l10n.dualPaneMode),
-            subtitle: Text(l10n.dualPaneModeSubtitle),
-            secondary: const Icon(Icons.splitscreen),
-            value: settings.dualPaneEnabled,
-            onChanged: notifier.setDualPaneEnabled,
+          DualPaneModeSettingRow(
+            mode: settings.dualPaneMode,
+            onChanged: notifier.setDualPaneMode,
+            l10n: l10n,
           ),
           const Divider(height: 1),
           ListTile(

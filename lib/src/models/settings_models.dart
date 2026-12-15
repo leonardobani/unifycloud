@@ -102,6 +102,19 @@ enum NativeWebAppMode {
   off,
 }
 
+/// Controls when Dual-Pane Commander Mode is active in File Explorer.
+enum DualPaneMode {
+  /// Always display two side-by-side panes, even on smaller screens and portrait mode.
+  always,
+
+  /// Automatically activate two side-by-side panes only in landscape orientation
+  /// (`width > height`); use single pane in portrait.
+  landscapeOnly,
+
+  /// Always stay in single-pane explorer mode.
+  off,
+}
+
 /// Representation of user-configurable application preferences.
 class AppSettings {
   static const Set<SidebarShortcut> defaultSidebarShortcuts = {
@@ -124,7 +137,8 @@ class AppSettings {
     this.confirmDelete = true,
     this.customDownloadPath,
     this.maxConcurrentTransfers = 4,
-    this.dualPaneEnabled = true,
+    DualPaneMode? dualPaneMode,
+    bool? dualPaneEnabled,
     this.sidebarShortcuts = defaultSidebarShortcuts,
     this.appLockEnabled = false,
     this.useBiometrics = true,
@@ -150,7 +164,11 @@ class AppSettings {
     this.searchIncludeSharedByDefault = true,
     this.searchIncludeLocalByDefault = false,
     this.searchDefaultDriveOverrides = const {},
-  })  : nativeWebAppMode = nativeWebAppMode ??
+  })  : dualPaneMode = dualPaneMode ??
+            (dualPaneEnabled == false
+                ? DualPaneMode.off
+                : DualPaneMode.landscapeOnly),
+        nativeWebAppMode = nativeWebAppMode ??
             (openInNativeWebApps == false
                 ? NativeWebAppMode.off
                 : NativeWebAppMode.cloudAndLocal),
@@ -255,6 +273,18 @@ class AppSettings {
         ? NativeWebAppMode.off
         : NativeWebAppMode.cloudAndLocal;
 
+    DualPaneMode? dualPaneMode;
+    final dualPaneModeStr = json['dual_pane_mode'] as String?;
+    for (final candidate in DualPaneMode.values) {
+      if (candidate.name == dualPaneModeStr) {
+        dualPaneMode = candidate;
+        break;
+      }
+    }
+    dualPaneMode ??= (json['dual_pane_enabled'] == false)
+        ? DualPaneMode.off
+        : DualPaneMode.landscapeOnly;
+
     PreviewCacheEvictionMode previewCacheMode = PreviewCacheEvictionMode.size;
     final previewCacheModeStr = json['preview_cache_eviction_mode'] as String?;
     for (final candidate in PreviewCacheEvictionMode.values) {
@@ -312,7 +342,7 @@ class AppSettings {
       customDownloadPath: json['custom_download_path'] as String?,
       maxConcurrentTransfers:
           json['max_concurrent_transfers'] as int? ?? 4,
-      dualPaneEnabled: json['dual_pane_enabled'] as bool? ?? true,
+      dualPaneMode: dualPaneMode,
       sidebarShortcuts: sidebarShortcuts,
       appLockEnabled: json['app_lock_enabled'] as bool? ?? false,
       useBiometrics: json['use_biometrics'] as bool? ?? true,
@@ -352,7 +382,11 @@ class AppSettings {
   final bool confirmDelete;
   final String? customDownloadPath;
   final int maxConcurrentTransfers;
-  final bool dualPaneEnabled;
+  final DualPaneMode dualPaneMode;
+
+  /// Legacy compatibility getter: `true` whenever Dual-Pane is not explicitly [DualPaneMode.off].
+  bool get dualPaneEnabled => dualPaneMode != DualPaneMode.off;
+
   final Set<SidebarShortcut> sidebarShortcuts;
   final bool appLockEnabled;
   final bool useBiometrics;
@@ -471,6 +505,7 @@ class AppSettings {
     bool? confirmDelete,
     String? Function()? customDownloadPath,
     int? maxConcurrentTransfers,
+    DualPaneMode? dualPaneMode,
     bool? dualPaneEnabled,
     Set<SidebarShortcut>? sidebarShortcuts,
     bool? appLockEnabled,
@@ -509,7 +544,10 @@ class AppSettings {
           : this.customDownloadPath,
       maxConcurrentTransfers:
           maxConcurrentTransfers ?? this.maxConcurrentTransfers,
-      dualPaneEnabled: dualPaneEnabled ?? this.dualPaneEnabled,
+      dualPaneMode: dualPaneMode ??
+          (dualPaneEnabled != null
+              ? (dualPaneEnabled ? DualPaneMode.always : DualPaneMode.off)
+              : this.dualPaneMode),
       sidebarShortcuts: sidebarShortcuts != null
           ? Set<SidebarShortcut>.unmodifiable(sidebarShortcuts)
           : this.sidebarShortcuts,
@@ -583,6 +621,7 @@ class AppSettings {
       'confirm_delete': confirmDelete,
       'custom_download_path': customDownloadPath,
       'max_concurrent_transfers': maxConcurrentTransfers,
+      'dual_pane_mode': dualPaneMode.name,
       'dual_pane_enabled': dualPaneEnabled,
       'sidebar_shortcuts': sidebarShortcuts.map((s) => s.name).toList(),
       'app_lock_enabled': appLockEnabled,
@@ -624,7 +663,7 @@ class AppSettings {
         other.confirmDelete == confirmDelete &&
         other.customDownloadPath == customDownloadPath &&
         other.maxConcurrentTransfers == maxConcurrentTransfers &&
-        other.dualPaneEnabled == dualPaneEnabled &&
+        other.dualPaneMode == dualPaneMode &&
         setEquals(other.sidebarShortcuts, sidebarShortcuts) &&
         other.appLockEnabled == appLockEnabled &&
         other.useBiometrics == useBiometrics &&
@@ -662,7 +701,7 @@ class AppSettings {
         confirmDelete,
         customDownloadPath,
         maxConcurrentTransfers,
-        dualPaneEnabled,
+        dualPaneMode,
         Object.hashAllUnordered(sidebarShortcuts),
         appLockEnabled,
         useBiometrics,

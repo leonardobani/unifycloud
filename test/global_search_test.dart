@@ -595,6 +595,9 @@ void main() {
                   ),
                 ),
               ),
+              deviceMountsProvider.overrideWith(
+                () => _FakeDeviceMountsNotifier(const []),
+              ),
               favoritesProvider.overrideWith(() => FavoritesNotifier(const [])),
             ],
             child: MaterialApp.router(
@@ -1028,6 +1031,11 @@ void main() {
               ),
               deviceMountsProvider.overrideWith(
                 () => _FakeDeviceMountsNotifier([ssdMount]),
+              ),
+              settingsProvider.overrideWith(
+                () => SettingsNotifier(
+                  const AppSettings(dualPaneMode: DualPaneMode.off),
+                ),
               ),
             ],
             child: const MaterialApp(

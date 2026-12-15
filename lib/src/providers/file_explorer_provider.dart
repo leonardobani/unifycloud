@@ -7,6 +7,8 @@ import 'package:path/path.dart' as p;
 import '../../l10n/l10n_extension.dart';
 import '../models/cloud_error.dart';
 import '../models/cloud_models.dart';
+import '../models/drive_section.dart';
+import '../models/settings_models.dart';
 import '../models/shared_models.dart';
 import '../models/transfer_models.dart';
 import '../services/bug_report_service.dart';
@@ -90,6 +92,14 @@ class FileExplorerState {
   /// Underlying configured cloud remote name when [isSharedMode] is `true`.
   String? get sharedBaseRemote =>
       isSharedMode ? SharedRemoteKey.baseRemote(currentRemote!) : null;
+
+  /// Underlying real drive/remote name regardless of the active section.
+  String? get baseRemoteName =>
+      currentRemote == null ? null : SharedRemoteKey.baseRemote(currentRemote!);
+
+  /// Active section inside the current drive (`private`, `shared`, or future `trash`).
+  DriveSection get activeSection =>
+      isSharedMode ? DriveSection.shared : DriveSection.private;
 
   FileExplorerState copyWith({
     String? currentRemote,
@@ -304,10 +314,14 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
   bool _pendingBackgroundRefresh = false;
   final LinkedHashMap<String, _SharedFolderCacheEntry> _sharedFolderCache =
       LinkedHashMap<String, _SharedFolderCacheEntry>();
+  final Map<String, String> _lastPrivatePathByRemote = {};
+  final Map<String, List<SharedBreadcrumb>> _lastSharedBreadcrumbsByRemote = {};
 
   @override
   FileExplorerState build() {
     _sharedFolderCache.clear();
+    _lastPrivatePathByRemote.clear();
+    _lastSharedBreadcrumbsByRemote.clear();
     _isBackgroundRefreshing = false;
     _pendingBackgroundRefresh = false;
     ref.listen<bool>(
@@ -339,6 +353,62 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
       forceRefresh: false,
       resetViewFilters: true,
     );
+  }
+
+  /// Opens a specific [section] of [baseRemote] (e.g. from Home quick actions).
+  Future<void> openRemoteSection(
+    String baseRemote,
+    DriveSection section, {
+    String path = '',
+  }) async {
+    final cleanBase = SharedRemoteKey.baseRemote(baseRemote);
+    switch (section) {
+      case DriveSection.private:
+        await openRemote(cleanBase, path: path);
+      case DriveSection.shared:
+        await openRemote(SharedRemoteKey.forRemote(cleanBase));
+      case DriveSection.trash:
+        // Phase 2 hook: fallback safely to private until Trash backend lands.
+        await openRemote(cleanBase, path: path);
+    }
+  }
+
+  /// Switches the active [DriveSection] within the currently open drive while
+  /// remembering the last visited folder in each section for seamless toggling.
+  Future<void> switchSection(DriveSection section) async {
+    final baseRemote = state.baseRemoteName;
+    if (baseRemote == null || baseRemote.isEmpty) return;
+    if (section == state.activeSection) return;
+
+    if (state.isSharedMode) {
+      _lastSharedBreadcrumbsByRemote[baseRemote] =
+          List<SharedBreadcrumb>.unmodifiable(state.sharedBreadcrumbs);
+    } else {
+      _lastPrivatePathByRemote[baseRemote] = state.currentPath;
+    }
+
+    switch (section) {
+      case DriveSection.private:
+        final restoredPath = _lastPrivatePathByRemote[baseRemote] ?? '';
+        await _loadDirectory(
+          remote: baseRemote,
+          path: DirectoryCacheService.normalizePath(restoredPath),
+          forceRefresh: false,
+          resetViewFilters: true,
+        );
+      case DriveSection.shared:
+        final restoredCrumbs = _lastSharedBreadcrumbsByRemote[baseRemote] ??
+            const <SharedBreadcrumb>[];
+        await _loadSharedDirectory(
+          virtualRemote: SharedRemoteKey.forRemote(baseRemote),
+          breadcrumbs: restoredCrumbs,
+          forceRefresh: false,
+          resetViewFilters: true,
+        );
+      case DriveSection.trash:
+        // Phase 2 hook: Trash backend will be wired here.
+        return;
+    }
   }
 
   /// Drills into a shared subfolder inside the current shared remote.
@@ -458,8 +528,10 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
   /// Invalidates cached shared folder listings for [baseRemote] (e.g. when an
   /// account is reconfigured or removed).
   void invalidateSharedRemote(String baseRemote) {
-    final virtualPrefix = '${SharedRemoteKey.forRemote(baseRemote)}::';
+    final cleanBase = SharedRemoteKey.baseRemote(baseRemote);
+    final virtualPrefix = '${SharedRemoteKey.forRemote(cleanBase)}::';
     _sharedFolderCache.removeWhere((k, _) => k.startsWith(virtualPrefix));
+    _lastSharedBreadcrumbsByRemote.remove(cleanBase);
   }
 
   SharedListResult? _getFreshSharedCache(String cacheKey) {
@@ -1202,19 +1274,60 @@ final secondaryFileExplorerProvider =
   FileExplorerNotifier.new,
 );
 
+/// Resolves whether Dual-Pane Commander mode should render for the current
+/// viewport orientation, honoring any per-session manual toggle override.
+bool resolveDualPaneActive({
+  required DualPaneMode mode,
+  required bool isLandscape,
+  bool? sessionOverride,
+}) {
+  if (sessionOverride != null) return sessionOverride;
+  return switch (mode) {
+    DualPaneMode.always => true,
+    DualPaneMode.landscapeOnly => isLandscape,
+    DualPaneMode.off => false,
+  };
+}
+
+/// Optional per-session manual override for Dual-Pane Commander mode.
+/// Automatically resets to `null` whenever [AppSettings.dualPaneMode] changes.
+class DualPaneOverrideNotifier extends Notifier<bool?> {
+  @override
+  bool? build() {
+    ref.watch(settingsProvider.select((s) => s.dualPaneMode));
+    return null;
+  }
+
+  void set(bool? value) {
+    state = value;
+  }
+}
+
+final dualPaneOverrideProvider =
+    NotifierProvider<DualPaneOverrideNotifier, bool?>(
+  DualPaneOverrideNotifier.new,
+);
+
 /// State notifier managing whether Dual-Pane / Commander mode is active.
 class DualPaneActiveNotifier extends Notifier<bool> {
   @override
   bool build() {
-    return ref.watch(settingsProvider.select((s) => s.dualPaneEnabled));
+    final mode = ref.watch(settingsProvider.select((s) => s.dualPaneMode));
+    final override = ref.watch(dualPaneOverrideProvider);
+    return override ?? (mode != DualPaneMode.off);
   }
 
-  void toggle() {
-    state = !state;
+  void toggle({bool? currentEffective}) {
+    final next = !(currentEffective ?? state);
+    ref.read(dualPaneOverrideProvider.notifier).set(next);
   }
 
   void set(bool value) {
-    state = value;
+    ref.read(dualPaneOverrideProvider.notifier).set(value);
+  }
+
+  void clearOverride() {
+    ref.read(dualPaneOverrideProvider.notifier).set(null);
   }
 }
 

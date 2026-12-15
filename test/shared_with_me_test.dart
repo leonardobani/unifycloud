@@ -919,7 +919,7 @@ void main() {
       );
     });
 
-    testWidgets('Explorer disk chooser exposes Shared with me section and hides write actions in shared mode', (tester) async {
+    testWidgets('Explorer disk chooser hides duplicated Shared drives while DriveSectionSwitcher toggles Shared mode and hides write actions', (tester) async {
       await tester.binding.setSurfaceSize(const Size(1200, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -966,16 +966,23 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Open Explorer AppBar cloud/disk dropdown.
+      // Open Explorer AppBar cloud/disk dropdown -> ONLY real cloud names, NO duplicated Shared items.
       await tester.tap(find.byKey(const ValueKey('disk_chooser_button')));
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const ValueKey('disk_chooser_shared_MyDrive')), findsOneWidget);
-      expect(find.byKey(const ValueKey('disk_chooser_shared_WorkOneDrive')), findsOneWidget);
+      expect(find.byKey(const ValueKey('disk_chooser_shared_MyDrive')), findsNothing);
+      expect(find.byKey(const ValueKey('disk_chooser_shared_WorkOneDrive')), findsNothing);
       expect(find.byKey(const ValueKey('disk_chooser_shared_BackupS3')), findsNothing);
+      expect(find.text('WorkOneDrive'), findsOneWidget);
+      expect(find.text('BackupS3'), findsOneWidget);
 
-      // Select MyDrive · Shared from dropdown.
-      await tester.tap(find.byKey(const ValueKey('disk_chooser_shared_MyDrive')));
+      // Dismiss dropdown by selecting current drive (no-op)
+      await tester.tap(find.text('MyDrive').last);
+      await tester.pumpAndSettle();
+
+      // Inline DriveSectionSwitcher is visible for MyDrive (supportsShared == true)
+      expect(find.byKey(const ValueKey('drive_section_switcher_inline')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('drive_section_shared')));
       await tester.pumpAndSettle();
 
       // Shared file, owner subtitle, and Viewer badge are shown.
@@ -987,6 +994,13 @@ void main() {
       expect(find.byTooltip('Upload'), findsNothing);
       expect(find.byTooltip('New Folder'), findsNothing);
       expect(find.byTooltip('Multi-selection'), findsNothing);
+
+      // Switching to BackupS3 (supportsShared == false) hides section switcher completely.
+      await tester.tap(find.byKey(const ValueKey('disk_chooser_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('BackupS3').last);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('drive_section_switcher_inline')), findsNothing);
     });
 
     testWidgets('FilesSettingsSection toggles Open in native web apps and Settings search indexes it', (tester) async {

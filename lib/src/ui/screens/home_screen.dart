@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import '../../../l10n/l10n_extension.dart';
 import '../../models/cloud_models.dart';
 import '../../models/device_mount.dart';
+import '../../models/drive_section.dart';
 import '../../models/favorite_item.dart';
 import '../../models/quick_peek_models.dart';
 import '../../models/shared_models.dart';
@@ -311,16 +312,14 @@ class HomeScreen extends ConsumerWidget {
               // Grid of configured remotes
               LayoutBuilder(
                 builder: (context, constraints) {
-                  final anySupportsShared =
-                      state.remotes.any((r) => r.supportsShared);
                   return GridView.builder(
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                    gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                       maxCrossAxisExtent: 400,
                       crossAxisSpacing: 16,
                       mainAxisSpacing: 16,
-                      mainAxisExtent: anySupportsShared ? 224 : 175,
+                      mainAxisExtent: 175,
                     ),
                     itemCount: state.remotes.length,
                     itemBuilder: (context, index) {
@@ -583,12 +582,9 @@ class HomeScreen extends ConsumerWidget {
                                   ],
                                 ],
                               ),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                mainAxisSize: MainAxisSize.min,
+                              Row(
                                 children: [
-                                  SizedBox(
-                                    width: double.infinity,
+                                  Expanded(
                                     child: FilledButton.tonalIcon(
                                       onPressed: () {
                                         ref
@@ -597,34 +593,34 @@ class HomeScreen extends ConsumerWidget {
                                         context.go('/explorer');
                                       },
                                       icon: const Icon(Icons.folder_open, size: 18),
-                                      label: Text(l10n.exploreFiles),
+                                      label: Text(
+                                        l10n.exploreFiles,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
                                     ),
                                   ),
                                   if (remote.supportsShared) ...[
-                                    const SizedBox(height: 6),
-                                    SizedBox(
-                                      width: double.infinity,
-                                      child: OutlinedButton.icon(
-                                        key: ValueKey(
-                                          'home_shared_with_me_${remote.name}',
-                                        ),
-                                        onPressed: () {
-                                          ref
-                                              .read(
-                                                fileExplorerProvider.notifier,
-                                              )
-                                              .openRemote(
-                                                SharedRemoteKey.forRemote(
-                                                  remote.name,
-                                                ),
-                                              );
-                                          context.go('/explorer');
-                                        },
-                                        icon: const Icon(
-                                          Icons.people_outline,
-                                          size: 18,
-                                        ),
-                                        label: Text(l10n.sharedWithMe),
+                                    const SizedBox(width: 8),
+                                    IconButton.outlined(
+                                      key: ValueKey(
+                                        'home_shared_with_me_${remote.name}',
+                                      ),
+                                      tooltip: l10n.sharedWithMe,
+                                      onPressed: () {
+                                        ref
+                                            .read(
+                                              fileExplorerProvider.notifier,
+                                            )
+                                            .openRemoteSection(
+                                              remote.name,
+                                              DriveSection.shared,
+                                            );
+                                        context.go('/explorer');
+                                      },
+                                      icon: const Icon(
+                                        Icons.people_outline,
+                                        size: 20,
                                       ),
                                     ),
                                   ],

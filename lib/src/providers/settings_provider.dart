@@ -170,9 +170,14 @@ class SettingsNotifier extends Notifier<AppSettings> {
     await _persist(state.copyWith(maxConcurrentTransfers: max));
   }
 
-  /// Updates preference for dual-pane view on wide screens.
+  /// Updates Dual-Pane Commander mode (`always`, `landscapeOnly`, or `off`).
+  Future<void> setDualPaneMode(DualPaneMode mode) async {
+    await _persist(state.copyWith(dualPaneMode: mode));
+  }
+
+  /// Legacy convenience toggle mapping `true -> always` and `false -> off`.
   Future<void> setDualPaneEnabled(bool enabled) async {
-    await _persist(state.copyWith(dualPaneEnabled: enabled));
+    await setDualPaneMode(enabled ? DualPaneMode.always : DualPaneMode.off);
   }
 
   /// Updates speculative subfolder preloading preference for File Explorer.

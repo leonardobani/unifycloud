@@ -139,6 +139,25 @@ String thumbnailModeDesc(ThumbnailMode mode, AppLocalizations l10n) {
   }
 }
 
+/// Formats a preview-cache max age in hours as localized hours or whole days.
+String formatPreviewAgeLabel(int hours, AppLocalizations l10n) {
+  if (hours >= 24 && hours % 24 == 0) {
+    return l10n.previewCacheDaysValue(hours ~/ 24);
+  }
+  return l10n.previewCacheHoursValue(hours);
+}
+
+/// Formats a preview-cache max size in MB as localized MB or GB.
+String formatPreviewSizeLabel(int mb, AppLocalizations l10n) {
+  if (mb >= 1024 && mb % 1024 == 0) {
+    return l10n.previewCacheGbValue((mb ~/ 1024).toString());
+  }
+  if (mb >= 1024 && mb % 512 == 0) {
+    return l10n.previewCacheGbValue((mb / 1024).toStringAsFixed(1));
+  }
+  return l10n.previewCacheMbValue(mb);
+}
+
 String quickPeekQualityLabel(
   QuickPeekQualityMode mode,
   AppLocalizations l10n,
@@ -170,6 +189,28 @@ String nativeWebAppModeDesc(NativeWebAppMode mode, AppLocalizations l10n) {
       return l10n.nativeWebAppModeCloudAndLocalDesc;
     case NativeWebAppMode.off:
       return l10n.nativeWebAppModeOffDesc;
+  }
+}
+
+String dualPaneModeLabel(DualPaneMode mode, AppLocalizations l10n) {
+  switch (mode) {
+    case DualPaneMode.always:
+      return l10n.dualPaneModeAlways;
+    case DualPaneMode.landscapeOnly:
+      return l10n.dualPaneModeLandscapeOnly;
+    case DualPaneMode.off:
+      return l10n.dualPaneModeOff;
+  }
+}
+
+String dualPaneModeDesc(DualPaneMode mode, AppLocalizations l10n) {
+  switch (mode) {
+    case DualPaneMode.always:
+      return l10n.dualPaneModeAlwaysDesc;
+    case DualPaneMode.landscapeOnly:
+      return l10n.dualPaneModeLandscapeOnlyDesc;
+    case DualPaneMode.off:
+      return l10n.dualPaneModeOffDesc;
   }
 }
 
@@ -492,6 +533,67 @@ class LanguageSelector extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Shared responsive dropdown row for choosing [DualPaneMode]
+/// (`Always` / `Landscape only` / `Off`), reused across Settings and Quick Guide.
+class DualPaneModeSettingRow extends StatelessWidget {
+  const DualPaneModeSettingRow({
+    super.key,
+    required this.mode,
+    required this.onChanged,
+    required this.l10n,
+    this.dropdownKey = const ValueKey('settings_dual_pane_mode_dropdown'),
+  });
+
+  final DualPaneMode mode;
+  final ValueChanged<DualPaneMode> onChanged;
+  final AppLocalizations l10n;
+  final Key dropdownKey;
+
+  @override
+  Widget build(BuildContext context) {
+    return ResponsiveSettingRow(
+      leadingIcon: Icons.splitscreen,
+      title: l10n.dualPaneMode,
+      subtitle: Text(
+        dualPaneModeDesc(mode, l10n),
+        style: const TextStyle(fontSize: 12),
+      ),
+      controlBuilder: (isCompact) => CompactDropdownWrapper(
+        isCompact: isCompact,
+        child: DropdownButton<DualPaneMode>(
+          key: dropdownKey,
+          value: mode,
+          isExpanded: isCompact,
+          alignment: isCompact
+              ? AlignmentDirectional.centerStart
+              : AlignmentDirectional.centerEnd,
+          underline: const SizedBox.shrink(),
+          selectedItemBuilder: (context) => buildDropdownSelectedItems(
+            DualPaneMode.values
+                .map((m) => dualPaneModeLabel(m, l10n))
+                .toList(),
+            isCompact: isCompact,
+          ),
+          items: DualPaneMode.values.map((m) {
+            return DropdownMenuItem<DualPaneMode>(
+              value: m,
+              child: Text(
+                dualPaneModeLabel(m, l10n),
+                overflow: TextOverflow.ellipsis,
+              ),
+            );
+          }).toList(),
+          onChanged: (val) {
+            if (val != null) {
+              onChanged(val);
+            }
+          },
+        ),
       ),
     );
   }

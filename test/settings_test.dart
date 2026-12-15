@@ -195,6 +195,7 @@ void main() {
       expect(settings.confirmDelete, isTrue);
       expect(settings.customDownloadPath, isNull);
       expect(settings.maxConcurrentTransfers, 4);
+      expect(settings.dualPaneMode, DualPaneMode.landscapeOnly);
       expect(settings.dualPaneEnabled, isTrue);
       expect(settings.sidebarShortcuts, AppSettings.defaultSidebarShortcuts);
       expect(settings.appLockEnabled, isFalse);
@@ -791,11 +792,23 @@ void main() {
       await tester.pumpAndSettle();
       expect(container.read(settingsProvider).confirmDelete, isFalse);
 
-      await tester.ensureVisible(find.text(l10n.dualPaneMode));
+      final dualPaneDropdown =
+          find.byKey(const ValueKey('settings_dual_pane_mode_dropdown'));
+      await tester.ensureVisible(dualPaneDropdown);
       await tester.pumpAndSettle();
-      await tester.tap(find.text(l10n.dualPaneMode));
+      await tester.tap(dualPaneDropdown);
       await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.dualPaneModeOff).last);
+      await tester.pumpAndSettle();
+      expect(container.read(settingsProvider).dualPaneMode, DualPaneMode.off);
       expect(container.read(settingsProvider).dualPaneEnabled, isFalse);
+
+      await tester.tap(dualPaneDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.dualPaneModeAlways).last);
+      await tester.pumpAndSettle();
+      expect(container.read(settingsProvider).dualPaneMode, DualPaneMode.always);
+      expect(container.read(settingsProvider).dualPaneEnabled, isTrue);
 
       final sidebarShortcutsTile =
           find.byKey(const ValueKey('settings_sidebar_shortcuts_tile'));

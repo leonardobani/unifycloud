@@ -3,13 +3,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/l10n_extension.dart';
 import '../../providers/file_explorer_provider.dart';
+import '../../providers/settings_provider.dart';
 import '../widgets/commander_action_bar.dart';
 import '../widgets/file_explorer_pane_view.dart';
 
 /// Full-featured file explorer screen with responsive adaptive layout:
-/// - Wide screen (>= 900px) & dual-pane active: displays dual-pane Commander view
-///   with Left and Right panes, cross-pane drag & drop, and Commander action bar.
-/// - Narrow screen (< 900px) or dual-pane toggled off: displays classic single-pane view.
+/// - Supports Dual-Pane Commander Mode on any device size based on
+///   [AppSettings.dualPaneMode] (`always`, `landscapeOnly`, `off`) and optional
+///   per-session toggle via [dualPaneOverrideProvider].
 class FileExplorerScreen extends ConsumerWidget {
   const FileExplorerScreen({super.key});
 
@@ -49,12 +50,19 @@ class FileExplorerScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
-    final isDualPaneActive = ref.watch(dualPaneActiveProvider);
+    final dualPaneMode = ref.watch(
+      settingsProvider.select((s) => s.dualPaneMode),
+    );
+    final dualPaneOverride = ref.watch(dualPaneOverrideProvider);
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isWideScreen = constraints.maxWidth >= 900;
-        final showDualPane = isWideScreen && isDualPaneActive;
+        final isLandscape = constraints.maxWidth > constraints.maxHeight;
+        final showDualPane = resolveDualPaneActive(
+          mode: dualPaneMode,
+          isLandscape: isLandscape,
+          sessionOverride: dualPaneOverride,
+        );
 
         return PopScope(
           canPop: false,
@@ -76,7 +84,7 @@ class FileExplorerScreen extends ConsumerWidget {
                                 oppositeProvider: secondaryFileExplorerProvider,
                                 paneTitle: l10n.paneLeft,
                                 isDualPane: true,
-                                showDualPaneToggle: isWideScreen,
+                                showDualPaneToggle: true,
                               ),
                             ),
                             const VerticalDivider(width: 1, thickness: 1),
@@ -104,7 +112,7 @@ class FileExplorerScreen extends ConsumerWidget {
                   body: FileExplorerPaneView(
                     provider: fileExplorerProvider,
                     oppositeProvider: secondaryFileExplorerProvider,
-                    showDualPaneToggle: isWideScreen,
+                    showDualPaneToggle: true,
                   ),
                 ),
         );

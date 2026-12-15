@@ -5356,83 +5356,167 @@ abstract class AppLocalizations {
   /// **'Connect a Cloud'**
   String get quickGuideConnectCloud;
 
+  /// Short header step label for Quick Guide page 1.
+  ///
+  /// In en, this message translates to:
+  /// **'Welcome'**
+  String get quickGuideStepWelcome;
+
   /// Title of Quick Guide page 1.
   ///
   /// In en, this message translates to:
   /// **'Welcome to UnifyCloud'**
   String get quickGuidePage1Title;
 
-  /// Body copy of Quick Guide page 1.
+  /// Friendly plain-language introduction on Quick Guide page 1.
   ///
   /// In en, this message translates to:
-  /// **'Manage all your cloud drives and local disks in one place. Pick your preferred language below to get started.'**
+  /// **'UnifyCloud brings all your cloud drives and local disks together in one simple, private app. Pick your preferred language below to get started.'**
   String get quickGuidePage1Body;
 
-  /// Privacy highlight badge on Quick Guide page 1.
+  /// Page 1 overview card 1 title explaining unified cloud and local browsing.
+  ///
+  /// In en, this message translates to:
+  /// **'All your files in one place'**
+  String get quickGuideIntroUnifiedTitle;
+
+  /// Page 1 overview card 1 plain-language description.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect Google Drive, OneDrive, Dropbox, SFTP, WebDAV, and your local disks to browse, move, or search files everywhere at once.'**
+  String get quickGuideIntroUnifiedDesc;
+
+  /// Page 1 overview card 2 title explaining backup and sync.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic backup & sync'**
+  String get quickGuideIntroSyncTitle;
+
+  /// Page 1 overview card 2 plain-language description.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep folders on your device and in the cloud up to date automatically, or run safe one-way backups on your schedule.'**
+  String get quickGuideIntroSyncDesc;
+
+  /// Page 1 overview card 3 title explaining QuickPeek, App Lock, and encrypted vaults.
+  ///
+  /// In en, this message translates to:
+  /// **'Built-in previews & privacy'**
+  String get quickGuideIntroPrivacyTitle;
+
+  /// Page 1 overview card 3 plain-language description.
+  ///
+  /// In en, this message translates to:
+  /// **'View photos and videos right inside the app, lock access with a PIN, and create encrypted vaults for your most private files.'**
+  String get quickGuideIntroPrivacyDesc;
+
+  /// Body copy of the Files & Exploration Quick Guide page.
+  ///
+  /// In en, this message translates to:
+  /// **'Customize how you browse clouds and local disks, preview photos and videos in-app, and open cloud documents.'**
+  String get quickGuideFilesBody;
+
+  /// Body copy of the Storage, Downloads & Cache Quick Guide page.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose where downloads are saved and balance browsing speed, visual thumbnails, and automatic preview cache cleanup.'**
+  String get quickGuideStorageBody;
+
+  /// Caption showing the active preview cache limit on the Storage Quick Guide page.
+  ///
+  /// In en, this message translates to:
+  /// **'Current limit: {limit} (adjust anytime in Settings)'**
+  String quickGuidePreviewCacheCurrentLimit(String limit);
+
+  /// Body copy of the Notifications Quick Guide page.
+  ///
+  /// In en, this message translates to:
+  /// **'Stay informed when background transfers complete, scheduled sync rules finish, or an error needs your attention.'**
+  String get quickGuideNotificationsBody;
+
+  /// Button label on the Notifications Quick Guide page to trigger the OS notification permission prompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow Notifications'**
+  String get quickGuideAllowNotifications;
+
+  /// Helper message inviting the user to allow OS notifications during the tutorial.
+  ///
+  /// In en, this message translates to:
+  /// **'Grant notification permission so alerts for transfers, syncs, and errors can reach you.'**
+  String get quickGuideNotificationsPermissionPrompt;
+
+  /// Confirmation badge shown on the Notifications Quick Guide page once permission is granted.
+  ///
+  /// In en, this message translates to:
+  /// **'Notification permission enabled'**
+  String get quickGuideNotificationsPermissionGranted;
+
+  /// Body copy of the Desktop & System Quick Guide page.
+  ///
+  /// In en, this message translates to:
+  /// **'Integrate UnifyCloud smoothly with your desktop so background sync and transfers keep running in the system tray.'**
+  String get quickGuideDesktopBody;
+
+  /// Body copy of the Security & Encryption Quick Guide page.
+  ///
+  /// In en, this message translates to:
+  /// **'UnifyCloud keeps your credentials encrypted on your device and supports client-side encrypted vaults. Optionally protect the app with a local PIN.'**
+  String get quickGuideSecurityBody;
+
+  /// Privacy highlight badge on the Security Quick Guide page.
   ///
   /// In en, this message translates to:
   /// **'Zero-Plaintext • Credentials stay encrypted on your device'**
   String get quickGuidePrivacyBadge;
 
-  /// Title of Quick Guide page 2.
-  ///
-  /// In en, this message translates to:
-  /// **'Choose Your Look'**
-  String get quickGuidePage2Title;
-
-  /// Body copy of Quick Guide page 2.
-  ///
-  /// In en, this message translates to:
-  /// **'Pick a light or dark mode and a color style. Changes preview live right away.'**
-  String get quickGuidePage2Body;
-
-  /// Title of Quick Guide page 3.
-  ///
-  /// In en, this message translates to:
-  /// **'Tailor Your Workspace'**
-  String get quickGuidePage3Title;
-
-  /// Body copy of Quick Guide page 3.
-  ///
-  /// In en, this message translates to:
-  /// **'Set up how you browse files across clouds and local disks. You can also search every drive at once with Global Search.'**
-  String get quickGuidePage3Body;
-
-  /// Title of Quick Guide page 4.
-  ///
-  /// In en, this message translates to:
-  /// **'Vaults, Sync & Privacy'**
-  String get quickGuidePage4Title;
-
-  /// Body copy of Quick Guide page 4.
-  ///
-  /// In en, this message translates to:
-  /// **'UnifyCloud includes client-side encryption and flexible sync out of the box.'**
-  String get quickGuidePage4Body;
-
-  /// Feature highlight for E2E encrypted vaults on Quick Guide page 4.
+  /// Feature highlight for E2E encrypted vaults on the Security Quick Guide page.
   ///
   /// In en, this message translates to:
   /// **'E2E Encrypted Vaults: Layer AES-256 encryption on top of any connected cloud.'**
   String get quickGuideVaultHighlight;
 
-  /// Feature highlight for Sync modes on Quick Guide page 4.
+  /// Feature highlight for Sync modes on the Notifications Quick Guide page.
   ///
   /// In en, this message translates to:
   /// **'Smart Sync: Copy (safe backup), Mirror, or Two-Way Sync manually or on a schedule.'**
   String get quickGuideSyncHighlight;
 
-  /// Button label on Quick Guide page 4 to optionally configure App Lock PIN.
+  /// Title of the final Quick Guide page covering active development, help, and donations.
   ///
   /// In en, this message translates to:
-  /// **'Set up App Lock PIN'**
-  String get quickGuideSetupAppLock;
+  /// **'Active Development & Support'**
+  String get quickGuideAboutTitle;
 
-  /// Status label on Quick Guide page 4 when App Lock PIN is already enabled.
+  /// Introductory body copy on the final Quick Guide page.
   ///
   /// In en, this message translates to:
-  /// **'App Lock PIN enabled'**
-  String get quickGuideAppLockConfigured;
+  /// **'You\'re all set! You can adjust any of these preferences or replay this guide anytime in Settings.'**
+  String get quickGuideAboutBody;
+
+  /// Card heading on the final Quick Guide page encouraging users to reach out.
+  ///
+  /// In en, this message translates to:
+  /// **'Need help or have an idea?'**
+  String get quickGuideContactCardTitle;
+
+  /// Card description on the final Quick Guide page about active development and contacting support.
+  ///
+  /// In en, this message translates to:
+  /// **'UnifyCloud is under active development. If you need help, spot a bug, or want to suggest a feature, please don\'t hesitate to contact us.'**
+  String get quickGuideContactCardBody;
+
+  /// Card heading on the final Quick Guide page inviting optional donations.
+  ///
+  /// In en, this message translates to:
+  /// **'Free & open-source — support development'**
+  String get quickGuideDonateCardTitle;
+
+  /// Card description on the final Quick Guide page explaining the app is free and accepts voluntary donations.
+  ///
+  /// In en, this message translates to:
+  /// **'UnifyCloud is completely free with no ads or paywalls. If you enjoy using it and want to support ongoing development, consider making a donation.'**
+  String get quickGuideDonateCardBody;
 
   /// Settings row title for selecting which media types open in QuickPeek on tap.
   ///
@@ -5679,6 +5763,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not open an email app automatically. Copy the address above to send from your preferred email client or webmail.'**
   String get feedbackNoEmailAppError;
+
+  /// Short label for a drive's primary/private files section in the Explorer section switcher.
+  ///
+  /// In en, this message translates to:
+  /// **'Private'**
+  String get driveSectionPrivate;
+
+  /// Short label for a drive's Shared with me section in the Explorer section switcher.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared'**
+  String get driveSectionShared;
+
+  /// Short label for a drive's Trash / Recycle Bin section in the Explorer section switcher.
+  ///
+  /// In en, this message translates to:
+  /// **'Trash'**
+  String get driveSectionTrash;
+
+  /// Dropdown option enabling Dual-Pane Commander Mode on all devices and orientations.
+  ///
+  /// In en, this message translates to:
+  /// **'Always'**
+  String get dualPaneModeAlways;
+
+  /// Dropdown option enabling Dual-Pane Commander Mode automatically only in landscape orientation.
+  ///
+  /// In en, this message translates to:
+  /// **'Landscape only'**
+  String get dualPaneModeLandscapeOnly;
+
+  /// Dropdown option disabling Dual-Pane Commander Mode (always single-pane).
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get dualPaneModeOff;
+
+  /// Description shown when Dual-Pane Commander Mode is set to Always.
+  ///
+  /// In en, this message translates to:
+  /// **'Always show two side-by-side panes, even on smaller screens and portrait mode.'**
+  String get dualPaneModeAlwaysDesc;
+
+  /// Description shown when Dual-Pane Commander Mode is set to Landscape only.
+  ///
+  /// In en, this message translates to:
+  /// **'Activate two side-by-side panes automatically in landscape mode; use single pane in portrait.'**
+  String get dualPaneModeLandscapeOnlyDesc;
+
+  /// Description shown when Dual-Pane Commander Mode is set to Off.
+  ///
+  /// In en, this message translates to:
+  /// **'Always stay in classic single-pane explorer mode.'**
+  String get dualPaneModeOffDesc;
 }
 
 class _AppLocalizationsDelegate

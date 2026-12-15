@@ -4265,57 +4265,118 @@
   "@quickGuideConnectCloud": {
     "description": "Primary CTA on the final Quick Guide page to open Add Cloud."
   },
+  "quickGuideStepWelcome": "Welcome",
+  "@quickGuideStepWelcome": {
+    "description": "Short header step label for Quick Guide page 1."
+  },
   "quickGuidePage1Title": "Welcome to UnifyCloud",
   "@quickGuidePage1Title": {
     "description": "Title of Quick Guide page 1."
   },
-  "quickGuidePage1Body": "Manage all your cloud drives and local disks in one place. Pick your preferred language below to get started.",
+  "quickGuidePage1Body": "UnifyCloud brings all your cloud drives and local disks together in one simple, private app. Pick your preferred language below to get started.",
   "@quickGuidePage1Body": {
-    "description": "Body copy of Quick Guide page 1."
+    "description": "Friendly plain-language introduction on Quick Guide page 1."
+  },
+  "quickGuideIntroUnifiedTitle": "All your files in one place",
+  "@quickGuideIntroUnifiedTitle": {
+    "description": "Page 1 overview card 1 title explaining unified cloud and local browsing."
+  },
+  "quickGuideIntroUnifiedDesc": "Connect Google Drive, OneDrive, Dropbox, SFTP, WebDAV, and your local disks to browse, move, or search files everywhere at once.",
+  "@quickGuideIntroUnifiedDesc": {
+    "description": "Page 1 overview card 1 plain-language description."
+  },
+  "quickGuideIntroSyncTitle": "Automatic backup & sync",
+  "@quickGuideIntroSyncTitle": {
+    "description": "Page 1 overview card 2 title explaining backup and sync."
+  },
+  "quickGuideIntroSyncDesc": "Keep folders on your device and in the cloud up to date automatically, or run safe one-way backups on your schedule.",
+  "@quickGuideIntroSyncDesc": {
+    "description": "Page 1 overview card 2 plain-language description."
+  },
+  "quickGuideIntroPrivacyTitle": "Built-in previews & privacy",
+  "@quickGuideIntroPrivacyTitle": {
+    "description": "Page 1 overview card 3 title explaining QuickPeek, App Lock, and encrypted vaults."
+  },
+  "quickGuideIntroPrivacyDesc": "View photos and videos right inside the app, lock access with a PIN, and create encrypted vaults for your most private files.",
+  "@quickGuideIntroPrivacyDesc": {
+    "description": "Page 1 overview card 3 plain-language description."
+  },
+  "quickGuideFilesBody": "Customize how you browse clouds and local disks, preview photos and videos in-app, and open cloud documents.",
+  "@quickGuideFilesBody": {
+    "description": "Body copy of the Files & Exploration Quick Guide page."
+  },
+  "quickGuideStorageBody": "Choose where downloads are saved and balance browsing speed, visual thumbnails, and automatic preview cache cleanup.",
+  "@quickGuideStorageBody": {
+    "description": "Body copy of the Storage, Downloads & Cache Quick Guide page."
+  },
+  "quickGuidePreviewCacheCurrentLimit": "Current limit: {limit} (adjust anytime in Settings)",
+  "@quickGuidePreviewCacheCurrentLimit": {
+    "description": "Caption showing the active preview cache limit on the Storage Quick Guide page.",
+    "placeholders": {
+      "limit": {
+        "type": "String"
+      }
+    }
+  },
+  "quickGuideNotificationsBody": "Stay informed when background transfers complete, scheduled sync rules finish, or an error needs your attention.",
+  "@quickGuideNotificationsBody": {
+    "description": "Body copy of the Notifications Quick Guide page."
+  },
+  "quickGuideAllowNotifications": "Allow Notifications",
+  "@quickGuideAllowNotifications": {
+    "description": "Button label on the Notifications Quick Guide page to trigger the OS notification permission prompt."
+  },
+  "quickGuideNotificationsPermissionPrompt": "Grant notification permission so alerts for transfers, syncs, and errors can reach you.",
+  "@quickGuideNotificationsPermissionPrompt": {
+    "description": "Helper message inviting the user to allow OS notifications during the tutorial."
+  },
+  "quickGuideNotificationsPermissionGranted": "Notification permission enabled",
+  "@quickGuideNotificationsPermissionGranted": {
+    "description": "Confirmation badge shown on the Notifications Quick Guide page once permission is granted."
+  },
+  "quickGuideDesktopBody": "Integrate UnifyCloud smoothly with your desktop so background sync and transfers keep running in the system tray.",
+  "@quickGuideDesktopBody": {
+    "description": "Body copy of the Desktop & System Quick Guide page."
+  },
+  "quickGuideSecurityBody": "UnifyCloud keeps your credentials encrypted on your device and supports client-side encrypted vaults. Optionally protect the app with a local PIN.",
+  "@quickGuideSecurityBody": {
+    "description": "Body copy of the Security & Encryption Quick Guide page."
   },
   "quickGuidePrivacyBadge": "Zero-Plaintext • Credentials stay encrypted on your device",
   "@quickGuidePrivacyBadge": {
-    "description": "Privacy highlight badge on Quick Guide page 1."
-  },
-  "quickGuidePage2Title": "Choose Your Look",
-  "@quickGuidePage2Title": {
-    "description": "Title of Quick Guide page 2."
-  },
-  "quickGuidePage2Body": "Pick a light or dark mode and a color style. Changes preview live right away.",
-  "@quickGuidePage2Body": {
-    "description": "Body copy of Quick Guide page 2."
-  },
-  "quickGuidePage3Title": "Tailor Your Workspace",
-  "@quickGuidePage3Title": {
-    "description": "Title of Quick Guide page 3."
-  },
-  "quickGuidePage3Body": "Set up how you browse files across clouds and local disks. You can also search every drive at once with Global Search.",
-  "@quickGuidePage3Body": {
-    "description": "Body copy of Quick Guide page 3."
-  },
-  "quickGuidePage4Title": "Vaults, Sync & Privacy",
-  "@quickGuidePage4Title": {
-    "description": "Title of Quick Guide page 4."
-  },
-  "quickGuidePage4Body": "UnifyCloud includes client-side encryption and flexible sync out of the box.",
-  "@quickGuidePage4Body": {
-    "description": "Body copy of Quick Guide page 4."
+    "description": "Privacy highlight badge on the Security Quick Guide page."
   },
   "quickGuideVaultHighlight": "E2E Encrypted Vaults: Layer AES-256 encryption on top of any connected cloud.",
   "@quickGuideVaultHighlight": {
-    "description": "Feature highlight for E2E encrypted vaults on Quick Guide page 4."
+    "description": "Feature highlight for E2E encrypted vaults on the Security Quick Guide page."
   },
   "quickGuideSyncHighlight": "Smart Sync: Copy (safe backup), Mirror, or Two-Way Sync manually or on a schedule.",
   "@quickGuideSyncHighlight": {
-    "description": "Feature highlight for Sync modes on Quick Guide page 4."
+    "description": "Feature highlight for Sync modes on the Notifications Quick Guide page."
   },
-  "quickGuideSetupAppLock": "Set up App Lock PIN",
-  "@quickGuideSetupAppLock": {
-    "description": "Button label on Quick Guide page 4 to optionally configure App Lock PIN."
+  "quickGuideAboutTitle": "Active Development & Support",
+  "@quickGuideAboutTitle": {
+    "description": "Title of the final Quick Guide page covering active development, help, and donations."
   },
-  "quickGuideAppLockConfigured": "App Lock PIN enabled",
-  "@quickGuideAppLockConfigured": {
-    "description": "Status label on Quick Guide page 4 when App Lock PIN is already enabled."
+  "quickGuideAboutBody": "You're all set! You can adjust any of these preferences or replay this guide anytime in Settings.",
+  "@quickGuideAboutBody": {
+    "description": "Introductory body copy on the final Quick Guide page."
+  },
+  "quickGuideContactCardTitle": "Need help or have an idea?",
+  "@quickGuideContactCardTitle": {
+    "description": "Card heading on the final Quick Guide page encouraging users to reach out."
+  },
+  "quickGuideContactCardBody": "UnifyCloud is under active development. If you need help, spot a bug, or want to suggest a feature, please don't hesitate to contact us.",
+  "@quickGuideContactCardBody": {
+    "description": "Card description on the final Quick Guide page about active development and contacting support."
+  },
+  "quickGuideDonateCardTitle": "Free & open-source — support development",
+  "@quickGuideDonateCardTitle": {
+    "description": "Card heading on the final Quick Guide page inviting optional donations."
+  },
+  "quickGuideDonateCardBody": "UnifyCloud is completely free with no ads or paywalls. If you enjoy using it and want to support ongoing development, consider making a donation.",
+  "@quickGuideDonateCardBody": {
+    "description": "Card description on the final Quick Guide page explaining the app is free and accepts voluntary donations."
   },
   "quickPeekViewerTitle": "Built-in QuickPeek viewer",
   "@quickPeekViewerTitle": {
@@ -4480,5 +4541,41 @@
   "feedbackNoEmailAppError": "Could not open an email app automatically. Copy the address above to send from your preferred email client or webmail.",
   "@feedbackNoEmailAppError": {
     "description": "Inline fallback message shown when launching mailto: fails."
+  },
+  "driveSectionPrivate": "Private",
+  "@driveSectionPrivate": {
+    "description": "Short label for a drive's primary/private files section in the Explorer section switcher."
+  },
+  "driveSectionShared": "Shared",
+  "@driveSectionShared": {
+    "description": "Short label for a drive's Shared with me section in the Explorer section switcher."
+  },
+  "driveSectionTrash": "Trash",
+  "@driveSectionTrash": {
+    "description": "Short label for a drive's Trash / Recycle Bin section in the Explorer section switcher."
+  },
+  "dualPaneModeAlways": "Always",
+  "@dualPaneModeAlways": {
+    "description": "Dropdown option enabling Dual-Pane Commander Mode on all devices and orientations."
+  },
+  "dualPaneModeLandscapeOnly": "Landscape only",
+  "@dualPaneModeLandscapeOnly": {
+    "description": "Dropdown option enabling Dual-Pane Commander Mode automatically only in landscape orientation."
+  },
+  "dualPaneModeOff": "Off",
+  "@dualPaneModeOff": {
+    "description": "Dropdown option disabling Dual-Pane Commander Mode (always single-pane)."
+  },
+  "dualPaneModeAlwaysDesc": "Always show two side-by-side panes, even on smaller screens and portrait mode.",
+  "@dualPaneModeAlwaysDesc": {
+    "description": "Description shown when Dual-Pane Commander Mode is set to Always."
+  },
+  "dualPaneModeLandscapeOnlyDesc": "Activate two side-by-side panes automatically in landscape mode; use single pane in portrait.",
+  "@dualPaneModeLandscapeOnlyDesc": {
+    "description": "Description shown when Dual-Pane Commander Mode is set to Landscape only."
+  },
+  "dualPaneModeOffDesc": "Always stay in classic single-pane explorer mode.",
+  "@dualPaneModeOffDesc": {
+    "description": "Description shown when Dual-Pane Commander Mode is set to Off."
   }
 }

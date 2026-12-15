@@ -1,18 +1,30 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/l10n_extension.dart';
+import '../../models/drive_section.dart';
 import '../../providers/file_explorer_provider.dart';
+import 'drive_section_switcher.dart';
 
-/// An interactive horizontal breadcrumb bar allowing one-tap navigation to any parent directory.
+/// An interactive horizontal breadcrumb bar allowing one-tap navigation to any
+/// parent directory, optionally hosting an inline [DriveSectionSwitcher] on
+/// desktop and Dual-Pane Commander layouts.
 class BreadcrumbsBar extends ConsumerStatefulWidget {
   const BreadcrumbsBar({
     super.key,
     this.provider,
+    this.availableSections = const [],
+    this.showInlineSectionSwitcher = false,
+    this.inlineDensity = DriveSectionInlineDensity.full,
   });
 
   final NotifierProvider<FileExplorerNotifier, FileExplorerState>? provider;
+  final List<DriveSection> availableSections;
+  final bool showInlineSectionSwitcher;
+  final DriveSectionInlineDensity inlineDensity;
 
   @override
   ConsumerState<BreadcrumbsBar> createState() => _BreadcrumbsBarState();
@@ -43,6 +55,58 @@ class _BreadcrumbsBarState extends ConsumerState<BreadcrumbsBar> {
     });
   }
 
+  Widget _wrapWithBar({
+    required BuildContext context,
+    required DriveSection activeSection,
+    required Widget trail,
+  }) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final showInline =
+        widget.showInlineSectionSwitcher && widget.availableSections.length > 1;
+
+    return Container(
+      height: 48,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: theme.cardTheme.color ?? colorScheme.surface,
+        border: Border(
+          bottom: BorderSide(
+            color: theme.dividerColor.withValues(alpha: 0.1),
+          ),
+        ),
+      ),
+      child: Row(
+        children: [
+          if (showInline) ...[
+            DriveSectionSwitcher(
+              sections: widget.availableSections,
+              activeSection: activeSection,
+              style: DriveSectionSwitcherStyle.inline,
+              inlineDensity: widget.inlineDensity,
+              onSelected: (section) {
+                unawaited(
+                  ref.read(_provider.notifier).switchSection(section),
+                );
+              },
+            ),
+            const SizedBox(width: 8),
+            SizedBox(
+              height: 20,
+              child: VerticalDivider(
+                width: 1,
+                thickness: 1,
+                color: colorScheme.outlineVariant.withValues(alpha: 0.55),
+              ),
+            ),
+            const SizedBox(width: 4),
+          ],
+          Expanded(child: trail),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -51,7 +115,7 @@ class _BreadcrumbsBarState extends ConsumerState<BreadcrumbsBar> {
       currentPath,
       breadcrumbs,
       isSharedMode,
-      sharedBaseRemote,
+      activeSection,
       sharedBreadcrumbs,
     ) = ref.watch(
       _provider.select(
@@ -60,11 +124,13 @@ class _BreadcrumbsBarState extends ConsumerState<BreadcrumbsBar> {
           s.currentPath,
           s.breadcrumbs,
           s.isSharedMode,
-          s.sharedBaseRemote,
+          s.activeSection,
           s.sharedBreadcrumbs,
         ),
       ),
     );
+
+    final colorScheme = Theme.of(context).colorScheme;
 
     if (isSharedMode) {
       if (currentRemote != _lastRemote || currentPath != _lastPath) {
@@ -72,22 +138,12 @@ class _BreadcrumbsBarState extends ConsumerState<BreadcrumbsBar> {
         _lastPath = currentPath;
         _scheduleAutoScroll();
       }
-      final theme = Theme.of(context);
-      final colorScheme = theme.colorScheme;
       final totalSegments = 2 + sharedBreadcrumbs.length;
 
-      return Container(
-        height: 48,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: BoxDecoration(
-          color: theme.cardTheme.color ?? colorScheme.surface,
-          border: Border(
-            bottom: BorderSide(
-              color: theme.dividerColor.withValues(alpha: 0.1),
-            ),
-          ),
-        ),
-        child: ListView.separated(
+      return _wrapWithBar(
+        context: context,
+        activeSection: activeSection,
+        trail: ListView.separated(
           controller: _scrollController,
           scrollDirection: Axis.horizontal,
           itemCount: totalSegments,
@@ -103,7 +159,7 @@ class _BreadcrumbsBarState extends ConsumerState<BreadcrumbsBar> {
             final label = isHome
                 ? l10n.home
                 : isSharedRoot
-                    ? l10n.sharedRemoteTitle(sharedBaseRemote ?? '')
+                    ? l10n.driveSectionShared
                     : sharedBreadcrumbs[index - 2].label;
 
             return Center(
@@ -174,21 +230,10 @@ class _BreadcrumbsBarState extends ConsumerState<BreadcrumbsBar> {
       _scheduleAutoScroll();
     }
 
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-
-    return Container(
-      height: 48,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        color: theme.cardTheme.color ?? colorScheme.surface,
-        border: Border(
-          bottom: BorderSide(
-            color: theme.dividerColor.withValues(alpha: 0.1),
-          ),
-        ),
-      ),
-      child: ListView.separated(
+    return _wrapWithBar(
+      context: context,
+      activeSection: activeSection,
+      trail: ListView.separated(
         controller: _scrollController,
         scrollDirection: Axis.horizontal,
         itemCount: breadcrumbs.length,

@@ -3104,36 +3104,74 @@ class AppLocalizationsAr extends AppLocalizations {
   String get quickGuideConnectCloud => 'ربط سحابة';
 
   @override
+  String get quickGuideStepWelcome => 'مرحباً';
+
+  @override
   String get quickGuidePage1Title => 'مرحباً بك في UnifyCloud';
 
   @override
   String get quickGuidePage1Body =>
-      'أدِر جميع سحاباتك وأقراصك المحلية في مكان واحد. اختر لغتك المفضلة للبدء.';
+      'يجمع UnifyCloud جميع سحاباتك وأقراصك المحلية في تطبيق واحد بسيط وآمن. اختر لغتك المفضلة أدناه للبدء.';
+
+  @override
+  String get quickGuideIntroUnifiedTitle => 'كل ملفاتك في مكان واحد';
+
+  @override
+  String get quickGuideIntroUnifiedDesc =>
+      'اربط Google Drive وOneDrive وDropbox وSFTP وWebDAV وأقراصك المحلية لتصفح الملفات أو نقلها أو البحث فيها كلها دفعة واحدة.';
+
+  @override
+  String get quickGuideIntroSyncTitle => 'نسخ احتياطي ومزامنة تلقائية';
+
+  @override
+  String get quickGuideIntroSyncDesc =>
+      'حافظ على تحديث مجلدات جهازك والسحابة تلقائياً، أو نفّذ نسخاً احتياطياً آمناً باتجاه واحد وفق جدولك.';
+
+  @override
+  String get quickGuideIntroPrivacyTitle => 'معاينة مدمجة وخصوصية عالية';
+
+  @override
+  String get quickGuideIntroPrivacyDesc =>
+      'استعرض الصور والفيديوهات داخل التطبيق مباشرة، واقفل التطبيق برمز PIN، وأنشئ خزائن مشفّرة لملفاتك الخاصة.';
+
+  @override
+  String get quickGuideFilesBody =>
+      'خصّص طريقة تصفح السحابات والأقراص المحلية، ومعاينة الصور والفيديوهات داخل التطبيق، وفتح مستندات السحابة.';
+
+  @override
+  String get quickGuideStorageBody =>
+      'اختر مجلد التنزيل الافتراضي ووازن بين سرعة التصفح والصور المصغّرة والتنظيف التلقائي لذاكرة المعاينة المؤقتة.';
+
+  @override
+  String quickGuidePreviewCacheCurrentLimit(String limit) {
+    return 'الحد الحالي: $limit (يمكن تعديله في أي وقت من الإعدادات)';
+  }
+
+  @override
+  String get quickGuideNotificationsBody =>
+      'ابقَ على اطلاع عند اكتمال التحويلات في الخلفية أو انتهاء المزامنة المجدولة أو حدوث خطأ يتطلب انتباهك.';
+
+  @override
+  String get quickGuideAllowNotifications => 'السماح بالإشعارات';
+
+  @override
+  String get quickGuideNotificationsPermissionPrompt =>
+      'امنح إذن الإشعارات حتى تصلك تنبيهات التحويلات والمزامنة والأخطاء.';
+
+  @override
+  String get quickGuideNotificationsPermissionGranted => 'إذن الإشعارات مفعّل';
+
+  @override
+  String get quickGuideDesktopBody =>
+      'ادمج UnifyCloud بسلاسة مع سطح المكتب لتستمر المزامنة والتحويلات في الخلفية ضمن شريط النظام.';
+
+  @override
+  String get quickGuideSecurityBody =>
+      'يحفظ UnifyCloud بيانات اعتمادك مشفّرة على جهازك ويدعم الخزائن المشفّرة من جهة العميل. ويمكنك أيضاً حماية التطبيق برمز PIN محلي.';
 
   @override
   String get quickGuidePrivacyBadge =>
       'دون نص صريح • تبقى بيانات الاعتماد مشفّرة على جهازك';
-
-  @override
-  String get quickGuidePage2Title => 'اختر مظهرك';
-
-  @override
-  String get quickGuidePage2Body =>
-      'اختر الوضع الفاتح أو الداكن ونمط الألوان. تظهر التغييرات فوراً.';
-
-  @override
-  String get quickGuidePage3Title => 'خصّص مساحة العمل';
-
-  @override
-  String get quickGuidePage3Body =>
-      'اضبط طريقة تصفح الملفات عبر السحابات والأقراص المحلية. يمكنك أيضاً البحث في جميع الأقراص دفعة واحدة عبر البحث الشامل.';
-
-  @override
-  String get quickGuidePage4Title => 'الخزائن والمزامنة والخصوصية';
-
-  @override
-  String get quickGuidePage4Body =>
-      'يوفر UnifyCloud تشفيراً على جانب العميل ومزامنة مرنة جاهزة للاستخدام.';
 
   @override
   String get quickGuideVaultHighlight =>
@@ -3144,10 +3182,25 @@ class AppLocalizationsAr extends AppLocalizations {
       'مزامنة ذكية: نسخ آمن، أو مرآة، أو مزامنة ثنائية الاتجاه يدوياً أو بجدول زمني.';
 
   @override
-  String get quickGuideSetupAppLock => 'إعداد رمز PIN للقفل';
+  String get quickGuideAboutTitle => 'تطوير نشط ودعم';
 
   @override
-  String get quickGuideAppLockConfigured => 'تم تفعيل قفل PIN';
+  String get quickGuideAboutBody =>
+      'كل شيء جاهز! يمكنك تعديل أي من هذه الخيارات أو إعادة فتح هذا الدليل في أي وقت من الإعدادات.';
+
+  @override
+  String get quickGuideContactCardTitle => 'هل تحتاج مساعدة أو لديك فكرة؟';
+
+  @override
+  String get quickGuideContactCardBody =>
+      'UnifyCloud قيد التطوير النشط. إذا احتجت إلى مساعدة أو واجهت مشكلة أو أردت اقتراح ميزة، لا تتردد في التواصل معنا.';
+
+  @override
+  String get quickGuideDonateCardTitle => 'مجاني ومفتوح المصدر — ادعم التطوير';
+
+  @override
+  String get quickGuideDonateCardBody =>
+      'UnifyCloud مجاني تماماً دون إعلانات أو اشتراكات. إذا أعجبك التطبيق وأردت دعم استمرار تطويره، يمكنك التبرّع.';
 
   @override
   String get quickPeekViewerTitle => 'عارض QuickPeek المدمج';
@@ -3284,4 +3337,34 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get feedbackNoEmailAppError =>
       'تعذّر فتح تطبيق البريد تلقائياً. انسخ العنوان أعلاه للإرسال من تطبيق البريد أو بريد الويب المفضل لديك.';
+
+  @override
+  String get driveSectionPrivate => 'خاص';
+
+  @override
+  String get driveSectionShared => 'مشترك';
+
+  @override
+  String get driveSectionTrash => 'المهملات';
+
+  @override
+  String get dualPaneModeAlways => 'دائماً';
+
+  @override
+  String get dualPaneModeLandscapeOnly => 'الوضع الأفقي فقط';
+
+  @override
+  String get dualPaneModeOff => 'إيقاف';
+
+  @override
+  String get dualPaneModeAlwaysDesc =>
+      'عرض لوحتين متجاورتين دائماً، حتى على الشاشات الصغيرة وفي الوضع العمودي.';
+
+  @override
+  String get dualPaneModeLandscapeOnlyDesc =>
+      'تفعيل اللوحتين تلقائياً في الوضع الأفقي فقط؛ واستخدام لوحة واحدة في الوضع العمودي.';
+
+  @override
+  String get dualPaneModeOffDesc =>
+      'البقاء دائماً في وضع المستكشف الكلاسيكي بلوحة واحدة.';
 }

@@ -199,21 +199,53 @@ void main() {
       expect(fakeRclone.transfers.single['isMove'], isTrue);
     });
 
-    test('dualPaneActiveProvider toggles and AppSettings serializes dual_pane_enabled', () {
+    test('dualPaneActiveProvider toggles, resolveDualPaneActive honors orientation, and AppSettings serializes dual_pane_mode', () {
       final container = ProviderContainer();
       addTearDown(container.dispose);
       expect(container.read(dualPaneActiveProvider), isTrue);
       container.read(dualPaneActiveProvider.notifier).toggle();
       expect(container.read(dualPaneActiveProvider), isFalse);
 
+      expect(
+        resolveDualPaneActive(mode: DualPaneMode.always, isLandscape: false),
+        isTrue,
+      );
+      expect(
+        resolveDualPaneActive(mode: DualPaneMode.landscapeOnly, isLandscape: true),
+        isTrue,
+      );
+      expect(
+        resolveDualPaneActive(mode: DualPaneMode.landscapeOnly, isLandscape: false),
+        isFalse,
+      );
+      expect(
+        resolveDualPaneActive(
+          mode: DualPaneMode.landscapeOnly,
+          isLandscape: false,
+          sessionOverride: true,
+        ),
+        isTrue,
+      );
+      expect(
+        resolveDualPaneActive(mode: DualPaneMode.off, isLandscape: true),
+        isFalse,
+      );
+
       const s = AppSettings(dualPaneEnabled: false);
       expect(AppSettings.fromJson(s.toJson()).dualPaneEnabled, isFalse);
+      expect(AppSettings.fromJson(s.toJson()).dualPaneMode, DualPaneMode.off);
+
+      const always = AppSettings(dualPaneMode: DualPaneMode.always);
+      expect(
+        AppSettings.fromJson(always.toJson()).dualPaneMode,
+        DualPaneMode.always,
+      );
     });
   });
 
   group('Dual-Pane Responsive, CommanderActionBar & DragTarget Tests', () {
     testWidgets(
-        'Wide renders dual panes & ActionBar, narrow renders single pane, very compact shows IconButton tooltips',
+        'Landscape activates dual panes even on small devices (<900px), portrait defaults to single pane, and toggle enables dual pane in portrait',
         (tester) async {
       tester.view.physicalSize = const Size(1200, 800);
       tester.view.devicePixelRatio = 1.0;
@@ -270,11 +302,33 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(FileExplorerPaneView), findsNWidgets(2));
 
-      // Narrow < 900 renders single pane
-      tester.view.physicalSize = const Size(750, 800);
+      // Clear session override so orientation-driven landscapeOnly applies cleanly
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(FileExplorerScreen)),
+      );
+      container.read(dualPaneActiveProvider.notifier).clearOverride();
+      await tester.pumpAndSettle();
+
+      // Small landscape phone (740x390, < 900px) STILL renders dual pane!
+      tester.view.physicalSize = const Size(740, 390);
+      await tester.pumpAndSettle();
+      expect(find.byType(FileExplorerPaneView), findsNWidgets(2));
+      expect(find.byType(CommanderActionBar), findsOneWidget);
+
+      // Portrait (390x740) under default landscapeOnly renders single pane
+      tester.view.physicalSize = const Size(390, 740);
       await tester.pumpAndSettle();
       expect(find.byType(FileExplorerPaneView), findsOneWidget);
       expect(find.byType(CommanderActionBar), findsNothing);
+
+      // User can manually toggle Commander Mode ON even on 390x740 portrait!
+      await tester.tap(find.byKey(const ValueKey('explorer_overflow_menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Enable dual pane (Commander)'));
+      await tester.pumpAndSettle();
+      expect(find.byType(FileExplorerPaneView), findsNWidgets(2));
+      expect(find.byType(CommanderActionBar), findsOneWidget);
+      expect(tester.takeException(), isNull);
 
       // Standalone CommanderActionBar at < 680 renders very-compact IconButtons with tooltips
       await tester.pumpWidget(

@@ -9,6 +9,7 @@ import '../../../l10n/l10n_extension.dart';
 import '../../models/cloud_error.dart';
 import '../../models/cloud_models.dart';
 import '../../models/device_mount.dart';
+import '../../models/drive_section.dart';
 import '../../models/pane_drag_data.dart';
 import '../../models/quick_peek_models.dart';
 import '../../models/settings_models.dart';
@@ -30,6 +31,7 @@ import '../screens/photo_quick_peek_screen.dart';
 import '../theme/app_theme.dart';
 import 'adaptive_draggable.dart';
 import 'breadcrumbs_bar.dart';
+import 'drive_section_switcher.dart';
 import 'expandable_error_box.dart';
 import 'file_context_menu.dart';
 import 'file_thumbnail.dart';
@@ -670,12 +672,14 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
         oppositeState!.currentRemote!.trim().isNotEmpty &&
         !oppositeState.isSharedMode;
     final isSharedMode = state.isSharedMode;
-    final sharedBaseRemote = state.sharedBaseRemote;
-    final sharedRemotes =
-        remotesState.remotes.where((r) => r.supportsShared).toList();
+    final baseRemoteName = state.baseRemoteName;
     final currentRemoteObj = remotesState.remotes
-        .where((r) => r.name == (sharedBaseRemote ?? state.currentRemote))
+        .where((r) => r.name == baseRemoteName)
         .firstOrNull;
+    final availableSections = DriveSection.availableForRemote(currentRemoteObj);
+    final hasActiveTransfers = ref.watch(
+      transferProvider.select((s) => s.activeCount > 0),
+    );
     final currentMountObj =
         isSharedMode ? null : mountsState.findByRemoteName(state.currentRemote);
     final isCurrentCrypt = !isSharedMode && (currentRemoteObj?.isCrypt ?? false);
@@ -739,7 +743,10 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
         if (ref.read(widget.provider).currentRemote != null) return;
         // If secondary pane, try picking a remote different from primary if available
         if (widget.oppositeProvider != null) {
-          final oppRemote = ref.read(widget.oppositeProvider!).currentRemote;
+          final oppRemoteRaw = ref.read(widget.oppositeProvider!).currentRemote;
+          final oppRemote = oppRemoteRaw == null
+              ? null
+              : SharedRemoteKey.baseRemote(oppRemoteRaw);
           final alternative = remotesState.remotes
               .where((r) => r.name != oppRemote)
               .firstOrNull;
@@ -769,11 +776,30 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        final ultraCompact = constraints.maxWidth < 260;
         final buttonExtent = widget.isDualPane ? 40.0 : kMinInteractiveDimension;
         final expandedActionCount =
             (widget.isDualPane ? 6 : 7) + (widget.showDualPaneToggle ? 1 : 0);
-        final compactActions =
+        final compactActions = ultraCompact ||
             expandedActionCount * buttonExtent > constraints.maxWidth * 0.5;
+        final hasMultipleSections = availableSections.length > 1;
+        final isMobileViewport = constraints.maxWidth <= 768;
+        final useMobileFloatingSwitcher =
+            !widget.isDualPane && isMobileViewport;
+        final showFloatingPill = hasMultipleSections &&
+            useMobileFloatingSwitcher &&
+            !state.isSearching &&
+            !state.isSelectionMode;
+        final showInlineSwitcher =
+            hasMultipleSections && !useMobileFloatingSwitcher;
+        final inlineDensity = constraints.maxWidth >= 480
+            ? DriveSectionInlineDensity.full
+            : (constraints.maxWidth >= 280
+                ? DriveSectionInlineDensity.activeLabelOnly
+                : DriveSectionInlineDensity.iconsOnly);
+        final bottomContentPadding = showFloatingPill
+            ? (hasActiveTransfers ? 148.0 : 80.0)
+            : 0.0;
 
         final header = isSelectionMode
             ? AppBar(
@@ -945,7 +971,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                     : Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (widget.paneTitle != null) ...[
+                          if (widget.paneTitle != null && !ultraCompact) ...[
                             Text(
                               '${widget.paneTitle}: ',
                               style: TextStyle(
@@ -961,15 +987,15 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                               tooltip: l10n.selectCloud,
                               enabled: remotesState.remotes.isNotEmpty ||
                                   mountsState.mounts.isNotEmpty,
-                              initialValue: state.currentRemote,
+                              initialValue: baseRemoteName,
                               onSelected: (val) {
+                                if (val == baseRemoteName) return;
                                 ref.read(widget.provider.notifier).openRemote(val);
                               },
                               itemBuilder: (ctx) {
                                 final entries = <PopupMenuEntry<String>>[];
                                 if (remotesState.remotes.isNotEmpty) {
-                                  if (mountsState.mounts.isNotEmpty ||
-                                      sharedRemotes.isNotEmpty) {
+                                  if (mountsState.mounts.isNotEmpty) {
                                     entries.add(
                                       PopupMenuItem<String>(
                                         enabled: false,
@@ -986,7 +1012,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                                     );
                                   }
                                   for (final r in remotesState.remotes) {
-                                    final isSelected = r.name == state.currentRemote;
+                                    final isSelected = r.name == baseRemoteName;
                                     entries.add(
                                       PopupMenuItem<String>(
                                         value: r.name,
@@ -1024,69 +1050,6 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                                     );
                                   }
                                 }
-                                if (sharedRemotes.isNotEmpty) {
-                                  if (entries.isNotEmpty) {
-                                    entries.add(const PopupMenuDivider());
-                                  }
-                                  entries.add(
-                                    PopupMenuItem<String>(
-                                      enabled: false,
-                                      height: 28,
-                                      child: Text(
-                                        l10n.sharedWithMeSection,
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.bold,
-                                          color: Theme.of(ctx).colorScheme.primary,
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                  for (final r in sharedRemotes) {
-                                    final sharedKey =
-                                        SharedRemoteKey.forRemote(r.name);
-                                    final isSelected =
-                                        sharedKey == state.currentRemote;
-                                    entries.add(
-                                      PopupMenuItem<String>(
-                                        key: ValueKey(
-                                          'disk_chooser_shared_${r.name}',
-                                        ),
-                                        value: sharedKey,
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              isSelected
-                                                  ? Icons.check
-                                                  : Icons.people_outline,
-                                              size: 18,
-                                              color: isSelected
-                                                  ? Theme.of(ctx)
-                                                      .colorScheme
-                                                      .primary
-                                                  : AppTheme.getProviderColor(
-                                                      r.type,
-                                                    ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            Flexible(
-                                              child: Text(
-                                                l10n.sharedRemoteTitle(r.name),
-                                                style: TextStyle(
-                                                  fontWeight: isSelected
-                                                      ? FontWeight.bold
-                                                      : FontWeight.normal,
-                                                ),
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    );
-                                  }
-                                }
                                 if (mountsState.mounts.isNotEmpty) {
                                   if (entries.isNotEmpty) {
                                     entries.add(const PopupMenuDivider());
@@ -1106,7 +1069,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                                     ),
                                   );
                                   for (final m in mountsState.mounts) {
-                                    final isSelected = m.remoteName == state.currentRemote;
+                                    final isSelected = m.remoteName == baseRemoteName;
                                     entries.add(
                                       PopupMenuItem<String>(
                                         value: m.remoteName,
@@ -1169,16 +1132,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    if (isSharedMode) ...[
-                                      Icon(
-                                        Icons.people_outline,
-                                        size: 16,
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .primary,
-                                      ),
-                                      const SizedBox(width: 4),
-                                    ] else if (isCurrentCrypt) ...[
+                                    if (isCurrentCrypt) ...[
                                       const Icon(
                                         Icons.lock_rounded,
                                         size: 14,
@@ -1198,13 +1152,9 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                                     ],
                                     Flexible(
                                       child: Text(
-                                        isSharedMode
-                                            ? l10n.sharedRemoteTitle(
-                                                sharedBaseRemote ?? '',
-                                              )
-                                            : currentMountObj?.label ??
-                                                state.currentRemote ??
-                                                l10n.selectCloud,
+                                        currentMountObj?.label ??
+                                            baseRemoteName ??
+                                            l10n.selectCloud,
                                         style: const TextStyle(
                                           fontWeight: FontWeight.bold,
                                           fontSize: 14,
@@ -1220,7 +1170,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                               ),
                             ),
                           ),
-                          if (isCurrentCrypt) ...[
+                          if (isCurrentCrypt && !ultraCompact) ...[
                             const SizedBox(width: 6),
                             Tooltip(
                               message: l10n.e2eActiveTooltip,
@@ -1294,7 +1244,8 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                   ),
                   if (!state.isSearching) ...[
                     if (compactActions) ...[
-                      if (!isSharedMode) _buildUploadButton(state),
+                      if (!isSharedMode && !ultraCompact)
+                        _buildUploadButton(state),
                       PopupMenuButton<String>(
                         key: const ValueKey('explorer_overflow_menu'),
                         icon: const Icon(Icons.more_vert, size: 20),
@@ -1303,6 +1254,8 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                         onSelected: (value) {
                           if (value == 'refresh') {
                             unawaited(ref.read(widget.provider.notifier).refresh());
+                          } else if (value == 'upload') {
+                            _showUploadTypeDialog(state);
                           } else if (value == 'toggle_view') {
                             final next = state.viewMode == FileViewMode.list
                                 ? FileViewMode.grid
@@ -1320,10 +1273,29 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                                 .firstWhere((e) => e.name == sortName);
                             ref.read(widget.provider.notifier).setSortMode(mode);
                           } else if (value == 'toggle_dual') {
-                            ref.read(dualPaneActiveProvider.notifier).toggle();
+                            ref
+                                .read(dualPaneActiveProvider.notifier)
+                                .toggle(currentEffective: widget.isDualPane);
                           }
                         },
                         itemBuilder: (ctx) => [
+                          if (!isSharedMode && ultraCompact)
+                            PopupMenuItem(
+                              value: 'upload',
+                              enabled: state.currentRemote != null,
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.upload_rounded, size: 20),
+                                  const SizedBox(width: 8),
+                                  Flexible(
+                                    child: Text(
+                                      l10n.uploadFromDevice,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           PopupMenuItem(
                             value: 'refresh',
                             enabled: state.currentRemote != null,
@@ -1405,7 +1377,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                               child: Row(
                                 children: [
                                   Icon(
-                                    ref.read(dualPaneActiveProvider)
+                                    widget.isDualPane
                                         ? Icons.splitscreen
                                         : Icons.view_sidebar_outlined,
                                     size: 20,
@@ -1413,7 +1385,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                                   const SizedBox(width: 8),
                                   Flexible(
                                     child: Text(
-                                      ref.read(dualPaneActiveProvider)
+                                      widget.isDualPane
                                           ? l10n.disableDualPaneTooltip
                                           : l10n.enableDualPaneTooltip,
                                       overflow: TextOverflow.ellipsis,
@@ -1511,18 +1483,20 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                       if (widget.showDualPaneToggle)
                         IconButton(
                           icon: Icon(
-                            ref.watch(dualPaneActiveProvider)
+                            widget.isDualPane
                                 ? Icons.splitscreen
                                 : Icons.view_sidebar_outlined,
                             size: 20,
                           ),
-                          tooltip: ref.watch(dualPaneActiveProvider)
+                          tooltip: widget.isDualPane
                               ? l10n.disableDualPaneTooltip
                               : l10n.enableDualPaneTooltip,
                           visualDensity:
                               widget.isDualPane ? VisualDensity.compact : null,
                           onPressed: () {
-                            ref.read(dualPaneActiveProvider.notifier).toggle();
+                            ref
+                                .read(dualPaneActiveProvider.notifier)
+                                .toggle(currentEffective: widget.isDualPane);
                           },
                         ),
                     ],
@@ -1567,27 +1541,27 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                               ),
                             ),
                           ),
-                          child: SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: Row(
-                              children: [
-                                ChoiceChip(
-                                  key: const ValueKey('search_scope_current_folder'),
-                                  avatar: const Icon(Icons.folder_outlined, size: 16),
-                                  label: Text(l10n.currentFolderScope),
-                                  selected: !_isGlobalSearch,
-                                  onSelected: (_) => _toggleSearchScope(false),
-                                ),
-                                const SizedBox(width: 8),
-                                ChoiceChip(
-                                  key: const ValueKey('search_scope_global'),
-                                  avatar: const Icon(Icons.travel_explore_rounded, size: 16),
-                                  label: Text(l10n.globalSearch),
-                                  selected: _isGlobalSearch,
-                                  onSelected: (_) => _toggleSearchScope(true),
-                                ),
-                              ],
-                            ),
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            children: [
+                              ChoiceChip(
+                                key: const ValueKey('search_scope_current_folder'),
+                                visualDensity: VisualDensity.compact,
+                                avatar: const Icon(Icons.folder_outlined, size: 16),
+                                label: Text(l10n.currentFolderScope),
+                                selected: !_isGlobalSearch,
+                                onSelected: (_) => _toggleSearchScope(false),
+                              ),
+                              ChoiceChip(
+                                key: const ValueKey('search_scope_global'),
+                                visualDensity: VisualDensity.compact,
+                                avatar: const Icon(Icons.travel_explore_rounded, size: 16),
+                                label: Text(l10n.globalSearch),
+                                selected: _isGlobalSearch,
+                                onSelected: (_) => _toggleSearchScope(true),
+                              ),
+                            ],
                           ),
                         ),
                       if (state.isSearching && _isGlobalSearch)
@@ -1605,7 +1579,12 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                           ),
                         )
                       else ...[
-                        BreadcrumbsBar(provider: widget.provider),
+                        BreadcrumbsBar(
+                          provider: widget.provider,
+                          availableSections: availableSections,
+                          showInlineSectionSwitcher: showInlineSwitcher,
+                          inlineDensity: inlineDensity,
+                        ),
                         if (isSharedMode &&
                             state.sharedWarning != null &&
                             !state.sharedWarningDismissed)
@@ -1623,11 +1602,39 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                                 : state.items.isNotEmpty))
                           const LinearProgressIndicator(minHeight: 3),
                         Expanded(
-                          child: _buildContent(context, state, longPressAction),
+                          child: _buildContent(
+                            context,
+                            state,
+                            longPressAction,
+                            bottomPadding: bottomContentPadding,
+                            compactRow: ultraCompact,
+                          ),
                         ),
                       ],
                     ],
                   ),
+                  if (showFloatingPill)
+                    AnimatedPositioned(
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      left: 16,
+                      right: 16,
+                      bottom: hasActiveTransfers ? 84 : 14,
+                      child: Center(
+                        child: DriveSectionSwitcher(
+                          sections: availableSections,
+                          activeSection: state.activeSection,
+                          style: DriveSectionSwitcherStyle.floatingPill,
+                          onSelected: (section) {
+                            unawaited(
+                              ref
+                                  .read(widget.provider.notifier)
+                                  .switchSection(section),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
                   if (isHovered)
                     Positioned.fill(
                       child: DecoratedBox(
@@ -1842,10 +1849,17 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
   Widget _buildContent(
     BuildContext context,
     FileExplorerState state,
-    LongPressAction longPressAction,
-  ) {
+    LongPressAction longPressAction, {
+    double bottomPadding = 0,
+    bool compactRow = false,
+  }) {
     if (state.isSharedMode) {
-      return _buildSharedContent(context, state);
+      return _buildSharedContent(
+        context,
+        state,
+        bottomPadding: bottomPadding,
+        compactRow: compactRow,
+      );
     }
     final l10n = context.l10n;
     final colorScheme = Theme.of(context).colorScheme;
@@ -1981,6 +1995,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
 
     if (state.viewMode == FileViewMode.list) {
       return ListView.separated(
+        padding: EdgeInsets.only(bottom: bottomPadding),
         itemCount: items.length,
         separatorBuilder: (context, index) => const Divider(height: 1),
         itemBuilder: (context, index) {
@@ -2004,6 +2019,10 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
             provider: widget.provider,
             oppositeProvider: widget.oppositeProvider,
             child: ListTile(
+              contentPadding: compactRow
+                  ? const EdgeInsets.symmetric(horizontal: 8)
+                  : null,
+              horizontalTitleGap: compactRow ? 8 : null,
               selected: isSelected,
               selectedTileColor:
                   colorScheme.primaryContainer.withValues(alpha: 0.35),
@@ -2117,7 +2136,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
         .toLowerCase();
 
     return GridView.builder(
-      padding: const EdgeInsets.all(12),
+      padding: EdgeInsets.fromLTRB(12, 12, 12, 12 + bottomPadding),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 170,
         crossAxisSpacing: 10,
@@ -2748,7 +2767,12 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
     }
   }
 
-  Widget _buildSharedContent(BuildContext context, FileExplorerState state) {
+  Widget _buildSharedContent(
+    BuildContext context,
+    FileExplorerState state, {
+    double bottomPadding = 0,
+    bool compactRow = false,
+  }) {
     final l10n = context.l10n;
     final colorScheme = Theme.of(context).colorScheme;
     final baseRemote = state.sharedBaseRemote ?? '';
@@ -2891,12 +2915,15 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
 
     if (state.viewMode == FileViewMode.list) {
       return ListView.separated(
+        padding: EdgeInsets.only(bottom: bottomPadding),
         itemCount: items.length,
         separatorBuilder: (context, index) => const Divider(height: 1),
         itemBuilder: (context, index) {
           final item = items[index];
           final cloudView = item.toCloudItem();
           final subtitleParts = <String>[
+            if (compactRow)
+              item.canWrite ? l10n.sharedEditorBadge : l10n.sharedViewerBadge,
             if (item.sharedBy != null && item.sharedBy!.isNotEmpty)
               l10n.sharedByUser(item.sharedBy!),
             item.isDir ? l10n.folder : _formatBytes(item.size),
@@ -2908,6 +2935,10 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
               _showSharedContextMenu(context, item, details.globalPosition);
             },
             child: ListTile(
+              contentPadding: compactRow
+                  ? const EdgeInsets.symmetric(horizontal: 8)
+                  : null,
+              horizontalTitleGap: compactRow ? 8 : null,
               leading: FileThumbnail(
                 remote: virtualRemote,
                 remoteType: item.remoteType.isNotEmpty
@@ -2915,10 +2946,8 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                     : baseRemoteType,
                 item: cloudView,
               ),
-              title: Row(
-                children: [
-                  Expanded(
-                    child: Text(
+              title: compactRow
+                  ? Text(
                       item.name,
                       style: TextStyle(
                         fontWeight:
@@ -2926,12 +2955,25 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
+                    )
+                  : Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            item.name,
+                            style: TextStyle(
+                              fontWeight: item.isDir
+                                  ? FontWeight.bold
+                                  : FontWeight.normal,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        _buildSharedRoleChip(context, item.canWrite),
+                      ],
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  _buildSharedRoleChip(context, item.canWrite),
-                ],
-              ),
               subtitle: Text(
                 subtitleParts.join(' • '),
                 style: TextStyle(
@@ -2954,7 +2996,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
     );
 
     return GridView.builder(
-      padding: const EdgeInsets.all(12),
+      padding: EdgeInsets.fromLTRB(12, 12, 12, 12 + bottomPadding),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 170,
         crossAxisSpacing: 10,

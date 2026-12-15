@@ -385,7 +385,9 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
               : l10n.enableDualPaneTooltip,
           isActive: isDualPane,
           onTap: () {
-            ref.read(dualPaneActiveProvider.notifier).toggle();
+            ref
+                .read(dualPaneActiveProvider.notifier)
+                .toggle(currentEffective: isDualPane);
           },
         ),
       );
@@ -431,7 +433,16 @@ class _MainScaffoldState extends ConsumerState<MainScaffold>
           if (isDesktop) {
             final isExtended =
                 _isRailExtendedOverride ?? (constraints.maxWidth > 1000);
-            final isDualPane = ref.watch(dualPaneActiveProvider);
+            final isLandscape = constraints.maxWidth > constraints.maxHeight;
+            final dualPaneMode = ref.watch(
+              settingsProvider.select((s) => s.dualPaneMode),
+            );
+            final dualPaneOverride = ref.watch(dualPaneOverrideProvider);
+            final isDualPane = resolveDualPaneActive(
+              mode: dualPaneMode,
+              isLandscape: isLandscape,
+              sessionOverride: dualPaneOverride,
+            );
             final sidebarShortcuts = ref.watch(
               settingsProvider.select((s) => s.sidebarShortcuts),
             );

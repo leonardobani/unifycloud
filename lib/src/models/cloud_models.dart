@@ -81,6 +81,7 @@ class CloudRemote {
     this.remote,
     this.quota,
     this.supportsShared = false,
+    this.supportsTrash = false,
   });
 
   factory CloudRemote.fromJson(Map<String, dynamic> json) {
@@ -93,6 +94,7 @@ class CloudRemote {
           ? StorageQuota.fromJson(json['quota'] as Map<String, dynamic>)
           : null,
       supportsShared: json['supports_shared'] as bool? ?? false,
+      supportsTrash: json['supports_trash'] as bool? ?? false,
     );
   }
   final String name;
@@ -101,6 +103,7 @@ class CloudRemote {
   final String? remote;
   final StorageQuota? quota;
   final bool supportsShared;
+  final bool supportsTrash;
 
   bool get isCrypt => type.toLowerCase() == 'crypt';
 
@@ -111,6 +114,7 @@ class CloudRemote {
     String? remote,
     StorageQuota? quota,
     bool? supportsShared,
+    bool? supportsTrash,
   }) {
     return CloudRemote(
       name: name ?? this.name,
@@ -119,6 +123,7 @@ class CloudRemote {
       remote: remote ?? this.remote,
       quota: quota ?? this.quota,
       supportsShared: supportsShared ?? this.supportsShared,
+      supportsTrash: supportsTrash ?? this.supportsTrash,
     );
   }
 
@@ -129,6 +134,7 @@ class CloudRemote {
     if (remote != null) 'remote': remote,
     if (quota != null) 'quota': quota!.toJson(),
     if (supportsShared) 'supports_shared': supportsShared,
+    if (supportsTrash) 'supports_trash': supportsTrash,
   };
 
   @override

@@ -3103,36 +3103,75 @@ class AppLocalizationsEn extends AppLocalizations {
   String get quickGuideConnectCloud => 'Connect a Cloud';
 
   @override
+  String get quickGuideStepWelcome => 'Welcome';
+
+  @override
   String get quickGuidePage1Title => 'Welcome to UnifyCloud';
 
   @override
   String get quickGuidePage1Body =>
-      'Manage all your cloud drives and local disks in one place. Pick your preferred language below to get started.';
+      'UnifyCloud brings all your cloud drives and local disks together in one simple, private app. Pick your preferred language below to get started.';
+
+  @override
+  String get quickGuideIntroUnifiedTitle => 'All your files in one place';
+
+  @override
+  String get quickGuideIntroUnifiedDesc =>
+      'Connect Google Drive, OneDrive, Dropbox, SFTP, WebDAV, and your local disks to browse, move, or search files everywhere at once.';
+
+  @override
+  String get quickGuideIntroSyncTitle => 'Automatic backup & sync';
+
+  @override
+  String get quickGuideIntroSyncDesc =>
+      'Keep folders on your device and in the cloud up to date automatically, or run safe one-way backups on your schedule.';
+
+  @override
+  String get quickGuideIntroPrivacyTitle => 'Built-in previews & privacy';
+
+  @override
+  String get quickGuideIntroPrivacyDesc =>
+      'View photos and videos right inside the app, lock access with a PIN, and create encrypted vaults for your most private files.';
+
+  @override
+  String get quickGuideFilesBody =>
+      'Customize how you browse clouds and local disks, preview photos and videos in-app, and open cloud documents.';
+
+  @override
+  String get quickGuideStorageBody =>
+      'Choose where downloads are saved and balance browsing speed, visual thumbnails, and automatic preview cache cleanup.';
+
+  @override
+  String quickGuidePreviewCacheCurrentLimit(String limit) {
+    return 'Current limit: $limit (adjust anytime in Settings)';
+  }
+
+  @override
+  String get quickGuideNotificationsBody =>
+      'Stay informed when background transfers complete, scheduled sync rules finish, or an error needs your attention.';
+
+  @override
+  String get quickGuideAllowNotifications => 'Allow Notifications';
+
+  @override
+  String get quickGuideNotificationsPermissionPrompt =>
+      'Grant notification permission so alerts for transfers, syncs, and errors can reach you.';
+
+  @override
+  String get quickGuideNotificationsPermissionGranted =>
+      'Notification permission enabled';
+
+  @override
+  String get quickGuideDesktopBody =>
+      'Integrate UnifyCloud smoothly with your desktop so background sync and transfers keep running in the system tray.';
+
+  @override
+  String get quickGuideSecurityBody =>
+      'UnifyCloud keeps your credentials encrypted on your device and supports client-side encrypted vaults. Optionally protect the app with a local PIN.';
 
   @override
   String get quickGuidePrivacyBadge =>
       'Zero-Plaintext • Credentials stay encrypted on your device';
-
-  @override
-  String get quickGuidePage2Title => 'Choose Your Look';
-
-  @override
-  String get quickGuidePage2Body =>
-      'Pick a light or dark mode and a color style. Changes preview live right away.';
-
-  @override
-  String get quickGuidePage3Title => 'Tailor Your Workspace';
-
-  @override
-  String get quickGuidePage3Body =>
-      'Set up how you browse files across clouds and local disks. You can also search every drive at once with Global Search.';
-
-  @override
-  String get quickGuidePage4Title => 'Vaults, Sync & Privacy';
-
-  @override
-  String get quickGuidePage4Body =>
-      'UnifyCloud includes client-side encryption and flexible sync out of the box.';
 
   @override
   String get quickGuideVaultHighlight =>
@@ -3143,10 +3182,26 @@ class AppLocalizationsEn extends AppLocalizations {
       'Smart Sync: Copy (safe backup), Mirror, or Two-Way Sync manually or on a schedule.';
 
   @override
-  String get quickGuideSetupAppLock => 'Set up App Lock PIN';
+  String get quickGuideAboutTitle => 'Active Development & Support';
 
   @override
-  String get quickGuideAppLockConfigured => 'App Lock PIN enabled';
+  String get quickGuideAboutBody =>
+      'You\'re all set! You can adjust any of these preferences or replay this guide anytime in Settings.';
+
+  @override
+  String get quickGuideContactCardTitle => 'Need help or have an idea?';
+
+  @override
+  String get quickGuideContactCardBody =>
+      'UnifyCloud is under active development. If you need help, spot a bug, or want to suggest a feature, please don\'t hesitate to contact us.';
+
+  @override
+  String get quickGuideDonateCardTitle =>
+      'Free & open-source — support development';
+
+  @override
+  String get quickGuideDonateCardBody =>
+      'UnifyCloud is completely free with no ads or paywalls. If you enjoy using it and want to support ongoing development, consider making a donation.';
 
   @override
   String get quickPeekViewerTitle => 'Built-in QuickPeek viewer';
@@ -3281,4 +3336,34 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get feedbackNoEmailAppError =>
       'Could not open an email app automatically. Copy the address above to send from your preferred email client or webmail.';
+
+  @override
+  String get driveSectionPrivate => 'Private';
+
+  @override
+  String get driveSectionShared => 'Shared';
+
+  @override
+  String get driveSectionTrash => 'Trash';
+
+  @override
+  String get dualPaneModeAlways => 'Always';
+
+  @override
+  String get dualPaneModeLandscapeOnly => 'Landscape only';
+
+  @override
+  String get dualPaneModeOff => 'Off';
+
+  @override
+  String get dualPaneModeAlwaysDesc =>
+      'Always show two side-by-side panes, even on smaller screens and portrait mode.';
+
+  @override
+  String get dualPaneModeLandscapeOnlyDesc =>
+      'Activate two side-by-side panes automatically in landscape mode; use single pane in portrait.';
+
+  @override
+  String get dualPaneModeOffDesc =>
+      'Always stay in classic single-pane explorer mode.';
 }
