@@ -1,4 +1,5 @@
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../l10n/app_localizations.dart';
@@ -6,9 +7,12 @@ import '../../../models/cloud_models.dart';
 import '../../../models/device_mount.dart';
 import '../../../models/settings_models.dart';
 import '../../../models/shared_models.dart';
+import '../../../providers/app_lock_provider.dart';
 import '../../../providers/settings_provider.dart';
+import '../../../services/app_lock_service.dart';
 import '../../../utils/url_utils.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/pin_setup_dialog.dart';
 
 const String settingsGitlabRepoUrl =
     'https://gitlab.com/unifycloud-app/unifycloud';
@@ -1353,4 +1357,466 @@ Future<bool> showDefaultSearchScopeDialog(
     return true;
   }
   return false;
+}
+
+/// Generic responsive setting row with a Material dropdown selector.
+///
+/// Consolidates the repeated [ResponsiveSettingRow] + [CompactDropdownWrapper] +
+/// [DropdownButton] boilerplate shared between Settings sections and
+/// [QuickGuideDialog].
+class ValueDropdownSettingRow<T> extends StatelessWidget {
+  const ValueDropdownSettingRow({
+    super.key,
+    required this.leadingIcon,
+    required this.title,
+    required this.subtitleText,
+    required this.value,
+    required this.options,
+    required this.labelOf,
+    required this.onChanged,
+    this.dropdownKey,
+    this.subtitleFontSize = 12,
+  });
+
+  final IconData leadingIcon;
+  final String title;
+  final String subtitleText;
+  final T value;
+  final List<T> options;
+  final String Function(T option) labelOf;
+  final ValueChanged<T> onChanged;
+  final Key? dropdownKey;
+  final double? subtitleFontSize;
+
+  @override
+  Widget build(BuildContext context) {
+    return ResponsiveSettingRow(
+      leadingIcon: leadingIcon,
+      title: title,
+      subtitle: Text(
+        subtitleText,
+        style: subtitleFontSize != null
+            ? TextStyle(fontSize: subtitleFontSize)
+            : null,
+      ),
+      controlBuilder: (isCompact) => CompactDropdownWrapper(
+        isCompact: isCompact,
+        child: DropdownButton<T>(
+          key: dropdownKey,
+          value: value,
+          isExpanded: isCompact,
+          alignment: isCompact
+              ? AlignmentDirectional.centerStart
+              : AlignmentDirectional.centerEnd,
+          underline: const SizedBox.shrink(),
+          selectedItemBuilder: (context) => buildDropdownSelectedItems(
+            options.map(labelOf).toList(growable: false),
+            isCompact: isCompact,
+          ),
+          items: options
+              .map(
+                (option) => DropdownMenuItem<T>(
+                  value: option,
+                  child: Text(
+                    labelOf(option),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              )
+              .toList(growable: false),
+          onChanged: (val) {
+            if (val != null) {
+              onChanged(val);
+            }
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// Shared QuickPeek media-type chip toggle row reused across Settings -> Files
+/// and the Quick Guide Setup Wizard.
+class QuickPeekMediaTypesSettingRow extends StatelessWidget {
+  const QuickPeekMediaTypesSettingRow({
+    super.key,
+    required this.settings,
+    required this.notifier,
+    required this.l10n,
+    this.photosChipKey,
+    this.videosChipKey,
+    this.mutedIcon = false,
+  });
+
+  final AppSettings settings;
+  final SettingsNotifier notifier;
+  final AppLocalizations l10n;
+  final Key? photosChipKey;
+  final Key? videosChipKey;
+  final bool mutedIcon;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.preview_outlined,
+                color: mutedIcon ? cs.onSurfaceVariant : null,
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l10n.quickPeekViewerTitle,
+                      style: Theme.of(context).textTheme.bodyLarge,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      settings.quickPeekEnabledTypes.isEmpty
+                          ? l10n.quickPeekDisabledSummary
+                          : l10n.quickPeekViewerDesc,
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodySmall
+                          ?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 40),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                FilterChip(
+                  key: photosChipKey,
+                  avatar: const Icon(Icons.photo_outlined, size: 16),
+                  label: Text(l10n.quickPeekTypePhotos),
+                  selected: settings.photoQuickPeekEnabled,
+                  onSelected: (selected) => notifier.toggleQuickPeekMediaType(
+                    QuickPeekMediaType.photos,
+                    selected,
+                  ),
+                ),
+                FilterChip(
+                  key: videosChipKey,
+                  avatar: const Icon(Icons.movie_outlined, size: 16),
+                  label: Text(l10n.quickPeekTypeVideos),
+                  selected: settings.videoQuickPeekEnabled,
+                  onSelected: (selected) => notifier.toggleQuickPeekMediaType(
+                    QuickPeekMediaType.videos,
+                    selected,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shared default download folder picker row reused across Settings -> Storage
+/// and the Quick Guide Setup Wizard.
+class DefaultDownloadFolderSettingRow extends StatelessWidget {
+  const DefaultDownloadFolderSettingRow({
+    super.key,
+    required this.settings,
+    required this.notifier,
+    required this.l10n,
+    this.changeButtonKey,
+  });
+
+  final AppSettings settings;
+  final SettingsNotifier notifier;
+  final AppLocalizations l10n;
+  final Key? changeButtonKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final hasCustom = settings.customDownloadPath != null &&
+        settings.customDownloadPath!.isNotEmpty;
+    return ResponsiveSettingRow(
+      leadingIcon: Icons.folder_copy_outlined,
+      title: l10n.defaultDownloadFolder,
+      subtitle: Text(
+        hasCustom
+            ? settings.customDownloadPath!
+            : l10n.defaultDownloadFolderSystem,
+        style: TextStyle(
+          color: settings.customDownloadPath != null
+              ? cs.primary
+              : cs.onSurfaceVariant,
+          fontSize: 12,
+        ),
+      ),
+      onTap: () => showCustomDownloadFolderDialog(
+        context,
+        settings,
+        notifier,
+        l10n,
+      ),
+      controlBuilder: (isCompact) => Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          if (settings.customDownloadPath != null)
+            IconButton(
+              icon: const Icon(Icons.restore, size: 20),
+              tooltip: l10n.restoreDefaultPath,
+              onPressed: () => notifier.setCustomDownloadPath(null),
+            ),
+          FilledButton.tonalIcon(
+            key: changeButtonKey,
+            icon: const Icon(Icons.edit_outlined, size: 16),
+            label: Text(l10n.change),
+            onPressed: () => showCustomDownloadFolderDialog(
+              context,
+              settings,
+              notifier,
+              l10n,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shared Time / Size segmented trigger selector for Preview Cache eviction.
+class PreviewCacheModeSegmentedControl extends StatelessWidget {
+  const PreviewCacheModeSegmentedControl({
+    super.key,
+    required this.mode,
+    required this.onChanged,
+    required this.l10n,
+    this.segmentedKey,
+  });
+
+  final PreviewCacheEvictionMode mode;
+  final ValueChanged<PreviewCacheEvictionMode> onChanged;
+  final AppLocalizations l10n;
+  final Key? segmentedKey;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      child: SegmentedButton<PreviewCacheEvictionMode>(
+        key: segmentedKey,
+        segments: [
+          ButtonSegment<PreviewCacheEvictionMode>(
+            value: PreviewCacheEvictionMode.time,
+            icon: const Icon(Icons.schedule_outlined),
+            label: Text(l10n.previewCacheTriggerTime),
+          ),
+          ButtonSegment<PreviewCacheEvictionMode>(
+            value: PreviewCacheEvictionMode.size,
+            icon: const Icon(Icons.data_usage_outlined),
+            label: Text(l10n.previewCacheTriggerSize),
+          ),
+        ],
+        selected: {mode},
+        onSelectionChanged: (selection) {
+          if (selection.isNotEmpty) {
+            onChanged(selection.first);
+          }
+        },
+      ),
+    );
+  }
+}
+
+/// Shared App Lock controls (PIN toggle, optional Change PIN row, Biometrics
+/// toggle, and Auto-Lock timeout dropdown) reused across Settings -> Security
+/// and the Quick Guide Setup Wizard.
+class AppLockControlsGroup extends ConsumerWidget {
+  const AppLockControlsGroup({
+    super.key,
+    this.dense = false,
+    this.showChangePin = true,
+    this.showStatusSnackbars = true,
+    this.boldTitle = false,
+    this.highlightActiveLockIcon = false,
+    this.appLockSwitchKey,
+    this.biometricsSwitchKey,
+    this.autoLockDropdownKey,
+  });
+
+  static const List<int> autoLockMinuteOptions = [0, 1, 5, 15, 30];
+
+  final bool dense;
+  final bool showChangePin;
+  final bool showStatusSnackbars;
+  final bool boldTitle;
+  final bool highlightActiveLockIcon;
+  final Key? appLockSwitchKey;
+  final Key? biometricsSwitchKey;
+  final Key? autoLockDropdownKey;
+
+  static String autoLockLabel(int minutes, AppLocalizations l10n) {
+    return switch (minutes) {
+      0 => l10n.lockImmediately,
+      1 => l10n.lockAfter1Minute,
+      5 => l10n.lockAfter5Minutes,
+      15 => l10n.lockAfter15Minutes,
+      30 => l10n.lockAfter30Minutes,
+      _ => l10n.lockAfter5Minutes,
+    };
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(settingsProvider);
+    final notifier = ref.read(settingsProvider.notifier);
+    final lockState = ref.watch(appLockProvider);
+    final appLockService = ref.read(appLockServiceProvider);
+    final l10n = AppLocalizations.of(context)!;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SwitchListTile(
+          key: appLockSwitchKey,
+          dense: dense,
+          secondary: Icon(
+            highlightActiveLockIcon && settings.appLockEnabled
+                ? Icons.lock_rounded
+                : Icons.lock_outline_rounded,
+            color: highlightActiveLockIcon && settings.appLockEnabled
+                ? Colors.green
+                : null,
+          ),
+          title: Text(
+            l10n.appLock,
+            style: boldTitle
+                ? const TextStyle(fontWeight: FontWeight.w600)
+                : null,
+          ),
+          subtitle: Text(
+            settings.appLockEnabled
+                ? l10n.appLockActiveSubtitle
+                : l10n.appLockSubtitle,
+            maxLines: dense ? 2 : null,
+            overflow: dense ? TextOverflow.ellipsis : null,
+          ),
+          value: settings.appLockEnabled,
+          onChanged: (enabled) async {
+            if (enabled) {
+              final success = await showDialog<bool>(
+                context: context,
+                barrierDismissible: false,
+                builder: (_) => PinSetupDialog(
+                  mode: PinDialogMode.setup,
+                  onSaveNewPin: (pin) async {
+                    await appLockService.savePin(pin);
+                    await notifier.setAppLockEnabled(true);
+                    await ref
+                        .read(appLockProvider.notifier)
+                        .refreshCapabilities();
+                  },
+                ),
+              );
+              if (showStatusSnackbars && success == true && context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(l10n.appLockEnabledSnackbar)),
+                );
+              }
+            } else {
+              final verified = await showDialog<bool>(
+                context: context,
+                barrierDismissible: false,
+                builder: (_) => PinSetupDialog(
+                  mode: PinDialogMode.verify,
+                  onVerifyOldPin: appLockService.verifyPin,
+                ),
+              );
+              if (verified == true) {
+                await notifier.setAppLockEnabled(false);
+                await appLockService.clearPin();
+                await ref.read(appLockProvider.notifier).refreshCapabilities();
+                if (showStatusSnackbars && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(l10n.appLockDisabledSnackbar)),
+                  );
+                }
+              }
+            }
+          },
+        ),
+        if (settings.appLockEnabled) ...[
+          if (showChangePin) ...[
+            const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.password_rounded),
+              title: Text(l10n.changePin),
+              subtitle: Text(l10n.changePinSubtitle),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () async {
+                final success = await showDialog<bool>(
+                  context: context,
+                  barrierDismissible: false,
+                  builder: (_) => PinSetupDialog(
+                    mode: PinDialogMode.change,
+                    onVerifyOldPin: appLockService.verifyPin,
+                    onSaveNewPin: appLockService.savePin,
+                  ),
+                );
+                if (showStatusSnackbars && success == true && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(l10n.pinChangedSnackbar)),
+                  );
+                }
+              },
+            ),
+          ],
+          const Divider(height: 1),
+          SwitchListTile(
+            key: biometricsSwitchKey,
+            dense: dense,
+            secondary: const Icon(Icons.fingerprint_rounded),
+            title: Text(l10n.biometricAuth),
+            subtitle: Text(
+              lockState.canCheckBiometrics
+                  ? l10n.biometricAuthSubtitle
+                  : l10n.biometricNotAvailable,
+              maxLines: dense ? 2 : null,
+              overflow: dense ? TextOverflow.ellipsis : null,
+            ),
+            value: settings.useBiometrics && lockState.canCheckBiometrics,
+            onChanged:
+                lockState.canCheckBiometrics ? notifier.setUseBiometrics : null,
+          ),
+          const Divider(height: 1),
+          ValueDropdownSettingRow<int>(
+            dropdownKey: autoLockDropdownKey,
+            leadingIcon: Icons.timer_outlined,
+            title: l10n.autoLock,
+            subtitleText: l10n.autoLockSubtitle,
+            subtitleFontSize: dense ? 12 : null,
+            value: settings.autoLockTimeoutMinutes,
+            options: autoLockMinuteOptions,
+            labelOf: (minutes) => autoLockLabel(minutes, l10n),
+            onChanged: notifier.setAutoLockTimeoutMinutes,
+          ),
+        ],
+      ],
+    );
+  }
 }

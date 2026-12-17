@@ -5,11 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/cloud_models.dart';
 import '../models/device_mount.dart';
 import '../services/directory_cache_service.dart';
+import '../services/local_cloud_doc_service.dart';
 import '../services/rclone_service.dart';
 import '../services/secure_config_service.dart';
 import '../services/thumbnail_service.dart';
 import '../utils/token_utils.dart';
+import 'favorites_provider.dart';
 import 'file_explorer_provider.dart';
+import 'settings_provider.dart';
 
 /// State for configured cloud accounts.
 class CloudAccountsState {
@@ -235,10 +238,12 @@ class CloudAccountsNotifier extends Notifier<CloudAccountsState> {
         unawaited(ref.read(thumbnailServiceProvider).invalidateRemote(name));
       } catch (_) {}
       try {
-        ref.read(fileExplorerProvider.notifier).invalidateSharedRemote(name);
-        ref
-            .read(secondaryFileExplorerProvider.notifier)
-            .invalidateSharedRemote(name);
+        ref.read(fileExplorerProvider.notifier)
+          ..invalidateSharedRemote(name)
+          ..invalidateTrashRemote(name);
+        ref.read(secondaryFileExplorerProvider.notifier)
+          ..invalidateSharedRemote(name)
+          ..invalidateTrashRemote(name);
       } catch (_) {}
 
       await loadRemotes();
@@ -264,10 +269,27 @@ class CloudAccountsNotifier extends Notifier<CloudAccountsState> {
         unawaited(ref.read(thumbnailServiceProvider).invalidateRemote(name));
       } catch (_) {}
       try {
-        ref.read(fileExplorerProvider.notifier).invalidateSharedRemote(name);
-        ref
-            .read(secondaryFileExplorerProvider.notifier)
-            .invalidateSharedRemote(name);
+        ref.read(fileExplorerProvider.notifier)
+          ..invalidateSharedRemote(name)
+          ..invalidateTrashRemote(name)
+          ..resetIfViewingRemote(name);
+        ref.read(secondaryFileExplorerProvider.notifier)
+          ..invalidateSharedRemote(name)
+          ..invalidateTrashRemote(name)
+          ..resetIfViewingRemote(name);
+      } catch (_) {}
+      try {
+        await ref.read(favoritesProvider.notifier).removeByRemote(name);
+      } catch (_) {}
+      try {
+        await ref
+            .read(settingsProvider.notifier)
+            .pruneSearchDriveOverridesForRemote(name);
+      } catch (_) {}
+      try {
+        await ref
+            .read(localCloudDocRegistryProvider.notifier)
+            .removeByRemote(name);
       } catch (_) {}
 
       await loadRemotes();

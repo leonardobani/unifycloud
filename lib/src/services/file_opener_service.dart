@@ -393,16 +393,6 @@ class FileOpenerService {
     );
   }
 
-  /// Whether [item] should open in QuickPeek given the user's [settings].
-  static bool isQuickPeekEnabledFor(
-    CloudItem item,
-    AppSettings settings, {
-    String? remoteType,
-  }) {
-    final type = classifyQuickPeekMedia(item, remoteType: remoteType);
-    return type != null && settings.quickPeekEnabledTypes.contains(type);
-  }
-
   /// Whether a [SharedItem] is eligible to open in Photo QuickPeek.
   static bool isQuickPeekSupportedShared(SharedItem item) {
     if (item.isDir || item.isGoogleNativeDoc || !item.supportsDirectDownload) {
@@ -1488,7 +1478,7 @@ class FileOpenerService {
       try {
         record = ref!
             .read(localCloudDocRegistryProvider.notifier)
-            .findForLocalPath(localPath);
+            .findForLocalPath(localPath, resolveSymlinks: true);
       } catch (_) {
         record = null;
       }

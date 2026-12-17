@@ -42,6 +42,7 @@ const String _opGetWebOpenUrl = 'getWebOpenUrl';
 const String _opResolveCloudLink = 'resolveCloudLink';
 const String _opStartMediaStream = 'startMediaStream';
 const String _opStopMediaStream = 'stopMediaStream';
+const String _opStopAllMediaStreams = 'stopAllMediaStreams';
 const String _opListTrash = 'listTrash';
 const String _opRestoreTrashItem = 'restoreTrashItem';
 const String _opDeleteTrashItem = 'deleteTrashItem';
@@ -151,6 +152,7 @@ void _ffiWorkerMain(SendPort mainPort) {
         _opStopMediaStream => worker._stopMediaStreamInternal(
             args[0]! as String,
           ),
+        _opStopAllMediaStreams => worker._stopAllMediaStreamsInternal(),
         _opListTrash => worker._listTrashInternal(
             remote: args[0]! as String,
           ),
@@ -1602,6 +1604,28 @@ class RcloneService {
       );
       return response.success && (response.data?['stopped'] as bool? ?? false);
     });
+  }
+
+  /// Revokes every active loopback media stream session in the Go backend
+  /// (invoked on App Lock and Clear All Credentials).
+  Future<int> stopAllMediaStreams() async {
+    if (_isCustomDylib) {
+      return _stopAllMediaStreamsInternal();
+    }
+    return _pool.enqueue<int>(
+      op: _opStopAllMediaStreams,
+      args: const [],
+    );
+  }
+
+  int _stopAllMediaStreamsInternal() {
+    final raw = _invokeAndFree(() => _bindings.StopAllMediaStreams());
+    final response = RcloneResponse.fromJson(
+      raw,
+      (data) => data as Map<String, dynamic>,
+    );
+    if (!response.success) return 0;
+    return (response.data?['stopped_count'] as num?)?.toInt() ?? 0;
   }
 
   /// Lists trashed / deleted items inside [remote]'s cloud Trash / Recycle Bin.

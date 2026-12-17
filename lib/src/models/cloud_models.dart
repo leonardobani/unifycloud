@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import '../utils/file_format_utils.dart';
+
 /// Represents storage usage and quota information for a cloud remote or local drive.
 class StorageQuota { // in bytes, -1 if unknown
 
@@ -50,15 +52,10 @@ class StorageQuota { // in bytes, -1 if unknown
 
   static String formatBytes(int bytes) {
     if (bytes < 0) return '--';
-    if (bytes == 0) return '0 B';
-    const suffixes = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
-    var i = 0;
-    double d = bytes.toDouble();
-    while (d >= 1024 && i < suffixes.length - 1) {
-      d /= 1024;
-      i++;
-    }
-    return '${d.toStringAsFixed(1)} ${suffixes[i]}';
+    return FileFormatUtils.formatBytes(
+      bytes,
+      nonPositivePlaceholder: '0 B',
+    );
   }
 
   Map<String, dynamic> toJson() => {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -20,8 +21,11 @@ import '../../services/quick_peek_loader.dart';
 import '../../services/quick_peek_video_service.dart';
 import '../../services/rclone_service.dart';
 import '../../services/thumbnail_service.dart';
+import '../../utils/file_format_utils.dart';
 import '../../utils/url_utils.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_dialogs.dart';
+import '../widgets/cloud_badges.dart';
 import '../widgets/file_thumbnail.dart';
 import '../widgets/share_link_dialog.dart';
 import '../widgets/shared_copy_to_cloud_dialog.dart';
@@ -119,6 +123,7 @@ class _PhotoQuickPeekScreenState extends ConsumerState<PhotoQuickPeekScreen> {
   static const double _filmstripItemWidth = 54.0;
   static const double _dismissThresholdPx = 110.0;
   static const double _dismissVelocityPxPerSec = 650.0;
+  static const int _maxRetainedPageResults = 18;
 
   late final QuickPeekLoader _loader;
   late final bool _ownsLoader;
@@ -127,7 +132,8 @@ class _PhotoQuickPeekScreenState extends ConsumerState<PhotoQuickPeekScreen> {
   final ScrollController _filmstripController = ScrollController();
   final FocusNode _keyboardFocusNode = FocusNode();
 
-  final Map<String, PhotoQuickPeekLoadResult> _results = {};
+  final LinkedHashMap<String, PhotoQuickPeekLoadResult> _results =
+      LinkedHashMap<String, PhotoQuickPeekLoadResult>();
   final Set<String> _upgradingKeys = {};
   final Set<String> _inFlightKeys = {};
   final Map<String, Size> _decodedDimensions = {};
@@ -182,11 +188,57 @@ class _PhotoQuickPeekScreenState extends ConsumerState<PhotoQuickPeekScreen> {
     }
   }
 
+  void _evictResultFromImageCache(PhotoQuickPeekLoadResult? result) {
+    if (result == null) return;
+    if (result.localFile != null) {
+      unawaited(FileImage(result.localFile!).evict());
+    }
+    if (result.bytes != null && result.bytes!.isNotEmpty) {
+      unawaited(MemoryImage(result.bytes!).evict());
+    }
+  }
+
+  void _storePageResult(String key, PhotoQuickPeekLoadResult result) {
+    final previous = _results.remove(key);
+    if (previous != null &&
+        previous.bytes != null &&
+        !identical(previous.bytes, result.bytes)) {
+      unawaited(MemoryImage(previous.bytes!).evict());
+    }
+    _results[key] = result;
+    _pruneRetainedResults();
+  }
+
+  void _pruneRetainedResults() {
+    if (_results.length <= _maxRetainedPageResults) return;
+    final protectedKeys = <String>{};
+    for (var offset = -2; offset <= 2; offset++) {
+      final idx = _currentIndex + offset;
+      if (idx >= 0 && idx < _entries.length) {
+        protectedKeys.add(_entries[idx].stableKey);
+      }
+    }
+    final candidates = _results.keys
+        .where((k) => !protectedKeys.contains(k))
+        .toList(growable: false);
+    for (final evictKey in candidates) {
+      if (_results.length <= _maxRetainedPageResults) break;
+      final removed = _results.remove(evictKey);
+      _evictResultFromImageCache(removed);
+      _pageKeys.remove(evictKey);
+      _videoPageKeys.remove(evictKey);
+    }
+  }
+
   @override
   void dispose() {
     if (_isMobilePlatform) {
       unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     }
+    for (final res in _results.values) {
+      _evictResultFromImageCache(res);
+    }
+    _results.clear();
     _pageController.dispose();
     _filmstripController.dispose();
     _keyboardFocusNode.dispose();
@@ -267,7 +319,7 @@ class _PhotoQuickPeekScreenState extends ConsumerState<PhotoQuickPeekScreen> {
       );
       if (!mounted || loaded == null) return;
       setState(() {
-        _results[key] = loaded;
+        _storePageResult(key, loaded);
       });
     } finally {
       _inFlightKeys.remove(key);
@@ -613,33 +665,13 @@ class _PhotoQuickPeekScreenState extends ConsumerState<PhotoQuickPeekScreen> {
     final entry = _currentEntry;
     if (!entry.canRename || widget.onRenameEntry == null || _isMutating) return;
 
-    final controller = TextEditingController(text: entry.item.name);
-    final newName = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.renameFileTitle),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: InputDecoration(
-            labelText: l10n.newNameLabel,
-            border: const OutlineInputBorder(),
-          ),
-          onSubmitted: (v) => Navigator.of(ctx).pop(v),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(controller.text),
-            child: Text(l10n.rename),
-          ),
-        ],
-      ),
+    final newName = await TextPromptDialog.show(
+      context,
+      title: l10n.renameFileTitle,
+      labelText: l10n.newNameLabel,
+      confirmLabel: l10n.rename,
+      initialText: entry.item.name,
     );
-    controller.dispose();
 
     final trimmed = newName?.trim() ?? '';
     if (!mounted || trimmed.isEmpty || trimmed == entry.item.name) return;
@@ -699,28 +731,14 @@ class _PhotoQuickPeekScreenState extends ConsumerState<PhotoQuickPeekScreen> {
 
     final confirmDelete = ref.read(settingsProvider).confirmDelete;
     if (confirmDelete) {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(l10n.deleteSingleFileTitle),
-          content: Text(l10n.deleteSingleItemPrompt(entry.item.name)),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: Text(l10n.cancel),
-            ),
-            FilledButton(
-              key: const ValueKey('quick_peek_confirm_delete_button'),
-              style: FilledButton.styleFrom(
-                backgroundColor: Theme.of(ctx).colorScheme.error,
-              ),
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: Text(l10n.delete),
-            ),
-          ],
-        ),
+      final confirmed = await DestructiveConfirmDialog.show(
+        context,
+        title: l10n.deleteSingleFileTitle,
+        message: l10n.deleteSingleItemPrompt(entry.item.name),
+        confirmLabel: l10n.delete,
+        confirmButtonKey: const ValueKey('quick_peek_confirm_delete_button'),
       );
-      if (confirmed != true || !mounted) return;
+      if (!confirmed || !mounted) return;
     }
 
     setState(() => _isMutating = true);
@@ -784,8 +802,7 @@ class _PhotoQuickPeekScreenState extends ConsumerState<PhotoQuickPeekScreen> {
     final dims = _decodedDimensions[entry.stableKey];
     final modDate = entry.item.modTime ?? entry.sharedItem?.sharedTime;
     final formattedDate = modDate != null
-        ? '${modDate.year}-${modDate.month.toString().padLeft(2, '0')}-${modDate.day.toString().padLeft(2, '0')} '
-            '${modDate.hour.toString().padLeft(2, '0')}:${modDate.minute.toString().padLeft(2, '0')}'
+        ? FileFormatUtils.formatDateTime(modDate, isoOrder: true)
         : null;
 
     final extLabel = p.extension(entry.item.name).replaceFirst('.', '').toUpperCase();
@@ -874,61 +891,34 @@ class _PhotoQuickPeekScreenState extends ConsumerState<PhotoQuickPeekScreen> {
                   spacing: 6,
                   runSpacing: 6,
                   children: [
-                    Container(
+                    CloudSourceBadge(
+                      label: entry.displaySourceName ?? entry.remote,
+                      color: providerColor,
+                      fontSize: 12,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
                         vertical: 3,
                       ),
-                      decoration: BoxDecoration(
-                        color: providerColor.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        entry.displaySourceName ?? entry.remote,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: providerColor,
-                        ),
-                      ),
                     ),
                     if (entry.isShared)
-                      Container(
+                      SharedRoleBadge(
+                        canWrite: entry.sharedItem?.canWrite ?? false,
+                        tinted: false,
+                        fontSize: 12,
                         padding: const EdgeInsets.symmetric(
                           horizontal: 8,
                           vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colorScheme.surfaceContainerHighest,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          (entry.sharedItem?.canWrite ?? false)
-                              ? l10n.sharedEditorBadge
-                              : l10n.sharedViewerBadge,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: colorScheme.onSurfaceVariant,
-                          ),
                         ),
                       ),
                     if (entry.isCryptVault)
-                      Container(
+                      CloudSourceBadge(
+                        label: l10n.quickPeekVaultBadge,
+                        color: const Color(0xFF00BFA5),
+                        backgroundAlpha: 0.16,
+                        fontSize: 12,
                         padding: const EdgeInsets.symmetric(
                           horizontal: 8,
                           vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF00BFA5).withValues(alpha: 0.16),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          l10n.quickPeekVaultBadge,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF00BFA5),
-                          ),
                         ),
                       ),
                   ],
@@ -2157,16 +2147,7 @@ class _NavArrowButton extends StatelessWidget {
   }
 }
 
-String _formatVideoDuration(Duration d) {
-  final totalSeconds = math.max(0, d.inSeconds);
-  final hours = totalSeconds ~/ 3600;
-  final minutes = (totalSeconds % 3600) ~/ 60;
-  final seconds = totalSeconds % 60;
-  final mm = minutes.toString().padLeft(2, '0');
-  final ss = seconds.toString().padLeft(2, '0');
-  if (hours > 0) return '$hours:$mm:$ss';
-  return '$mm:$ss';
-}
+String _formatVideoDuration(Duration d) => FileFormatUtils.formatDuration(d);
 
 class _QuickPeekVideoPage extends ConsumerStatefulWidget {
   const _QuickPeekVideoPage({

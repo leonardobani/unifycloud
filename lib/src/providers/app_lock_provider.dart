@@ -9,6 +9,7 @@ import 'package:local_auth/local_auth.dart';
 import '../../l10n/l10n_extension.dart';
 import '../services/app_lock_service.dart';
 import '../services/file_opener_service.dart';
+import '../services/rclone_service.dart';
 import 'settings_provider.dart';
 
 /// Structured error types for App Lock authentication.
@@ -189,6 +190,11 @@ class AppLockNotifier extends Notifier<AppLockState>
     if (_disposed || !ref.mounted) return;
     try {
       unawaited(ref.read(fileOpenerServiceProvider).clearVaultPreviews());
+    } catch (_) {}
+    try {
+      unawaited(
+        ref.read(rcloneServiceProvider).stopAllMediaStreams().catchError((_) => 0),
+      );
     } catch (_) {}
   }
 

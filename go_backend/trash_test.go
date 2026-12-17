@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -73,25 +74,42 @@ func TestGoogleDriveTrashListRestoreDeleteEmpty(t *testing.T) {
 			if !strings.Contains(r.URL.Query().Get("q"), "trashed=true") {
 				t.Errorf("expected trashed=true query, got %q", r.URL.Query().Get("q"))
 			}
+			orderBy := r.URL.Query().Get("orderBy")
+			if strings.Contains(orderBy, "trashedTime") {
+				t.Errorf("Google Drive API v3 rejects trashedTime in orderBy with HTTP 400, got %q", orderBy)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if orderBy != "modifiedTime desc,name" {
+				t.Errorf("expected orderBy=modifiedTime desc,name, got %q", orderBy)
+			}
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
 				"files": []map[string]interface{}{
 					{
-						"id":           "trash_file_1",
-						"name":         "Old Budget.xlsx",
-						"mimeType":     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-						"size":         "24576",
-						"modifiedTime": "2026-12-10T10:00:00Z",
-						"trashedTime":  "2026-12-14T12:00:00Z",
+						"id":                "trash_dir_2",
+						"name":              "Archived",
+						"mimeType":          "application/vnd.google-apps.folder",
+						"trashedTime":       "2026-12-13T08:30:00Z",
+						"explicitlyTrashed": true,
+					},
+					{
+						"id":                "trash_child_implicit",
+						"name":              "Nested.txt",
+						"mimeType":          "text/plain",
+						"explicitlyTrashed": false,
+					},
+					{
+						"id":                "trash_file_1",
+						"name":              "Old Budget.xlsx",
+						"mimeType":          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+						"size":              "24576",
+						"modifiedTime":      "2026-12-10T10:00:00Z",
+						"trashedTime":       "2026-12-14T12:00:00Z",
+						"explicitlyTrashed": true,
 						"capabilities": map[string]bool{
 							"canUntrash": true,
 							"canDelete":  true,
 						},
-					},
-					{
-						"id":          "trash_dir_2",
-						"name":        "Archived",
-						"mimeType":    "application/vnd.google-apps.folder",
-						"trashedTime": "2026-12-13T08:30:00Z",
 					},
 				},
 			})
@@ -322,5 +340,82 @@ token = {"access_token":"test-dbx-token","token_type":"bearer","expiry":"2099-01
 
 	if r := EmptyTrashInternal("MyDropbox"); r.Success {
 		t.Fatalf("expected Dropbox EmptyTrashInternal to return error")
+	}
+}
+
+func TestDriveTrashPageCapPreventsSpinLoop(t *testing.T) {
+	pagesRequested := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		pagesRequested++
+		// Every page returns only implicitly-trashed children with nextPageToken set.
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"nextPageToken": fmt.Sprintf("page_%d", pagesRequested+1),
+			"files": []map[string]interface{}{
+				{
+					"id":                fmt.Sprintf("child_%d", pagesRequested),
+					"name":              "child.txt",
+					"mimeType":          "text/plain",
+					"explicitlyTrashed": false,
+				},
+			},
+		})
+	}))
+	defer srv.Close()
+
+	prevBase := driveAPIBaseURL
+	driveAPIBaseURL = srv.URL
+	defer func() { driveAPIBaseURL = prevBase }()
+
+	initTestMemStorage(t, `[MyDriveCap]
+type = drive
+token = {"access_token":"test-token","token_type":"Bearer","expiry":"2099-01-01T00:00:00Z"}
+`)
+
+	listResp := ListTrashInternal("MyDriveCap")
+	if !listResp.Success {
+		t.Fatalf("ListTrashInternal failed: %s", listResp.Error)
+	}
+	res := listResp.Data.(TrashListResponse)
+	if pagesRequested != 10 {
+		t.Fatalf("expected Drive trash page cap of 10, got %d", pagesRequested)
+	}
+	if res.Warning == "" {
+		t.Fatalf("expected truncation warning when Drive trash page cap is hit")
+	}
+}
+
+func TestDropboxTrashTruncationWarning(t *testing.T) {
+	pagesRequested := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		pagesRequested++
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"entries": []map[string]interface{}{
+				{".tag": "file", "name": "active.txt", "path_lower": fmt.Sprintf("/f_%d.txt", pagesRequested)},
+			},
+			"cursor":   fmt.Sprintf("cur_%d", pagesRequested),
+			"has_more": true,
+		})
+	}))
+	defer srv.Close()
+
+	prevBase := dropboxAPIBaseURL
+	dropboxAPIBaseURL = srv.URL
+	defer func() { dropboxAPIBaseURL = prevBase }()
+
+	initTestMemStorage(t, `[MyDropboxCap]
+type = dropbox
+token = {"access_token":"test-dbx-token","token_type":"bearer","expiry":"2099-01-01T00:00:00Z"}
+`)
+
+	listResp := ListTrashInternal("MyDropboxCap")
+	if !listResp.Success {
+		t.Fatalf("ListTrashInternal failed: %s", listResp.Error)
+	}
+	res := listResp.Data.(TrashListResponse)
+	if pagesRequested != 8 {
+		t.Fatalf("expected Dropbox trash scan cap of 8 pages, got %d", pagesRequested)
+	}
+	if res.Warning == "" {
+		t.Fatalf("expected truncation warning when Dropbox has_more remains true")
 	}
 }

@@ -440,11 +440,11 @@ class LocalCloudDocParser {
 
   static String _decodeBasicXmlEntities(String raw) {
     return raw
-        .replaceAll('&amp;', '&')
         .replaceAll('&quot;', '"')
         .replaceAll('&#39;', "'")
         .replaceAll('&lt;', '<')
-        .replaceAll('&gt;', '>');
+        .replaceAll('&gt;', '>')
+        .replaceAll('&amp;', '&');
   }
 }
 
@@ -662,16 +662,24 @@ class LocalCloudDocRegistryNotifier
     await _persist(next);
   }
 
-  /// Looks up a provenance record for [localPath], checking canonical and
-  /// symlink-resolved paths.
-  LocalCloudDocRecord? findForLocalPath(String localPath) {
+  /// Looks up a provenance record for [localPath].
+  ///
+  /// Uses a pure O(1) normalized-path lookup by default so UI menu checks never
+  /// trigger synchronous disk syscalls; pass [resolveSymlinks] = `true` during
+  /// explicit open/registration paths when symlink canonicalization is desired.
+  LocalCloudDocRecord? findForLocalPath(
+    String localPath, {
+    bool resolveSymlinks = false,
+  }) {
     final key = normalizeLocalPath(localPath);
     if (key.isEmpty) return null;
     final exact = state[key];
     if (exact != null) return exact;
-    final resolved = _tryResolveSymlinks(key);
-    if (resolved != null) {
-      return state[resolved];
+    if (resolveSymlinks) {
+      final resolved = _tryResolveSymlinks(key);
+      if (resolved != null) {
+        return state[resolved];
+      }
     }
     return null;
   }
@@ -680,7 +688,7 @@ class LocalCloudDocRegistryNotifier
   Future<void> cacheWebUrl(String localPath, String webUrl) async {
     final cleanUrl = webUrl.trim();
     if (cleanUrl.isEmpty) return;
-    final existing = findForLocalPath(localPath);
+    final existing = findForLocalPath(localPath, resolveSymlinks: true);
     if (existing == null || existing.webUrl == cleanUrl) return;
     final next = Map<String, LocalCloudDocRecord>.from(state);
     next[existing.localPath] = existing.copyWith(

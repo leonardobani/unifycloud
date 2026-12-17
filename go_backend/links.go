@@ -91,15 +91,16 @@ func parseGoogleDriveLink(u *url.URL) (parsedDriveLink, bool) {
 			candidateID = qID
 		}
 	} else if host == "docs.google.com" {
+		// Published-to-web URLs (/d/e/2PACX-...) are not Drive API file IDs.
+		if len(clean) >= 3 && clean[1] == "d" && clean[2] == "e" {
+			return parsedDriveLink{}, false
+		}
 		// /(document|spreadsheets|presentation|drawings|forms)/d/{id}/...
 		if len(clean) >= 3 && clean[1] == "d" {
 			switch clean[0] {
 			case "document", "spreadsheets", "presentation", "drawings", "forms", "file":
 				candidateID = clean[2]
 			}
-		} else if len(clean) >= 4 && clean[1] == "d" && clean[2] == "e" {
-			// Published-to-web URLs (/d/e/2PACX-...) are not Drive API file IDs.
-			return parsedDriveLink{}, false
 		}
 	}
 

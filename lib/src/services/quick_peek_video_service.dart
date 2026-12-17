@@ -121,12 +121,20 @@ class MethodChannelQuickPeekVideoPlatform implements QuickPeekVideoPlatform {
 
   @override
   Stream<Map<String, dynamic>> get events {
-    _broadcastEvents ??= _event.receiveBroadcastStream().map((dynamic raw) {
-      if (raw is Map) {
-        return raw.map((k, v) => MapEntry(k.toString(), v));
-      }
-      return const <String, dynamic>{};
-    }).asBroadcastStream();
+    _broadcastEvents ??= _event
+        .receiveBroadcastStream()
+        .map((dynamic raw) {
+          if (raw is Map) {
+            return raw.map((k, v) => MapEntry(k.toString(), v));
+          }
+          return const <String, dynamic>{};
+        })
+        .asBroadcastStream(
+          onCancel: (sub) {
+            sub.cancel();
+            _broadcastEvents = null;
+          },
+        );
     return _broadcastEvents!;
   }
 
@@ -293,6 +301,7 @@ class QuickPeekVideoController extends ValueNotifier<QuickPeekVideoState> {
       if (!Platform.isAndroid &&
           !Platform.isLinux &&
           platform is MethodChannelQuickPeekVideoPlatform) {
+        _releaseActiveResources();
         value = value.copyWith(
           status: QuickPeekVideoStatus.unavailable,
           sourceLabel: sourceLabel,
@@ -342,6 +351,7 @@ class QuickPeekVideoController extends ValueNotifier<QuickPeekVideoState> {
         });
       }
     } on PlatformException catch (e) {
+      _releaseActiveResources();
       if (_disposed) return;
       if (e.code == 'UNAVAILABLE') {
         value = value.copyWith(
@@ -355,20 +365,44 @@ class QuickPeekVideoController extends ValueNotifier<QuickPeekVideoState> {
         );
       }
     } on MissingPluginException {
+      _releaseActiveResources();
       if (_disposed) return;
       value = value.copyWith(status: QuickPeekVideoStatus.unavailable);
     } on TimeoutException {
+      _releaseActiveResources();
       if (_disposed) return;
       value = value.copyWith(
         status: QuickPeekVideoStatus.error,
         errorMessage: 'Timed out initializing video player',
       );
     } catch (e) {
+      _releaseActiveResources();
       if (_disposed) return;
       value = value.copyWith(
         status: QuickPeekVideoStatus.error,
         errorMessage: e.toString(),
       );
+    }
+  }
+
+  void _releaseActiveResources() {
+    _startupTimer?.cancel();
+    _startupTimer = null;
+    final sub = _eventSub;
+    _eventSub = null;
+    if (sub != null) {
+      unawaited(sub.cancel());
+    }
+    _pendingEvents.clear();
+    final pid = _playerId;
+    _playerId = null;
+    if (pid != null) {
+      unawaited(platform.disposePlayer(pid));
+    }
+    final sid = _streamId;
+    _streamId = null;
+    if (sid != null) {
+      unawaited(rcloneService.stopMediaStream(sid));
     }
   }
 

@@ -731,6 +731,17 @@ class RcloneBindings {
       _EmptyTrashPtr.asFunction<
         ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)
       >();
+
+  ffi.Pointer<ffi.Char> StopAllMediaStreams() {
+    return _StopAllMediaStreams();
+  }
+
+  late final _StopAllMediaStreamsPtr =
+      _lookup<ffi.NativeFunction<ffi.Pointer<ffi.Char> Function()>>(
+        'StopAllMediaStreams',
+      );
+  late final _StopAllMediaStreams =
+      _StopAllMediaStreamsPtr.asFunction<ffi.Pointer<ffi.Char> Function()>();
 }
 
 typedef GoChan = ffi.Pointer<ffi.Void>;

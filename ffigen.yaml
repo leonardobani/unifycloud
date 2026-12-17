@@ -38,6 +38,7 @@ functions:
     - 'ResolveCloudLink'
     - 'StartMediaStream'
     - 'StopMediaStream'
+    - 'StopAllMediaStreams'
     - 'ListTrash'
     - 'RestoreTrashItem'
     - 'DeleteTrashItem'

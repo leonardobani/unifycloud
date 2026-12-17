@@ -6,16 +6,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../models/settings_models.dart';
-import '../../providers/app_lock_provider.dart';
 import '../../providers/settings_provider.dart';
-import '../../services/app_lock_service.dart';
 import '../../services/desktop_autostart_service.dart';
 import '../../services/notification_service.dart';
 import '../screens/settings/settings_section.dart';
 import '../screens/settings/settings_shared_widgets.dart';
 import 'donate_dialog.dart';
 import 'feedback_dialog.dart';
-import 'pin_setup_dialog.dart';
+import 'inline_alert_banner.dart';
 import 'unify_cloud_logo.dart';
 
 /// Outcome returned when [QuickGuideDialog] closes.
@@ -281,172 +279,39 @@ class _QuickGuideDialogState extends ConsumerState<QuickGuideDialog> {
                   l10n: l10n,
                 ),
                 const Divider(height: 1),
-                Padding(
+                QuickPeekMediaTypesSettingRow(
                   key: const ValueKey('quick_guide_quick_peek_row'),
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.preview_outlined,
-                            color: cs.onSurfaceVariant,
-                          ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  l10n.quickPeekViewerTitle,
-                                  style: Theme.of(context).textTheme.bodyLarge,
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  settings.quickPeekEnabledTypes.isEmpty
-                                      ? l10n.quickPeekDisabledSummary
-                                      : l10n.quickPeekViewerDesc,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .bodySmall
-                                      ?.copyWith(color: cs.onSurfaceVariant),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(start: 40),
-                        child: Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          children: [
-                            FilterChip(
-                              key: const ValueKey(
-                                'quick_guide_quick_peek_photos',
-                              ),
-                              avatar:
-                                  const Icon(Icons.photo_outlined, size: 16),
-                              label: Text(l10n.quickPeekTypePhotos),
-                              selected: settings.photoQuickPeekEnabled,
-                              onSelected: (selected) =>
-                                  notifier.toggleQuickPeekMediaType(
-                                QuickPeekMediaType.photos,
-                                selected,
-                              ),
-                            ),
-                            FilterChip(
-                              key: const ValueKey(
-                                'quick_guide_quick_peek_videos',
-                              ),
-                              avatar:
-                                  const Icon(Icons.movie_outlined, size: 16),
-                              label: Text(l10n.quickPeekTypeVideos),
-                              selected: settings.videoQuickPeekEnabled,
-                              onSelected: (selected) =>
-                                  notifier.toggleQuickPeekMediaType(
-                                QuickPeekMediaType.videos,
-                                selected,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
+                  settings: settings,
+                  notifier: notifier,
+                  l10n: l10n,
+                  mutedIcon: true,
+                  photosChipKey: const ValueKey('quick_guide_quick_peek_photos'),
+                  videosChipKey: const ValueKey('quick_guide_quick_peek_videos'),
                 ),
                 const Divider(height: 1),
-                ResponsiveSettingRow(
+                ValueDropdownSettingRow<NativeWebAppMode>(
+                  dropdownKey:
+                      const ValueKey('quick_guide_native_web_app_dropdown'),
                   leadingIcon: Icons.open_in_browser_outlined,
                   title: l10n.openInNativeWebAppsTitle,
-                  subtitle: Text(
-                    nativeWebAppModeDesc(settings.nativeWebAppMode, l10n),
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  controlBuilder: (isCompact) => CompactDropdownWrapper(
-                    isCompact: isCompact,
-                    child: DropdownButton<NativeWebAppMode>(
-                      key: const ValueKey(
-                        'quick_guide_native_web_app_dropdown',
-                      ),
-                      value: settings.nativeWebAppMode,
-                      isExpanded: isCompact,
-                      alignment: isCompact
-                          ? AlignmentDirectional.centerStart
-                          : AlignmentDirectional.centerEnd,
-                      underline: const SizedBox.shrink(),
-                      selectedItemBuilder: (context) =>
-                          buildDropdownSelectedItems(
-                        NativeWebAppMode.values
-                            .map((mode) => nativeWebAppModeLabel(mode, l10n))
-                            .toList(),
-                        isCompact: isCompact,
-                      ),
-                      items: NativeWebAppMode.values
-                          .map(
-                            (mode) => DropdownMenuItem<NativeWebAppMode>(
-                              value: mode,
-                              child: Text(
-                                nativeWebAppModeLabel(mode, l10n),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (val) {
-                        if (val != null) {
-                          notifier.setNativeWebAppMode(val);
-                        }
-                      },
-                    ),
-                  ),
+                  subtitleText:
+                      nativeWebAppModeDesc(settings.nativeWebAppMode, l10n),
+                  value: settings.nativeWebAppMode,
+                  options: NativeWebAppMode.values,
+                  labelOf: (mode) => nativeWebAppModeLabel(mode, l10n),
+                  onChanged: notifier.setNativeWebAppMode,
                 ),
                 const Divider(height: 1),
-                ResponsiveSettingRow(
+                ValueDropdownSettingRow<LongPressAction>(
+                  dropdownKey: const ValueKey('quick_guide_long_press_dropdown'),
                   leadingIcon: Icons.touch_app_outlined,
                   title: l10n.longPressActionTitle,
-                  subtitle: Text(
-                    longPressActionDesc(settings.longPressAction, l10n),
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  controlBuilder: (isCompact) => CompactDropdownWrapper(
-                    isCompact: isCompact,
-                    child: DropdownButton<LongPressAction>(
-                      key: const ValueKey('quick_guide_long_press_dropdown'),
-                      value: settings.longPressAction,
-                      isExpanded: isCompact,
-                      alignment: isCompact
-                          ? AlignmentDirectional.centerStart
-                          : AlignmentDirectional.centerEnd,
-                      underline: const SizedBox.shrink(),
-                      selectedItemBuilder: (context) =>
-                          buildDropdownSelectedItems(
-                        LongPressAction.values
-                            .map((action) => longPressActionLabel(action, l10n))
-                            .toList(),
-                        isCompact: isCompact,
-                      ),
-                      items: LongPressAction.values
-                          .map(
-                            (action) => DropdownMenuItem<LongPressAction>(
-                              value: action,
-                              child: Text(
-                                longPressActionLabel(action, l10n),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (val) {
-                        if (val != null) {
-                          notifier.setLongPressAction(val);
-                        }
-                      },
-                    ),
-                  ),
+                  subtitleText:
+                      longPressActionDesc(settings.longPressAction, l10n),
+                  value: settings.longPressAction,
+                  options: LongPressAction.values,
+                  labelOf: (action) => longPressActionLabel(action, l10n),
+                  onChanged: notifier.setLongPressAction,
                 ),
               ],
             ),
@@ -488,142 +353,35 @@ class _QuickGuideDialogState extends ConsumerState<QuickGuideDialog> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                ResponsiveSettingRow(
-                  leadingIcon: Icons.folder_copy_outlined,
-                  title: l10n.defaultDownloadFolder,
-                  subtitle: Text(
-                    settings.customDownloadPath != null &&
-                            settings.customDownloadPath!.isNotEmpty
-                        ? settings.customDownloadPath!
-                        : l10n.defaultDownloadFolderSystem,
-                    style: TextStyle(
-                      color: settings.customDownloadPath != null
-                          ? cs.primary
-                          : cs.onSurfaceVariant,
-                      fontSize: 12,
-                    ),
-                  ),
-                  onTap: () => showCustomDownloadFolderDialog(
-                    context,
-                    settings,
-                    notifier,
-                    l10n,
-                  ),
-                  controlBuilder: (isCompact) => Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      if (settings.customDownloadPath != null)
-                        IconButton(
-                          icon: const Icon(Icons.restore, size: 20),
-                          tooltip: l10n.restoreDefaultPath,
-                          onPressed: () =>
-                              notifier.setCustomDownloadPath(null),
-                        ),
-                      FilledButton.tonalIcon(
-                        key: const ValueKey(
-                          'quick_guide_download_folder_button',
-                        ),
-                        icon: const Icon(Icons.edit_outlined, size: 16),
-                        label: Text(l10n.change),
-                        onPressed: () => showCustomDownloadFolderDialog(
-                          context,
-                          settings,
-                          notifier,
-                          l10n,
-                        ),
-                      ),
-                    ],
-                  ),
+                DefaultDownloadFolderSettingRow(
+                  settings: settings,
+                  notifier: notifier,
+                  l10n: l10n,
+                  changeButtonKey:
+                      const ValueKey('quick_guide_download_folder_button'),
                 ),
                 const Divider(height: 1),
-                ResponsiveSettingRow(
+                ValueDropdownSettingRow<ThumbnailMode>(
+                  dropdownKey: const ValueKey('quick_guide_thumbnails_dropdown'),
                   leadingIcon: Icons.photo_library_outlined,
                   title: l10n.fileThumbnailsTitle,
-                  subtitle: Text(
-                    thumbnailModeDesc(settings.thumbnailMode, l10n),
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  controlBuilder: (isCompact) => CompactDropdownWrapper(
-                    isCompact: isCompact,
-                    child: DropdownButton<ThumbnailMode>(
-                      key: const ValueKey('quick_guide_thumbnails_dropdown'),
-                      value: settings.thumbnailMode,
-                      isExpanded: isCompact,
-                      alignment: isCompact
-                          ? AlignmentDirectional.centerStart
-                          : AlignmentDirectional.centerEnd,
-                      underline: const SizedBox.shrink(),
-                      selectedItemBuilder: (context) =>
-                          buildDropdownSelectedItems(
-                        ThumbnailMode.values
-                            .map((mode) => thumbnailModeLabel(mode, l10n))
-                            .toList(),
-                        isCompact: isCompact,
-                      ),
-                      items: ThumbnailMode.values
-                          .map(
-                            (mode) => DropdownMenuItem<ThumbnailMode>(
-                              value: mode,
-                              child: Text(
-                                thumbnailModeLabel(mode, l10n),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (val) {
-                        if (val != null) {
-                          notifier.setThumbnailMode(val);
-                        }
-                      },
-                    ),
-                  ),
+                  subtitleText: thumbnailModeDesc(settings.thumbnailMode, l10n),
+                  value: settings.thumbnailMode,
+                  options: ThumbnailMode.values,
+                  labelOf: (mode) => thumbnailModeLabel(mode, l10n),
+                  onChanged: notifier.setThumbnailMode,
                 ),
                 const Divider(height: 1),
-                ResponsiveSettingRow(
+                ValueDropdownSettingRow<NavigationPrefetchMode>(
+                  dropdownKey: const ValueKey('quick_guide_prefetch_dropdown'),
                   leadingIcon: Icons.bolt_outlined,
                   title: l10n.navigationPrefetchTitle,
-                  subtitle: Text(
-                    prefetchModeDesc(settings.navigationPrefetchMode, l10n),
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  controlBuilder: (isCompact) => CompactDropdownWrapper(
-                    isCompact: isCompact,
-                    child: DropdownButton<NavigationPrefetchMode>(
-                      key: const ValueKey('quick_guide_prefetch_dropdown'),
-                      value: settings.navigationPrefetchMode,
-                      isExpanded: isCompact,
-                      alignment: isCompact
-                          ? AlignmentDirectional.centerStart
-                          : AlignmentDirectional.centerEnd,
-                      underline: const SizedBox.shrink(),
-                      selectedItemBuilder: (context) =>
-                          buildDropdownSelectedItems(
-                        NavigationPrefetchMode.values
-                            .map((mode) => prefetchModeLabel(mode, l10n))
-                            .toList(),
-                        isCompact: isCompact,
-                      ),
-                      items: NavigationPrefetchMode.values
-                          .map(
-                            (mode) => DropdownMenuItem<NavigationPrefetchMode>(
-                              value: mode,
-                              child: Text(
-                                prefetchModeLabel(mode, l10n),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (val) {
-                        if (val != null) {
-                          notifier.setNavigationPrefetchMode(val);
-                        }
-                      },
-                    ),
-                  ),
+                  subtitleText:
+                      prefetchModeDesc(settings.navigationPrefetchMode, l10n),
+                  value: settings.navigationPrefetchMode,
+                  options: NavigationPrefetchMode.values,
+                  labelOf: (mode) => prefetchModeLabel(mode, l10n),
+                  onChanged: notifier.setNavigationPrefetchMode,
                 ),
                 const Divider(height: 1),
                 Padding(
@@ -648,33 +406,13 @@ class _QuickGuideDialogState extends ConsumerState<QuickGuideDialog> {
                         ],
                       ),
                       const SizedBox(height: 10),
-                      SizedBox(
-                        width: double.infinity,
-                        child: SegmentedButton<PreviewCacheEvictionMode>(
-                          key: const ValueKey(
-                            'quick_guide_preview_cache_mode_segmented',
-                          ),
-                          segments: [
-                            ButtonSegment<PreviewCacheEvictionMode>(
-                              value: PreviewCacheEvictionMode.time,
-                              icon: const Icon(Icons.schedule_outlined),
-                              label: Text(l10n.previewCacheTriggerTime),
-                            ),
-                            ButtonSegment<PreviewCacheEvictionMode>(
-                              value: PreviewCacheEvictionMode.size,
-                              icon: const Icon(Icons.data_usage_outlined),
-                              label: Text(l10n.previewCacheTriggerSize),
-                            ),
-                          ],
-                          selected: {settings.previewCacheEvictionMode},
-                          onSelectionChanged: (selection) {
-                            if (selection.isNotEmpty) {
-                              notifier.setPreviewCacheEvictionMode(
-                                selection.first,
-                              );
-                            }
-                          },
+                      PreviewCacheModeSegmentedControl(
+                        segmentedKey: const ValueKey(
+                          'quick_guide_preview_cache_mode_segmented',
                         ),
+                        mode: settings.previewCacheEvictionMode,
+                        onChanged: notifier.setPreviewCacheEvictionMode,
+                        l10n: l10n,
                       ),
                       const SizedBox(height: 8),
                       Text(
@@ -724,88 +462,33 @@ class _QuickGuideDialogState extends ConsumerState<QuickGuideDialog> {
           ),
           const SizedBox(height: 14),
           if (permissionGranted)
-            Container(
+            InlineAlertBanner(
               key: const ValueKey('quick_guide_notifications_permission_granted'),
+              tone: AlertBannerTone.success,
+              borderRadius: 12,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: Colors.green.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: Colors.green.withValues(alpha: 0.3),
-                ),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.check_circle_outline_rounded,
-                    color: Colors.green,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      l10n.quickGuideNotificationsPermissionGranted,
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+              message: l10n.quickGuideNotificationsPermissionGranted,
             )
           else
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: cs.primaryContainer.withValues(alpha: 0.45),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: cs.primary.withValues(alpha: 0.25),
+            InlineAlertBanner(
+              icon: Icons.notifications_active_outlined,
+              borderRadius: 12,
+              message: l10n.quickGuideNotificationsPermissionPrompt,
+              actions: [
+                FilledButton.tonalIcon(
+                  key: const ValueKey(
+                    'quick_guide_request_notifications_permission_button',
+                  ),
+                  icon: const Icon(
+                    Icons.notifications_active_outlined,
+                    size: 16,
+                  ),
+                  label: Text(l10n.quickGuideAllowNotifications),
+                  onPressed: _requestingNotificationPermission
+                      ? null
+                      : () => _requestNotificationPermission(force: true),
                 ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        Icons.notifications_active_outlined,
-                        color: cs.primary,
-                        size: 20,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          l10n.quickGuideNotificationsPermissionPrompt,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            height: 1.35,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: FilledButton.tonalIcon(
-                      key: const ValueKey(
-                        'quick_guide_request_notifications_permission_button',
-                      ),
-                      icon: const Icon(
-                        Icons.notifications_active_outlined,
-                        size: 16,
-                      ),
-                      label: Text(l10n.quickGuideAllowNotifications),
-                      onPressed: _requestingNotificationPermission
-                          ? null
-                          : () => _requestNotificationPermission(force: true),
-                    ),
-                  ),
-                ],
-              ),
+              ],
             ),
           const SizedBox(height: 12),
           Card(
@@ -970,9 +653,6 @@ class _QuickGuideDialogState extends ConsumerState<QuickGuideDialog> {
     SettingsNotifier notifier,
     AppLocalizations l10n,
   ) {
-    final appLockService = ref.read(appLockServiceProvider);
-    final lockState = ref.watch(appLockProvider);
-
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
       child: Column(
@@ -1002,144 +682,16 @@ class _QuickGuideDialogState extends ConsumerState<QuickGuideDialog> {
             text: l10n.quickGuideVaultHighlight,
           ),
           const SizedBox(height: 14),
-          Card(
+          const Card(
             margin: EdgeInsets.zero,
-            child: Column(
-              children: [
-                SwitchListTile(
-                  key: const ValueKey('quick_guide_app_lock_switch'),
-                  dense: true,
-                  secondary: Icon(
-                    settings.appLockEnabled
-                        ? Icons.lock_rounded
-                        : Icons.lock_outline_rounded,
-                    color: settings.appLockEnabled ? Colors.green : null,
-                  ),
-                  title: Text(l10n.appLock),
-                  subtitle: Text(
-                    settings.appLockEnabled
-                        ? l10n.appLockActiveSubtitle
-                        : l10n.appLockSubtitle,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  value: settings.appLockEnabled,
-                  onChanged: (enabled) async {
-                    if (enabled) {
-                      await showDialog<bool>(
-                        context: context,
-                        barrierDismissible: false,
-                        builder: (_) => PinSetupDialog(
-                          mode: PinDialogMode.setup,
-                          onSaveNewPin: (pin) async {
-                            await appLockService.savePin(pin);
-                            await notifier.setAppLockEnabled(true);
-                            await ref
-                                .read(appLockProvider.notifier)
-                                .refreshCapabilities();
-                          },
-                        ),
-                      );
-                    } else {
-                      final verified = await showDialog<bool>(
-                        context: context,
-                        barrierDismissible: false,
-                        builder: (_) => PinSetupDialog(
-                          mode: PinDialogMode.verify,
-                          onVerifyOldPin: appLockService.verifyPin,
-                        ),
-                      );
-                      if (verified == true) {
-                        await notifier.setAppLockEnabled(false);
-                        await appLockService.clearPin();
-                        await ref
-                            .read(appLockProvider.notifier)
-                            .refreshCapabilities();
-                      }
-                    }
-                  },
-                ),
-                if (settings.appLockEnabled) ...[
-                  const Divider(height: 1),
-                  SwitchListTile(
-                    key: const ValueKey('quick_guide_biometrics_switch'),
-                    dense: true,
-                    secondary: const Icon(Icons.fingerprint_rounded),
-                    title: Text(l10n.biometricAuth),
-                    subtitle: Text(
-                      lockState.canCheckBiometrics
-                          ? l10n.biometricAuthSubtitle
-                          : l10n.biometricNotAvailable,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    value:
-                        settings.useBiometrics && lockState.canCheckBiometrics,
-                    onChanged: lockState.canCheckBiometrics
-                        ? notifier.setUseBiometrics
-                        : null,
-                  ),
-                  const Divider(height: 1),
-                  ResponsiveSettingRow(
-                    leadingIcon: Icons.timer_outlined,
-                    title: l10n.autoLock,
-                    subtitle: Text(
-                      l10n.autoLockSubtitle,
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                    controlBuilder: (isCompact) => CompactDropdownWrapper(
-                      isCompact: isCompact,
-                      child: DropdownButton<int>(
-                        key: const ValueKey('quick_guide_auto_lock_dropdown'),
-                        value: settings.autoLockTimeoutMinutes,
-                        isExpanded: isCompact,
-                        alignment: isCompact
-                            ? AlignmentDirectional.centerStart
-                            : AlignmentDirectional.centerEnd,
-                        underline: const SizedBox.shrink(),
-                        selectedItemBuilder: (context) =>
-                            buildDropdownSelectedItems(
-                          [
-                            l10n.lockImmediately,
-                            l10n.lockAfter1Minute,
-                            l10n.lockAfter5Minutes,
-                            l10n.lockAfter15Minutes,
-                            l10n.lockAfter30Minutes,
-                          ],
-                          isCompact: isCompact,
-                        ),
-                        items: [
-                          DropdownMenuItem(
-                            value: 0,
-                            child: Text(l10n.lockImmediately),
-                          ),
-                          DropdownMenuItem(
-                            value: 1,
-                            child: Text(l10n.lockAfter1Minute),
-                          ),
-                          DropdownMenuItem(
-                            value: 5,
-                            child: Text(l10n.lockAfter5Minutes),
-                          ),
-                          DropdownMenuItem(
-                            value: 15,
-                            child: Text(l10n.lockAfter15Minutes),
-                          ),
-                          DropdownMenuItem(
-                            value: 30,
-                            child: Text(l10n.lockAfter30Minutes),
-                          ),
-                        ],
-                        onChanged: (val) {
-                          if (val != null) {
-                            notifier.setAutoLockTimeoutMinutes(val);
-                          }
-                        },
-                      ),
-                    ),
-                  ),
-                ],
-              ],
+            child: AppLockControlsGroup(
+              dense: true,
+              showChangePin: false,
+              showStatusSnackbars: false,
+              highlightActiveLockIcon: true,
+              appLockSwitchKey: ValueKey('quick_guide_app_lock_switch'),
+              biometricsSwitchKey: ValueKey('quick_guide_biometrics_switch'),
+              autoLockDropdownKey: ValueKey('quick_guide_auto_lock_dropdown'),
             ),
           ),
         ],

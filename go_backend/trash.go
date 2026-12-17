@@ -47,10 +47,6 @@ type TrashListResponse struct {
 	Warning            string      `json:"warning,omitempty"`
 }
 
-func isTrashRemoteKey(remote string) bool {
-	return strings.HasPrefix(strings.TrimSpace(remote), trashRemotePrefix)
-}
-
 func stripTrashRemotePrefix(remote string) string {
 	trimmed := strings.TrimSpace(remote)
 	if strings.HasPrefix(trimmed, trashRemotePrefix) {
@@ -268,16 +264,22 @@ func listDriveTrashItems(ctx context.Context, mem *MemoryStorage, remote string)
 		return TrashListResponse{}, fmt.Errorf("drive trash auth error: %w", err)
 	}
 
-	const fields = "nextPageToken,files(id,name,mimeType,size,modifiedTime,trashedTime,webViewLink,capabilities(canUntrash,canDelete))"
+	const (
+		fields             = "nextPageToken,files(id,name,mimeType,size,modifiedTime,trashedTime,explicitlyTrashed,webViewLink,capabilities(canUntrash,canDelete))"
+		maxDriveTrashPages = 10
+	)
 	items := make([]TrashItem, 0)
 	pageToken := ""
+	truncated := false
 
-	for len(items) < trashMaxItems {
+	for pageNum := 0; pageNum < maxDriveTrashPages && len(items) < trashMaxItems; pageNum++ {
 		params := url.Values{}
 		params.Set("q", "trashed=true")
 		params.Set("fields", fields)
 		params.Set("pageSize", "100")
-		params.Set("orderBy", "trashedTime desc,name")
+		// Google Drive API v3 does not accept "trashedTime" in orderBy (returns HTTP 400);
+		// use valid server-side ordering and sort by trashedTime locally after fetching.
+		params.Set("orderBy", "modifiedTime desc,name")
 		params.Set("supportsAllDrives", "true")
 		params.Set("includeItemsFromAllDrives", "true")
 		if pageToken != "" {
@@ -305,14 +307,15 @@ func listDriveTrashItems(ctx context.Context, mem *MemoryStorage, remote string)
 		var page struct {
 			NextPageToken string `json:"nextPageToken"`
 			Files         []struct {
-				ID           string `json:"id"`
-				Name         string `json:"name"`
-				MimeType     string `json:"mimeType"`
-				Size         string `json:"size"`
-				ModifiedTime string `json:"modifiedTime"`
-				TrashedTime  string `json:"trashedTime"`
-				WebViewLink  string `json:"webViewLink"`
-				Capabilities *struct {
+				ID                string `json:"id"`
+				Name              string `json:"name"`
+				MimeType          string `json:"mimeType"`
+				Size              string `json:"size"`
+				ModifiedTime      string `json:"modifiedTime"`
+				TrashedTime       string `json:"trashedTime"`
+				ExplicitlyTrashed *bool  `json:"explicitlyTrashed"`
+				WebViewLink       string `json:"webViewLink"`
+				Capabilities      *struct {
 					CanUntrash *bool `json:"canUntrash"`
 					CanDelete  *bool `json:"canDelete"`
 				} `json:"capabilities"`
@@ -325,6 +328,10 @@ func listDriveTrashItems(ctx context.Context, mem *MemoryStorage, remote string)
 		for _, f := range page.Files {
 			if len(items) >= trashMaxItems {
 				break
+			}
+			// Skip children that were only recursively trashed with a parent folder.
+			if f.ExplicitlyTrashed != nil && !*f.ExplicitlyTrashed && strings.TrimSpace(f.TrashedTime) == "" {
+				continue
 			}
 			id := strings.TrimSpace(f.ID)
 			name := strings.TrimSpace(f.Name)
@@ -361,14 +368,39 @@ func listDriveTrashItems(ctx context.Context, mem *MemoryStorage, remote string)
 		}
 
 		if strings.TrimSpace(page.NextPageToken) == "" {
+			pageToken = ""
 			break
 		}
 		pageToken = page.NextPageToken
+	}
+	if pageToken != "" {
+		truncated = true
+	}
+
+	sort.SliceStable(items, func(i, j int) bool {
+		ti := strings.TrimSpace(items[i].TrashedTime)
+		if ti == "" {
+			ti = strings.TrimSpace(items[i].ModTime)
+		}
+		tj := strings.TrimSpace(items[j].TrashedTime)
+		if tj == "" {
+			tj = strings.TrimSpace(items[j].ModTime)
+		}
+		if ti != tj {
+			return ti > tj
+		}
+		return strings.ToLower(items[i].Name) < strings.ToLower(items[j].Name)
+	})
+
+	warning := ""
+	if truncated {
+		warning = fmt.Sprintf("Showing first %d trashed items; additional older trash items were skipped.", len(items))
 	}
 
 	return TrashListResponse{
 		Items:              items,
 		SupportsEmptyTrash: true,
+		Warning:            warning,
 	}, nil
 }
 
@@ -775,11 +807,13 @@ func listDropboxTrashItems(ctx context.Context, mem *MemoryStorage, remote strin
 		HasMore bool       `json:"has_more"`
 	}
 
+	const maxDropboxTrashPages = 8
 	activePaths := make(map[string]struct{})
 	deletedByPath := make(map[string]dbxEntry)
 	cursor := ""
+	hasMoreAfterScan := false
 
-	for pageNum := 0; pageNum < 4; pageNum++ {
+	for pageNum := 0; pageNum < maxDropboxTrashPages; pageNum++ {
 		var (
 			rawBody []byte
 			status  int
@@ -835,8 +869,10 @@ func listDropboxTrashItems(ctx context.Context, mem *MemoryStorage, remote strin
 		}
 
 		if !page.HasMore || strings.TrimSpace(page.Cursor) == "" || len(deletedByPath) >= trashMaxItems {
+			hasMoreAfterScan = page.HasMore
 			break
 		}
+		hasMoreAfterScan = page.HasMore
 		cursor = page.Cursor
 	}
 
@@ -873,9 +909,15 @@ func listDropboxTrashItems(ctx context.Context, mem *MemoryStorage, remote strin
 		return strings.ToLower(items[i].Name) < strings.ToLower(items[j].Name)
 	})
 
+	warning := ""
+	if hasMoreAfterScan {
+		warning = "Dropbox Trash scan reached its page limit; some older deleted files may not be shown."
+	}
+
 	return TrashListResponse{
 		Items:              items,
 		SupportsEmptyTrash: false,
+		Warning:            warning,
 	}, nil
 }
 

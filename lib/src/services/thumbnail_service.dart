@@ -1041,17 +1041,6 @@ class ThumbnailService {
     _cachedMeteredAt = null;
   }
 
-  /// Clears both RAM and disk thumbnail caches.
-  Future<void> clearAllCaches() async {
-    clearMemoryCache();
-    try {
-      final root = await _getThumbnailCacheRoot();
-      if (await root.exists()) {
-        await root.delete(recursive: true);
-      }
-    } catch (_) {}
-  }
-
   /// Removes all cached RAM and disk thumbnails belonging to [remote]
   /// (and its virtual `__uc_shared__:` companion if present).
   Future<void> invalidateRemote(String remote) async {

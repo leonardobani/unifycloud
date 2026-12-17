@@ -303,3 +303,16 @@ func TestResolveCloudLink_NextcloudHostMatchAndSecurityRejection(t *testing.T) {
 		t.Fatalf("expected unsupported_url for foreign host, got %+v", badRes)
 	}
 }
+
+func TestParseGoogleDriveLink_RejectsPublishedToWebUrls(t *testing.T) {
+	pubURL, _ := url.Parse("https://docs.google.com/document/d/e/2PACX-1vSomePublishedToken123456/pub")
+	if parsed, ok := parseGoogleDriveLink(pubURL); ok {
+		t.Fatalf("expected published-to-web Google Docs URL to be rejected, got %+v", parsed)
+	}
+
+	normalURL, _ := url.Parse("https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit")
+	parsed, ok := parseGoogleDriveLink(normalURL)
+	if !ok || parsed.fileID != "1AbCdEfGhIjKlMnOpQrStUvWxYz" {
+		t.Fatalf("expected normal Google Docs URL to parse ID, got ok=%v parsed=%+v", ok, parsed)
+	}
+}

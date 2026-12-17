@@ -405,6 +405,10 @@ void UploadSampleToTexture(QuickPeekLinuxBridge* bridge,
   bridge->gst.mini_object_unref(sample);
 }
 
+void StartFrameTimer(QuickPeekLinuxBridge* bridge, LinuxVideoPlayer* player);
+void StopFrameTimer(LinuxVideoPlayer* player);
+void StopStatusTimer(LinuxVideoPlayer* player);
+
 void PollGStreamerBus(QuickPeekLinuxBridge* bridge, LinuxVideoPlayer* player) {
   if (!bridge || !player || !player->bus || !bridge->gst.available ||
       player->failed) {
@@ -426,6 +430,8 @@ void PollGStreamerBus(QuickPeekLinuxBridge* bridge, LinuxVideoPlayer* player) {
     player->failed = true;
     player->playing = false;
     player->last_error = err_text;
+    StopFrameTimer(player);
+    StopStatusTimer(player);
     bridge->gst.element_set_state(player->playbin, kGstStateNull);
     EmitVideoEvent(bridge, player, "error", err_text.c_str());
     return;
@@ -442,9 +448,11 @@ void PollGStreamerBus(QuickPeekLinuxBridge* bridge, LinuxVideoPlayer* player) {
           kGstSeekTypeNone, -1);
       bridge->gst.element_set_state(player->playbin, kGstStatePlaying);
       player->playing = true;
+      StartFrameTimer(bridge, player);
       EmitVideoEvent(bridge, player, "playing");
     } else {
       player->playing = false;
+      StopFrameTimer(player);
       bridge->gst.element_set_state(player->playbin, kGstStatePaused);
       EmitVideoEvent(bridge, player, "completed");
     }
@@ -480,6 +488,9 @@ void PollGStreamerBus(QuickPeekLinuxBridge* bridge, LinuxVideoPlayer* player) {
       player->ready_emitted = true;
       EmitVideoEvent(bridge, player, player->playing ? "playing" : "ready");
     }
+    if (!player->playing) {
+      StopFrameTimer(player);
+    }
   }
 }
 
@@ -492,6 +503,29 @@ void DeleteTimerCtx(gpointer user_data) {
   delete static_cast<TimerCtx*>(user_data);
 }
 
+gboolean OnVideoFrameTick(gpointer user_data);
+
+void StartFrameTimer(QuickPeekLinuxBridge* bridge, LinuxVideoPlayer* player) {
+  if (!player || player->failed || player->frame_timer_id != 0) return;
+  player->frame_timer_id = g_timeout_add_full(
+      G_PRIORITY_DEFAULT, 16, OnVideoFrameTick,
+      new TimerCtx{bridge, player->id}, DeleteTimerCtx);
+}
+
+void StopFrameTimer(LinuxVideoPlayer* player) {
+  if (!player || player->frame_timer_id == 0) return;
+  const guint id = player->frame_timer_id;
+  player->frame_timer_id = 0;
+  g_source_remove(id);
+}
+
+void StopStatusTimer(LinuxVideoPlayer* player) {
+  if (!player || player->status_timer_id == 0) return;
+  const guint id = player->status_timer_id;
+  player->status_timer_id = 0;
+  g_source_remove(id);
+}
+
 gboolean OnVideoFrameTick(gpointer user_data) {
   auto* ctx = static_cast<TimerCtx*>(user_data);
   auto it = ctx->bridge->players.find(ctx->player_id);
@@ -500,11 +534,15 @@ gboolean OnVideoFrameTick(gpointer user_data) {
   }
   auto* player = it->second.get();
   if (!player->appsink || !ctx->bridge->gst.available || player->failed) {
-    return G_SOURCE_CONTINUE;
+    player->frame_timer_id = 0;
+    return G_SOURCE_REMOVE;
   }
 
   PollGStreamerBus(ctx->bridge, player);
-  if (player->failed) return G_SOURCE_CONTINUE;
+  if (player->failed || (!player->playing && player->ready_emitted)) {
+    player->frame_timer_id = 0;
+    return G_SOURCE_REMOVE;
+  }
 
   // Drain to the latest queued sample so high-fps videos never fall behind.
   void* latest = nullptr;
@@ -531,9 +569,16 @@ gboolean OnVideoStatusTick(gpointer user_data) {
     return G_SOURCE_REMOVE;
   }
   auto* player = it->second.get();
+  if (player->failed) {
+    player->status_timer_id = 0;
+    return G_SOURCE_REMOVE;
+  }
   PollGStreamerBus(ctx->bridge, player);
-  if (player->playing && !player->failed && !player->buffering &&
-      player->ready_emitted) {
+  if (player->failed) {
+    player->status_timer_id = 0;
+    return G_SOURCE_REMOVE;
+  }
+  if (player->playing && !player->buffering && player->ready_emitted) {
     EmitVideoEvent(ctx->bridge, player, "playing");
   }
   return G_SOURCE_CONTINUE;
@@ -695,9 +740,7 @@ void HandleVideoMethodCall(FlMethodChannel*,
 
     const int pid = player->id;
     const int64_t tid = player->texture_id;
-    player->frame_timer_id = g_timeout_add_full(
-        G_PRIORITY_DEFAULT, 16, OnVideoFrameTick, new TimerCtx{bridge, pid},
-        DeleteTimerCtx);
+    StartFrameTimer(bridge, player.get());
     player->status_timer_id = g_timeout_add_full(
         G_PRIORITY_DEFAULT, 250, OnVideoStatusTick, new TimerCtx{bridge, pid},
         DeleteTimerCtx);
@@ -731,6 +774,7 @@ void HandleVideoMethodCall(FlMethodChannel*,
 
   if (g_strcmp0(method, "play") == 0) {
     player->playing = true;
+    StartFrameTimer(bridge, player);
     bridge->gst.element_set_state(player->playbin, kGstStatePlaying);
     EmitVideoEvent(bridge, player, "playing");
     fl_method_call_respond_success(method_call, nullptr, &resp_err);
@@ -738,6 +782,7 @@ void HandleVideoMethodCall(FlMethodChannel*,
   }
   if (g_strcmp0(method, "pause") == 0) {
     player->playing = false;
+    StopFrameTimer(player);
     bridge->gst.element_set_state(player->playbin, kGstStatePaused);
     EmitVideoEvent(bridge, player, "paused");
     fl_method_call_respond_success(method_call, nullptr, &resp_err);
@@ -754,6 +799,9 @@ void HandleVideoMethodCall(FlMethodChannel*,
         player->playbin, player->rate, kGstFormatTime,
         kGstSeekFlagFlush | kGstSeekFlagKeyUnit, kGstSeekTypeSet,
         pos_ms * kGstNsecondPerMsecond, kGstSeekTypeNone, -1);
+    if (player->playing) {
+      StartFrameTimer(bridge, player);
+    }
     EmitVideoEvent(bridge, player, player->playing ? "playing" : "paused");
     fl_method_call_respond_success(method_call, nullptr, &resp_err);
     return;

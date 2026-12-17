@@ -516,6 +516,7 @@ func InitRcloneInternal(configPath string) Response {
 	cfg := strings.TrimSpace(configPath)
 	cache.Clear()
 	clearOAuthClientCache()
+	globalMediaStreams.stopAllSessions()
 	cleanupStaleSharedStagingFiles()
 	if cfg != "" {
 		memStorageMu.Lock()
@@ -545,6 +546,7 @@ func LoadConfigInMemoryInternal(content string) Response {
 	}
 	cache.Clear()
 	clearOAuthClientCache()
+	globalMediaStreams.stopAllSessions()
 
 	return ResponseSuccess(map[string]interface{}{
 		"message": "Config loaded into memory successfully",
@@ -626,6 +628,8 @@ func SetRemoteConfigInternal(remoteName, remoteType, optionsJson string) Respons
 	opts["type"] = rType
 	mem.ReplaceSection(rName, opts)
 	cache.ClearConfig(rName)
+	clearOAuthClientCache()
+	globalMediaStreams.stopSessionsForRemote(rName)
 
 	return ResponseSuccess(map[string]string{
 		"message": "Remote configured successfully",
@@ -643,6 +647,8 @@ func DeleteRemoteInternal(remoteName string) Response {
 		mem.DeleteSection(rName)
 	}
 	cache.ClearConfig(rName)
+	clearOAuthClientCache()
+	globalMediaStreams.stopSessionsForRemote(rName)
 	return ResponseSuccess(map[string]string{
 		"message": "Remote deleted from config",
 		"remote":  rName,
@@ -3046,6 +3052,13 @@ func StopMediaStream(streamId *C.char) *C.char {
 	}
 	return safeCResponse(func() Response {
 		return StopMediaStreamInternal(id)
+	})
+}
+
+//export StopAllMediaStreams
+func StopAllMediaStreams() *C.char {
+	return safeCResponse(func() Response {
+		return StopAllMediaStreamsInternal()
 	})
 }
 

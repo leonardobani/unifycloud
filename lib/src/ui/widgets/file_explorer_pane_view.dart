@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../l10n/l10n_extension.dart';
-import '../../models/cloud_error.dart';
 import '../../models/cloud_models.dart';
 import '../../models/device_mount.dart';
 import '../../models/drive_section.dart';
@@ -27,17 +26,21 @@ import '../../services/file_opener_service.dart';
 import '../../services/rclone_service.dart';
 import '../../services/storage_permission_service.dart';
 import '../../services/thumbnail_service.dart';
+import '../../utils/file_format_utils.dart';
 import '../../utils/url_utils.dart';
 import '../screens/photo_quick_peek_screen.dart';
 import '../theme/app_theme.dart';
 import 'adaptive_draggable.dart';
+import 'app_dialogs.dart';
 import 'breadcrumbs_bar.dart';
+import 'cloud_badges.dart';
 import 'drive_section_switcher.dart';
-import 'expandable_error_box.dart';
+import 'explorer_state_views.dart';
 import 'file_context_menu.dart';
 import 'file_thumbnail.dart';
 import 'file_type_icon.dart';
 import 'global_search_view.dart';
+import 'inline_alert_banner.dart';
 import 'share_link_dialog.dart';
 import 'shared_copy_to_cloud_dialog.dart';
 
@@ -101,38 +104,17 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
     }
   }
 
-  String _formatBytes(int bytes) {
-    if (bytes <= 0) return '--';
-    const suffixes = ['B', 'KB', 'MB', 'GB', 'TB'];
-    var i = 0;
-    double d = bytes.toDouble();
-    while (d >= 1024 && i < suffixes.length - 1) {
-      d /= 1024;
-      i++;
-    }
-    return '${d.toStringAsFixed(1)} ${suffixes[i]}';
-  }
+  String _formatBytes(int bytes) => FileFormatUtils.formatBytes(bytes);
 
-  String _formatDate(DateTime? dt) {
-    if (dt == null) return '--';
-    final local = dt.toLocal();
-    final d = local.day.toString().padLeft(2, '0');
-    final m = local.month.toString().padLeft(2, '0');
-    final y = local.year;
-    final h = local.hour.toString().padLeft(2, '0');
-    final min = local.minute.toString().padLeft(2, '0');
-    return '$d/$m/$y $h:$min';
-  }
+  String _formatDate(DateTime? dt) => FileFormatUtils.formatDateTime(dt);
 
   void _showNewFolderDialog() async {
     final l10n = context.l10n;
-    final folderName = await showDialog<String>(
-      context: context,
-      builder: (ctx) => _TextPromptDialog(
-        title: l10n.newFolder,
-        labelText: l10n.folderName,
-        confirmLabel: l10n.create,
-      ),
+    final folderName = await TextPromptDialog.show(
+      context,
+      title: l10n.newFolder,
+      labelText: l10n.folderName,
+      confirmLabel: l10n.create,
     );
 
     if (!mounted || folderName == null) return;
@@ -319,35 +301,18 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
     bool shouldDelete = true;
 
     if (confirmDelete) {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(
-            items.length == 1
-                ? (items.first.isDir
-                    ? l10n.deleteSingleFolderTitle
-                    : l10n.deleteSingleFileTitle)
-                : l10n.deleteItemsConfirmTitle(items.length),
-          ),
-          content: Text(
-            items.length == 1
-                ? l10n.deleteSingleItemPrompt(items.first.name)
-                : l10n.deleteItemsConfirmPrompt(items.length),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: Text(l10n.cancel),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: Colors.red),
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: Text(l10n.delete),
-            ),
-          ],
-        ),
+      shouldDelete = await DestructiveConfirmDialog.show(
+        context,
+        title: items.length == 1
+            ? (items.first.isDir
+                ? l10n.deleteSingleFolderTitle
+                : l10n.deleteSingleFileTitle)
+            : l10n.deleteItemsConfirmTitle(items.length),
+        message: items.length == 1
+            ? l10n.deleteSingleItemPrompt(items.first.name)
+            : l10n.deleteItemsConfirmPrompt(items.length),
+        confirmLabel: l10n.delete,
       );
-      shouldDelete = confirmed == true;
     }
 
     if (shouldDelete && mounted) {
@@ -1869,41 +1834,12 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
 
   Widget _buildTrashWarningBanner(BuildContext context, String warning) {
     final l10n = context.l10n;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.amber.withValues(alpha: 0.14),
-        border: Border(
-          bottom: BorderSide(
-            color: Theme.of(context).dividerColor.withValues(alpha: 0.12),
-          ),
-        ),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.info_outline, color: Colors.amber, size: 18),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              warning,
-              style: const TextStyle(fontSize: 12),
-              maxLines: 4,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          IconButton(
-            tooltip: l10n.close,
-            icon: const Icon(Icons.close, size: 16),
-            visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints.tightFor(width: 28, height: 28),
-            padding: EdgeInsets.zero,
-            onPressed: () {
-              ref.read(widget.provider.notifier).dismissTrashWarning();
-            },
-          ),
-        ],
-      ),
+    return DismissibleWarningBanner(
+      message: warning,
+      dismissTooltip: l10n.close,
+      onDismiss: () {
+        ref.read(widget.provider.notifier).dismissTrashWarning();
+      },
     );
   }
 
@@ -1988,25 +1924,13 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
 
   Future<void> _handleDeleteTrashItemPermanently(TrashItem item) async {
     final l10n = context.l10n;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.trashDeleteConfirmTitle),
-        content: Text(l10n.trashDeleteConfirmPrompt(item.name)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(l10n.deletePermanently),
-          ),
-        ],
-      ),
+    final confirmed = await DestructiveConfirmDialog.show(
+      context,
+      title: l10n.trashDeleteConfirmTitle,
+      message: l10n.trashDeleteConfirmPrompt(item.name),
+      confirmLabel: l10n.deletePermanently,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
 
     final messenger = ScaffoldMessenger.of(context);
     try {
@@ -2038,25 +1962,13 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
   Future<void> _handleEmptyTrash(FileExplorerState state) async {
     final l10n = context.l10n;
     final baseRemote = state.baseRemoteName ?? '';
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.trashEmptyConfirmTitle),
-        content: Text(l10n.trashEmptyConfirmPrompt(baseRemote)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.red),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(l10n.trashEmptyButton),
-          ),
-        ],
-      ),
+    final confirmed = await DestructiveConfirmDialog.show(
+      context,
+      title: l10n.trashEmptyConfirmTitle,
+      message: l10n.trashEmptyConfirmPrompt(baseRemote),
+      confirmLabel: l10n.trashEmptyButton,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
 
     final messenger = ScaffoldMessenger.of(context);
     try {
@@ -2151,103 +2063,27 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
     final baseRemote = state.trashBaseRemote ?? state.baseRemoteName ?? '';
 
     if (state.isLoading && state.trashItems.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const CircularProgressIndicator(),
-            const SizedBox(height: 16),
-            Text(
-              l10n.loadingFilesFromRemote(baseRemote),
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: colorScheme.onSurface,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              l10n.readingDirectory,
-              style: TextStyle(
-                fontSize: 12,
-                color: colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
+      return ExplorerLoadingView(
+        title: l10n.loadingFilesFromRemote(baseRemote),
+        subtitle: l10n.readingDirectory,
       );
     }
 
     if (state.error != null) {
-      final errorType = CloudErrorType.fromError(state.error);
-      final isAuth = errorType == CloudErrorType.authExpired;
-      final accentColor = isAuth ? Colors.orange : Colors.red;
-
-      return Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24.0),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 64,
-                height: 64,
-                decoration: BoxDecoration(
-                  color: accentColor.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(errorType.icon, size: 32, color: accentColor),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                errorType.localizedMessage(l10n),
-                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 12),
-              ExpandableErrorBox(
-                error: state.error.toString(),
-                accentColor: accentColor,
-              ),
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                onPressed: () => ref.read(widget.provider.notifier).refresh(),
-                icon: const Icon(Icons.refresh, size: 18),
-                label: Text(l10n.retry),
-              ),
-            ],
-          ),
-        ),
+      return CloudErrorRetryView(
+        error: state.error!,
+        onRetry: () => ref.read(widget.provider.notifier).refresh(),
       );
     }
 
     final items = state.displayTrashItems;
     if (items.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(24, 24, 24, 24 + bottomPadding),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                Icons.delete_outline_rounded,
-                size: 56,
-                color: colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                state.searchQuery.isNotEmpty
-                    ? l10n.noMatchingResults(state.searchQuery)
-                    : l10n.trashEmptyMessage,
-                style: TextStyle(
-                  fontSize: 15,
-                  color: colorScheme.onSurfaceVariant,
-                ),
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ),
-        ),
+      return EmptyStateView(
+        icon: Icons.delete_outline_rounded,
+        title: state.searchQuery.isNotEmpty
+            ? l10n.noMatchingResults(state.searchQuery)
+            : l10n.trashEmptyMessage,
+        padding: EdgeInsets.fromLTRB(24, 24, 24, 24 + bottomPadding),
       );
     }
 
@@ -2408,105 +2244,27 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
     final colorScheme = Theme.of(context).colorScheme;
 
     if (state.currentRemote == null) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.cloud_off,
-              size: 56,
-              color: colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              l10n.noCloudSelectedTitle,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              l10n.noCloudSelectedSubtitle,
-              style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 13),
-            ),
-          ],
-        ),
+      return EmptyStateView(
+        icon: Icons.cloud_off,
+        title: l10n.noCloudSelectedTitle,
+        subtitle: l10n.noCloudSelectedSubtitle,
+        boldTitle: true,
       );
     }
 
     if (state.isLoading && state.items.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const CircularProgressIndicator(),
-            const SizedBox(height: 16),
-            Text(
-              state.currentPath.isEmpty
-                  ? l10n.loadingFilesFromRemote(state.currentRemote!)
-                  : l10n.loadingFolder(p.basename(state.currentPath)),
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: colorScheme.onSurface,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              l10n.readingDirectory,
-              style: TextStyle(
-                fontSize: 12,
-                color: colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
+      return ExplorerLoadingView(
+        title: state.currentPath.isEmpty
+            ? l10n.loadingFilesFromRemote(state.currentRemote!)
+            : l10n.loadingFolder(p.basename(state.currentPath)),
+        subtitle: l10n.readingDirectory,
       );
     }
 
     if (state.error != null) {
-      final errorType = CloudErrorType.fromError(state.error);
-      final isAuth = errorType == CloudErrorType.authExpired;
-      final accentColor = isAuth ? Colors.orange : Colors.red;
-
-      return Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24.0),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 64,
-                height: 64,
-                decoration: BoxDecoration(
-                  color: accentColor.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  errorType.icon,
-                  size: 32,
-                  color: accentColor,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                errorType.localizedMessage(l10n),
-                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 12),
-              ExpandableErrorBox(
-                error: state.error.toString(),
-                accentColor: accentColor,
-              ),
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                onPressed: () =>
-                    ref.read(widget.provider.notifier).refresh(),
-                icon: const Icon(Icons.refresh, size: 18),
-                label: Text(l10n.retry),
-              ),
-            ],
-          ),
-        ),
+      return CloudErrorRetryView(
+        error: state.error!,
+        onRetry: () => ref.read(widget.provider.notifier).refresh(),
       );
     }
 
@@ -2515,24 +2273,11 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
         state.isSelectionMode ? state.selectedItems : const <CloudItem>[];
 
     if (items.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.folder_open_outlined,
-              size: 56,
-              color: colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              state.searchQuery.isNotEmpty
-                  ? l10n.noMatchingResults(state.searchQuery)
-                  : l10n.emptyFolder,
-              style: TextStyle(fontSize: 15, color: colorScheme.onSurfaceVariant),
-            ),
-          ],
-        ),
+      return EmptyStateView(
+        icon: Icons.folder_open_outlined,
+        title: state.searchQuery.isNotEmpty
+            ? l10n.noMatchingResults(state.searchQuery)
+            : l10n.emptyFolder,
       );
     }
 
@@ -2932,44 +2677,45 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
     FileExplorerState state,
   ) {
     final l10n = context.l10n;
-    final currentRemote = state.currentRemote ?? '';
-    final isPinned = currentRemote.isNotEmpty &&
-        ref.read(favoritesProvider.notifier).isPinned(
-              currentRemote,
-              item.path,
-              currentPath: state.currentPath,
-            );
-    final oppositeState = widget.oppositeProvider != null
-        ? ref.read(widget.oppositeProvider!)
-        : null;
-    final hasOppositeRemote = oppositeState?.currentRemote != null &&
-        oppositeState!.currentRemote!.trim().isNotEmpty &&
-        !oppositeState.isSharedMode;
-    final opener = ref.read(fileOpenerServiceProvider);
-    final settings = ref.read(settingsProvider);
-    final isLocal = opener.isLocalRemote(currentRemote);
-    final currentRemoteType = opener.resolveRemoteType(currentRemote);
-    final isWebAppEligible = !item.isDir &&
-        (isLocal
-            ? opener.isLocalWebAppCandidate(
-                remote: currentRemote,
-                item: item,
-                currentPath: state.currentPath,
-              )
-            : FileOpenerService.isNativeWebAppEligible(
-                remoteType: currentRemoteType,
-                item: item,
-              ));
-    final openWebByDefault = isLocal
-        ? settings.openLocalInNativeWebApps
-        : settings.openInNativeWebApps;
-
     return PopupMenuButton<String>(
       icon: const Icon(Icons.more_vert, size: 18),
       tooltip: l10n.optionsForItem(item.name),
       onSelected: (action) =>
           _handleItemAction(context, ref, item, state, action),
-      itemBuilder: (context) => [
+      itemBuilder: (context) {
+        final currentRemote = state.currentRemote ?? '';
+        final isPinned = currentRemote.isNotEmpty &&
+            ref.read(favoritesProvider.notifier).isPinned(
+                  currentRemote,
+                  item.path,
+                  currentPath: state.currentPath,
+                );
+        final oppositeState = widget.oppositeProvider != null
+            ? ref.read(widget.oppositeProvider!)
+            : null;
+        final hasOppositeRemote = oppositeState?.currentRemote != null &&
+            oppositeState!.currentRemote!.trim().isNotEmpty &&
+            !oppositeState.isSharedMode;
+        final opener = ref.read(fileOpenerServiceProvider);
+        final settings = ref.read(settingsProvider);
+        final isLocal = opener.isLocalRemote(currentRemote);
+        final currentRemoteType = opener.resolveRemoteType(currentRemote);
+        final isWebAppEligible = !item.isDir &&
+            (isLocal
+                ? opener.isLocalWebAppCandidate(
+                    remote: currentRemote,
+                    item: item,
+                    currentPath: state.currentPath,
+                  )
+                : FileOpenerService.isNativeWebAppEligible(
+                    remoteType: currentRemoteType,
+                    item: item,
+                  ));
+        final openWebByDefault = isLocal
+            ? settings.openLocalInNativeWebApps
+            : settings.openInNativeWebApps;
+
+        return [
         PopupMenuItem(
           value: 'select',
           child: ListTile(
@@ -3127,7 +2873,8 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
             contentPadding: EdgeInsets.zero,
           ),
         ),
-      ],
+        ];
+      },
     );
   }
 
@@ -3268,14 +3015,12 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
           SnackBar(content: Text(l10n.itemCutToClipboard(item.name))),
         );
       case 'rename':
-        final renamed = await showDialog<String>(
-          context: context,
-          builder: (ctx) => _TextPromptDialog(
-            title: item.isDir ? l10n.renameFolderTitle : l10n.renameFileTitle,
-            labelText: l10n.newNameLabel,
-            confirmLabel: l10n.rename,
-            initialText: item.name,
-          ),
+        final renamed = await TextPromptDialog.show(
+          context,
+          title: item.isDir ? l10n.renameFolderTitle : l10n.renameFileTitle,
+          labelText: l10n.newNameLabel,
+          confirmLabel: l10n.rename,
+          initialText: item.name,
         );
         if (!mounted || renamed == null) return;
         final trimmed = renamed.trim();
@@ -3322,106 +3067,28 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
     final sharedTitle = l10n.sharedRemoteTitle(baseRemote);
 
     if (state.isLoading && state.sharedItems.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const CircularProgressIndicator(),
-            const SizedBox(height: 16),
-            Text(
-              state.sharedBreadcrumbs.isEmpty
-                  ? l10n.loadingFilesFromRemote(sharedTitle)
-                  : l10n.loadingFolder(state.sharedBreadcrumbs.last.label),
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: colorScheme.onSurface,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              l10n.readingDirectory,
-              style: TextStyle(
-                fontSize: 12,
-                color: colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
+      return ExplorerLoadingView(
+        title: state.sharedBreadcrumbs.isEmpty
+            ? l10n.loadingFilesFromRemote(sharedTitle)
+            : l10n.loadingFolder(state.sharedBreadcrumbs.last.label),
+        subtitle: l10n.readingDirectory,
       );
     }
 
     if (state.error != null) {
-      final errorType = CloudErrorType.fromError(state.error);
-      final isAuth = errorType == CloudErrorType.authExpired;
-      final accentColor = isAuth ? Colors.orange : Colors.red;
-
-      return Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24.0),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 64,
-                height: 64,
-                decoration: BoxDecoration(
-                  color: accentColor.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(errorType.icon, size: 32, color: accentColor),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                errorType.localizedMessage(l10n),
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 12),
-              ExpandableErrorBox(
-                error: state.error.toString(),
-                accentColor: accentColor,
-              ),
-              const SizedBox(height: 16),
-              FilledButton.icon(
-                onPressed: () =>
-                    ref.read(widget.provider.notifier).refresh(),
-                icon: const Icon(Icons.refresh, size: 18),
-                label: Text(l10n.retry),
-              ),
-            ],
-          ),
-        ),
+      return CloudErrorRetryView(
+        error: state.error!,
+        onRetry: () => ref.read(widget.provider.notifier).refresh(),
       );
     }
 
     final items = state.displaySharedItems;
     if (items.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.people_outline,
-              size: 56,
-              color: colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              state.searchQuery.isNotEmpty
-                  ? l10n.noMatchingResults(state.searchQuery)
-                  : l10n.sharedEmptyFolder,
-              style: TextStyle(
-                fontSize: 15,
-                color: colorScheme.onSurfaceVariant,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
+      return EmptyStateView(
+        icon: Icons.people_outline,
+        title: state.searchQuery.isNotEmpty
+            ? l10n.noMatchingResults(state.searchQuery)
+            : l10n.sharedEmptyFolder,
       );
     }
 
@@ -3870,24 +3537,7 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
   }
 
   Widget _buildSharedRoleChip(BuildContext context, bool canWrite) {
-    final l10n = context.l10n;
-    final colorScheme = Theme.of(context).colorScheme;
-    final color = canWrite ? colorScheme.primary : colorScheme.onSurfaceVariant;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Text(
-        canWrite ? l10n.sharedEditorBadge : l10n.sharedViewerBadge,
-        style: TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.w600,
-          color: color,
-        ),
-      ),
-    );
+    return SharedRoleBadge(canWrite: canWrite);
   }
 
   List<PopupMenuEntry<String>> _buildSharedMenuItems(
@@ -4306,66 +3956,6 @@ class _FolderHoverPrefetchRegionState
       },
       onExit: (_) => _cancelTimer(),
       child: widget.child,
-    );
-  }
-}
-
-/// Reusable text-input dialog that owns and properly disposes its
-/// [TextEditingController].
-class _TextPromptDialog extends StatefulWidget {
-  const _TextPromptDialog({
-    required this.title,
-    required this.labelText,
-    required this.confirmLabel,
-    this.initialText = '',
-  });
-
-  final String title;
-  final String labelText;
-  final String confirmLabel;
-  final String initialText;
-
-  @override
-  State<_TextPromptDialog> createState() => _TextPromptDialogState();
-}
-
-class _TextPromptDialogState extends State<_TextPromptDialog> {
-  late final TextEditingController _controller = TextEditingController(
-    text: widget.initialText,
-  );
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _submit() => Navigator.of(context).pop(_controller.text);
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    return AlertDialog(
-      title: Text(widget.title),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        onSubmitted: (_) => _submit(),
-        decoration: InputDecoration(
-          labelText: widget.labelText,
-          border: const OutlineInputBorder(),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(l10n.cancel),
-        ),
-        FilledButton(
-          onPressed: _submit,
-          child: Text(widget.confirmLabel),
-        ),
-      ],
     );
   }
 }

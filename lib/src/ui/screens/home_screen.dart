@@ -20,12 +20,13 @@ import '../../providers/search_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../services/directory_cache_service.dart';
 import '../../services/file_opener_service.dart';
-import '../../services/local_cloud_doc_service.dart';
 import '../../services/rclone_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_dialogs.dart';
 import '../widgets/expandable_error_box.dart';
 import '../widgets/file_type_icon.dart';
 import '../widgets/open_cloud_link_dialog.dart';
+import '../widgets/storage_quota_progress_bar.dart';
 import '../widgets/unify_cloud_logo.dart';
 import 'add_cloud_screen.dart';
 import 'photo_quick_peek_screen.dart';
@@ -439,46 +440,21 @@ class HomeScreen extends ConsumerWidget {
                                           initialTargetRemote: remote.name,
                                         );
                                       } else if (action == 'delete') {
-                                        final confirm = await showDialog<bool>(
-                                          context: context,
-                                          builder: (ctx) => AlertDialog(
-                                            title: Text(l10n.disconnectCloudTitle),
-                                            content: Text(
-                                              l10n.disconnectCloudPrompt(remote.name),
-                                            ),
-                                            actions: [
-                                              TextButton(
-                                                onPressed: () => Navigator.of(ctx).pop(false),
-                                                child: Text(l10n.cancel),
-                                              ),
-                                              FilledButton(
-                                                style: FilledButton.styleFrom(
-                                                  backgroundColor: Colors.red,
-                                                ),
-                                                onPressed: () => Navigator.of(ctx).pop(true),
-                                                child: Text(l10n.disconnect),
-                                              ),
-                                            ],
+                                        final confirm =
+                                            await DestructiveConfirmDialog.show(
+                                          context,
+                                          title: l10n.disconnectCloudTitle,
+                                          message: l10n.disconnectCloudPrompt(
+                                            remote.name,
                                           ),
+                                          confirmLabel: l10n.disconnect,
                                         );
-                                        if (confirm == true) {
-                                          await ref
-                                              .read(cloudAccountsProvider.notifier)
-                                              .deleteRemote(remote.name);
-                                          await ref
-                                              .read(favoritesProvider.notifier)
-                                              .removeByRemote(remote.name);
-                                          await ref
-                                              .read(settingsProvider.notifier)
-                                              .pruneSearchDriveOverridesForRemote(
-                                                remote.name,
-                                              );
+                                        if (confirm) {
                                           await ref
                                               .read(
-                                                localCloudDocRegistryProvider
-                                                    .notifier,
+                                                cloudAccountsProvider.notifier,
                                               )
-                                              .removeByRemote(remote.name);
+                                              .deleteRemote(remote.name);
                                         }
                                       }
                                     },
@@ -510,40 +486,20 @@ class HomeScreen extends ConsumerWidget {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                    if (quota != null && quota.hasData) ...[
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            '${StorageQuota.formatBytes(quota.effectiveUsed)} / ${StorageQuota.formatBytes(quota.effectiveTotal)}',
-                                            style: const TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Text(
-                                          l10n.freeSpace(StorageQuota.formatBytes(quota.effectiveFree)),
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            color: colorScheme.onSurfaceVariant,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 6),
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(4),
-                                      child: LinearProgressIndicator(
-                                        value: quota.usedPercentage,
-                                        minHeight: 6,
-                                        backgroundColor: colorScheme.surfaceContainerHighest,
-                                        valueColor: AlwaysStoppedAnimation(
-                                          quota.usedPercentage > 0.9 ? Colors.orange : color,
+                                    StorageQuotaProgressBar(
+                                      leadingText:
+                                          '${StorageQuota.formatBytes(quota.effectiveUsed)} / ${StorageQuota.formatBytes(quota.effectiveTotal)}',
+                                      leadingStyle: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                      trailingText: l10n.freeSpace(
+                                        StorageQuota.formatBytes(
+                                          quota.effectiveFree,
                                         ),
                                       ),
+                                      progress: quota.usedPercentage,
+                                      barColor: color,
                                     ),
                                   ] else ...[
                                     Row(
@@ -901,45 +857,14 @@ class _DeviceDisksSection extends ConsumerWidget {
                         ],
                       ),
                       if (quota != null && quota.hasData) ...[
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    '${StorageQuota.formatBytes(quota.effectiveUsed)} / ${StorageQuota.formatBytes(quota.effectiveTotal)}',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: colorScheme.onSurfaceVariant,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  l10n.availableSpace(StorageQuota.formatBytes(quota.effectiveFree)),
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(4),
-                              child: LinearProgressIndicator(
-                                value: quota.usedPercentage,
-                                minHeight: 6,
-                                backgroundColor: colorScheme.surfaceContainerHighest,
-                                valueColor: AlwaysStoppedAnimation(
-                                  quota.usedPercentage > 0.9 ? Colors.orange : color,
-                                ),
-                              ),
-                            ),
-                          ],
+                        StorageQuotaProgressBar(
+                          leadingText:
+                              '${StorageQuota.formatBytes(quota.effectiveUsed)} / ${StorageQuota.formatBytes(quota.effectiveTotal)}',
+                          trailingText: l10n.availableSpace(
+                            StorageQuota.formatBytes(quota.effectiveFree),
+                          ),
+                          progress: quota.usedPercentage,
+                          barColor: color,
                         ),
                       ],
                       SizedBox(

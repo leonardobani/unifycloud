@@ -160,3 +160,115 @@ func TestMediaStream_SharedDrive_ForwardsRangeAndResourceKey(t *testing.T) {
 		t.Fatalf("unexpected body %q", string(body))
 	}
 }
+
+func TestMediaStreamStopAllAndRemoteRevocation(t *testing.T) {
+	tmpDir := t.TempDir()
+	samplePath := filepath.Join(tmpDir, "clip.mp4")
+	if err := os.WriteFile(samplePath, []byte("0123456789abcdef"), 0o600); err != nil {
+		t.Fatalf("failed to write sample file: %v", err)
+	}
+
+	mem := ensureMemStorageInstalled()
+	mem.ReplaceSection("stream_rem_a", map[string]string{"type": "local"})
+	mem.ReplaceSection("stream_rem_b", map[string]string{"type": "local"})
+	defer mem.DeleteSection("stream_rem_a")
+	defer mem.DeleteSection("stream_rem_b")
+
+	start := func(remote string) MediaStreamResult {
+		t.Helper()
+		reqBytes, _ := json.Marshal(MediaStreamRequest{
+			Remote:   remote,
+			FilePath: samplePath,
+			FileName: "clip.mp4",
+		})
+		resp := StartMediaStreamInternal(string(reqBytes))
+		if !resp.Success {
+			t.Fatalf("StartMediaStreamInternal(%s) failed: %s", remote, resp.Error)
+		}
+		return resp.Data.(MediaStreamResult)
+	}
+
+	sA := start("stream_rem_a")
+	sB := start("stream_rem_b")
+
+	// Deleting remote A revokes only remote A's sessions while remote B remains alive.
+	_ = DeleteRemoteInternal("stream_rem_a")
+	respA, err := http.Get(sA.URL)
+	if err != nil {
+		t.Fatalf("GET sA failed: %v", err)
+	}
+	respA.Body.Close()
+	if respA.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 after DeleteRemoteInternal(stream_rem_a), got %d", respA.StatusCode)
+	}
+
+	respB, err := http.Get(sB.URL)
+	if err != nil {
+		t.Fatalf("GET sB failed: %v", err)
+	}
+	respB.Body.Close()
+	if respB.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 for unaffected remote B, got %d", respB.StatusCode)
+	}
+
+	// StopAllMediaStreamsInternal revokes every remaining active session (App Lock / Clear Credentials).
+	stopAllResp := StopAllMediaStreamsInternal()
+	if !stopAllResp.Success {
+		t.Fatalf("StopAllMediaStreamsInternal failed: %s", stopAllResp.Error)
+	}
+	respBAfter, err := http.Get(sB.URL)
+	if err != nil {
+		t.Fatalf("GET sB after StopAll failed: %v", err)
+	}
+	respBAfter.Body.Close()
+	if respBAfter.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 after StopAllMediaStreamsInternal, got %d", respBAfter.StatusCode)
+	}
+}
+
+func TestMediaStreamSharedRedirectExhaustionReturns502(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, r.URL.Path, http.StatusFound)
+	}))
+	defer srv.Close()
+
+	prevBase := driveAPIBaseURL
+	driveAPIBaseURL = srv.URL
+	defer func() { driveAPIBaseURL = prevBase }()
+
+	mem := ensureMemStorageInstalled()
+	mem.ReplaceSection("redir_drive", map[string]string{
+		"type":  "drive",
+		"token": `{"access_token":"tok","token_type":"Bearer","expiry":"2099-01-01T00:00:00Z"}`,
+	})
+	defer mem.DeleteSection("redir_drive")
+
+	reqBytes, _ := json.Marshal(MediaStreamRequest{
+		Remote:     "__uc_shared__:redir_drive",
+		RemoteType: "drive",
+		FilePath:   "loop.mp4",
+		FileName:   "loop.mp4",
+		ItemID:     "vid_loop",
+		IsShared:   true,
+	})
+	startResp := StartMediaStreamInternal(string(reqBytes))
+	if !startResp.Success {
+		t.Fatalf("StartMediaStreamInternal failed: %s", startResp.Error)
+	}
+	res := startResp.Data.(MediaStreamResult)
+	defer StopMediaStreamInternal(res.StreamID)
+
+	client := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	rResp, err := client.Get(res.URL)
+	if err != nil {
+		t.Fatalf("GET redirect loop failed: %v", err)
+	}
+	rResp.Body.Close()
+	if rResp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("expected 502 Bad Gateway after redirect exhaustion, got %d", rResp.StatusCode)
+	}
+}

@@ -1596,6 +1596,7 @@ func StartSharedTransferInternal(requestJson string) Response {
 	globalTransferManager.mu.Lock()
 	globalTransferManager.jobs[jobID] = job
 	globalTransferManager.jobList = append(globalTransferManager.jobList, jobID)
+	snapshot := cloneTransferJob(job)
 	globalTransferManager.mu.Unlock()
 
 	go func() {
@@ -1644,7 +1645,7 @@ func StartSharedTransferInternal(requestJson string) Response {
 		pruneTerminalJobsLocked()
 	}()
 
-	return ResponseSuccess(cloneTransferJob(job))
+	return ResponseSuccess(snapshot)
 }
 
 func executeSharedStreamTransfer(

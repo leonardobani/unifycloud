@@ -682,6 +682,9 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
       result: result,
       cachedAt: DateTime.now(),
     );
+    while (_trashCache.length > maxSharedFolderCacheEntries) {
+      _trashCache.remove(_trashCache.keys.first);
+    }
   }
 
   SharedListResult? _getFreshSharedCache(String cacheKey) {
@@ -713,11 +716,32 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
     _pendingBackgroundRefresh = false;
     _sharedFolderCache.clear();
     _trashCache.clear();
+    _lastPrivatePathByRemote.clear();
+    _lastSharedBreadcrumbsByRemote.clear();
     state = FileExplorerState(
       showHiddenFiles: state.showHiddenFiles,
       viewMode: state.viewMode,
       sortMode: state.sortMode,
     );
+  }
+
+  /// Resets this pane if it is currently displaying [baseRemote] (Private, Shared, or Trash).
+  void resetIfViewingRemote(String baseRemote) {
+    final cleanBase =
+        TrashRemoteKey.baseRemote(SharedRemoteKey.baseRemote(baseRemote));
+    if (cleanBase.isEmpty) return;
+    _lastPrivatePathByRemote.remove(cleanBase);
+    _lastSharedBreadcrumbsByRemote.remove(cleanBase);
+    if (state.baseRemoteName == cleanBase) {
+      _navRequestId++;
+      _isBackgroundRefreshing = false;
+      _pendingBackgroundRefresh = false;
+      state = FileExplorerState(
+        showHiddenFiles: state.showHiddenFiles,
+        viewMode: state.viewMode,
+        sortMode: state.sortMode,
+      );
+    }
   }
 
   static String _validateEntryName(String rawName) {

@@ -22,10 +22,12 @@ import '../../providers/transfer_provider.dart';
 import '../../services/directory_cache_service.dart';
 import '../../services/file_opener_service.dart';
 import '../../services/rclone_service.dart';
+import '../../utils/file_format_utils.dart';
 import '../../utils/url_utils.dart';
 import '../screens/photo_quick_peek_screen.dart';
 import '../screens/settings/settings_shared_widgets.dart';
 import '../theme/app_theme.dart';
+import 'cloud_badges.dart';
 import 'expandable_error_box.dart';
 import 'file_thumbnail.dart';
 import 'shared_copy_to_cloud_dialog.dart';
@@ -288,28 +290,9 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
     }
   }
 
-  String _formatBytes(int bytes) {
-    if (bytes <= 0) return '--';
-    const suffixes = ['B', 'KB', 'MB', 'GB', 'TB'];
-    var i = 0;
-    var d = bytes.toDouble();
-    while (d >= 1024 && i < suffixes.length - 1) {
-      d /= 1024;
-      i++;
-    }
-    return '${d.toStringAsFixed(1)} ${suffixes[i]}';
-  }
+  String _formatBytes(int bytes) => FileFormatUtils.formatBytes(bytes);
 
-  String _formatDate(DateTime? dt) {
-    if (dt == null) return '--';
-    final local = dt.toLocal();
-    final d = local.day.toString().padLeft(2, '0');
-    final m = local.month.toString().padLeft(2, '0');
-    final y = local.year;
-    final h = local.hour.toString().padLeft(2, '0');
-    final min = local.minute.toString().padLeft(2, '0');
-    return '$d/$m/$y $h:$min';
-  }
+  String _formatDate(DateTime? dt) => FileFormatUtils.formatDateTime(dt);
 
   String _fileTypeLabel(GlobalSearchState state, AppLocalizations l10n) {
     switch (state.fileTypePreset) {
@@ -1076,28 +1059,15 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
                 remoteType: remoteObj?.type ?? '',
               )
             : null;
-        final opener = ref.read(fileOpenerServiceProvider);
-        final isLocalResult =
-            !isSharedResult && (mountObj != null || opener.isLocalRemote(remoteName));
-        final webAppEligible = isLocalResult
-            ? opener.isLocalWebAppCandidate(
-                remote: remoteName,
-                item: item,
-                currentPath: '',
-              )
-            : FileOpenerService.isNativeWebAppEligible(
-                remoteType: remoteObj?.type,
-                item: item,
-              );
-        final nativeWebAppMode = ref.watch(
-          settingsProvider.select((s) => s.nativeWebAppMode),
-        );
-        final openInWebApps = isLocalResult
-            ? nativeWebAppMode == NativeWebAppMode.cloudAndLocal
-            : nativeWebAppMode != NativeWebAppMode.off;
-        ref.watch(favoritesProvider);
-        final isPinnedShared = sharedItem != null &&
-            ref.read(favoritesProvider.notifier).isSharedPinned(sharedItem);
+        final sourceIcon = isSharedResult
+            ? Icons.people_outline
+            : isCrypt
+                ? Icons.lock_rounded
+                : (mountObj != null
+                    ? AppTheme.getMountIcon(mountObj.kind, context: context)
+                    : null);
+        final sourceIconColor =
+            isCrypt ? const Color(0xFF00BFA5) : badgeColor;
 
         return ListTile(
           leading: FileThumbnail(
@@ -1120,55 +1090,19 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
               Row(
                 children: [
                   if (remoteName.isNotEmpty) ...[
-                    Container(
+                    CloudSourceBadge(
+                      label: displaySource,
+                      color: badgeColor,
+                      icon: sourceIcon,
+                      iconColor: sourceIconColor,
+                      bordered: true,
+                      fontSize: 10,
+                      iconSize: 10,
+                      borderRadius: 5,
+                      fontWeight: FontWeight.bold,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 6,
                         vertical: 1,
-                      ),
-                      decoration: BoxDecoration(
-                        color: badgeColor.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(5),
-                        border: Border.all(
-                          color: badgeColor.withValues(alpha: 0.4),
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (isSharedResult) ...[
-                            Icon(
-                              Icons.people_outline,
-                              size: 10,
-                              color: badgeColor,
-                            ),
-                            const SizedBox(width: 3),
-                          ] else if (isCrypt) ...[
-                            const Icon(
-                              Icons.lock_rounded,
-                              size: 10,
-                              color: Color(0xFF00BFA5),
-                            ),
-                            const SizedBox(width: 3),
-                          ] else if (mountObj != null) ...[
-                            Icon(
-                              AppTheme.getMountIcon(
-                                mountObj.kind,
-                                context: context,
-                              ),
-                              size: 10,
-                              color: badgeColor,
-                            ),
-                            const SizedBox(width: 3),
-                          ],
-                          Text(
-                            displaySource,
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              color: badgeColor,
-                            ),
-                          ),
-                        ],
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -1346,6 +1280,29 @@ class _GlobalSearchViewState extends ConsumerState<GlobalSearchView> {
                   }
                 },
                 itemBuilder: (ctx) {
+                  final opener = ref.read(fileOpenerServiceProvider);
+                  final isLocalResult = !isSharedResult &&
+                      (mountObj != null || opener.isLocalRemote(remoteName));
+                  final webAppEligible = isLocalResult
+                      ? opener.isLocalWebAppCandidate(
+                          remote: remoteName,
+                          item: item,
+                          currentPath: '',
+                        )
+                      : FileOpenerService.isNativeWebAppEligible(
+                          remoteType: remoteObj?.type,
+                          item: item,
+                        );
+                  final nativeWebAppMode =
+                      ref.read(settingsProvider).nativeWebAppMode;
+                  final openInWebApps = isLocalResult
+                      ? nativeWebAppMode == NativeWebAppMode.cloudAndLocal
+                      : nativeWebAppMode != NativeWebAppMode.off;
+                  final isPinnedShared = sharedItem != null &&
+                      ref
+                          .read(favoritesProvider.notifier)
+                          .isSharedPinned(sharedItem);
+
                   if (isSharedResult && sharedItem != null) {
                     return [
                       PopupMenuItem(

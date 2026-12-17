@@ -46,14 +46,21 @@ type MediaStreamResult struct {
 	SupportsRange bool   `json:"supports_range"`
 }
 
+const (
+	maxMediaStreamSessions = 32
+	mediaStreamIdleTTL     = 2 * time.Hour
+)
+
 type mediaStreamSession struct {
-	id            string
-	token         string
-	fileName      string
-	mimeType      string
-	size          int64
-	modTime       time.Time
-	supportsRange bool
+	id             string
+	token          string
+	remote         string
+	fileName       string
+	mimeType       string
+	size           int64
+	modTime        time.Time
+	supportsRange  bool
+	lastAccessUnix atomic.Int64
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -98,6 +105,7 @@ func (m *mediaStreamManager) ensureStarted() (string, error) {
 	srv := &http.Server{
 		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 
 	m.listener = ln
@@ -112,10 +120,50 @@ func (m *mediaStreamManager) ensureStarted() (string, error) {
 }
 
 func (m *mediaStreamManager) registerSession(sess *mediaStreamSession) {
+	now := time.Now().Unix()
+	sess.lastAccessUnix.Store(now)
+
+	var evicted []*mediaStreamSession
+
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	// Sweep expired idle sessions first.
+	cutoff := now - int64(mediaStreamIdleTTL.Seconds())
+	for id, existing := range m.sessions {
+		if existing.lastAccessUnix.Load() < cutoff {
+			delete(m.sessions, id)
+			delete(m.byToken, existing.token)
+			evicted = append(evicted, existing)
+		}
+	}
+	// Enforce max active session cap by evicting the least-recently-used sessions.
+	for len(m.sessions) >= maxMediaStreamSessions {
+		var oldestID string
+		var oldestSess *mediaStreamSession
+		var oldestAccess int64
+		for id, existing := range m.sessions {
+			acc := existing.lastAccessUnix.Load()
+			if oldestSess == nil || acc < oldestAccess {
+				oldestID = id
+				oldestSess = existing
+				oldestAccess = acc
+			}
+		}
+		if oldestSess == nil {
+			break
+		}
+		delete(m.sessions, oldestID)
+		delete(m.byToken, oldestSess.token)
+		evicted = append(evicted, oldestSess)
+	}
 	m.sessions[sess.id] = sess
 	m.byToken[sess.token] = sess
+	m.mu.Unlock()
+
+	for _, s := range evicted {
+		if s != nil && s.cancel != nil {
+			s.cancel()
+		}
+	}
 }
 
 func (m *mediaStreamManager) stopSession(streamID string) bool {
@@ -133,15 +181,65 @@ func (m *mediaStreamManager) stopSession(streamID string) bool {
 	return ok
 }
 
-func (m *mediaStreamManager) lookupByToken(token string) *mediaStreamSession {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	for storedToken, sess := range m.byToken {
-		if subtle.ConstantTimeCompare([]byte(storedToken), []byte(token)) == 1 {
-			return sess
+func (m *mediaStreamManager) stopAllSessions() int {
+	m.mu.Lock()
+	stopped := make([]*mediaStreamSession, 0, len(m.sessions))
+	for id, sess := range m.sessions {
+		stopped = append(stopped, sess)
+		delete(m.sessions, id)
+		delete(m.byToken, sess.token)
+	}
+	m.mu.Unlock()
+
+	for _, sess := range stopped {
+		if sess != nil && sess.cancel != nil {
+			sess.cancel()
 		}
 	}
-	return nil
+	return len(stopped)
+}
+
+func (m *mediaStreamManager) stopSessionsForRemote(remote string) int {
+	cleanRemote := strings.TrimSpace(remote)
+	if cleanRemote == "" {
+		return 0
+	}
+	m.mu.Lock()
+	var stopped []*mediaStreamSession
+	for id, sess := range m.sessions {
+		if strings.EqualFold(sess.remote, cleanRemote) {
+			stopped = append(stopped, sess)
+			delete(m.sessions, id)
+			delete(m.byToken, sess.token)
+		}
+	}
+	m.mu.Unlock()
+
+	for _, sess := range stopped {
+		if sess != nil && sess.cancel != nil {
+			sess.cancel()
+		}
+	}
+	return len(stopped)
+}
+
+func (m *mediaStreamManager) lookupByToken(token string) *mediaStreamSession {
+	if len(token) != 64 {
+		return nil
+	}
+	m.mu.RLock()
+	sess, ok := m.byToken[token]
+	m.mu.RUnlock()
+	if !ok || sess == nil || subtle.ConstantTimeCompare([]byte(sess.token), []byte(token)) != 1 {
+		return nil
+	}
+	now := time.Now().Unix()
+	if now-sess.lastAccessUnix.Load() > int64(mediaStreamIdleTTL.Seconds()) {
+		m.stopSession(sess.id)
+		return nil
+	}
+	sess.lastAccessUnix.Store(now)
+	return sess
 }
 
 func generateStreamToken() (string, error) {
@@ -240,6 +338,7 @@ func StartMediaStreamInternal(requestJSON string) Response {
 		sess = &mediaStreamSession{
 			id:            streamID,
 			token:         token,
+			remote:        baseRemote,
 			fileName:      fileName,
 			mimeType:      mimeType,
 			size:          req.Size,
@@ -271,6 +370,7 @@ func StartMediaStreamInternal(requestJSON string) Response {
 		sess = &mediaStreamSession{
 			id:            streamID,
 			token:         token,
+			remote:        baseRemote,
 			fileName:      fileName,
 			mimeType:      mimeType,
 			size:          size,
@@ -298,6 +398,13 @@ func StartMediaStreamInternal(requestJSON string) Response {
 func StopMediaStreamInternal(streamID string) Response {
 	stopped := globalMediaStreams.stopSession(strings.TrimSpace(streamID))
 	return ResponseSuccess(map[string]bool{"stopped": stopped})
+}
+
+// StopAllMediaStreamsInternal revokes every active loopback media stream session
+// (used on App Lock, Clear All Credentials, and config reloads).
+func StopAllMediaStreamsInternal() Response {
+	count := globalMediaStreams.stopAllSessions()
+	return ResponseSuccess(map[string]int{"stopped_count": count})
 }
 
 func (m *mediaStreamManager) handleStreamRequest(w http.ResponseWriter, r *http.Request) {
@@ -439,7 +546,7 @@ func (m *mediaStreamManager) serveSharedRangeStream(
 			strings.TrimRight(driveAPIBaseURL, "/"),
 			url.PathEscape(strings.TrimSpace(req.ItemID)),
 		)
-		if rk := strings.TrimSpace(req.ResourceKey); rk != "" {
+		if rk := strings.TrimSpace(req.ResourceKey); rk != "" && driveResKeyRe.MatchString(rk) {
 			extraHeaders = map[string]string{
 				"X-Goog-Drive-Resource-Keys": fmt.Sprintf("%s/%s", strings.TrimSpace(req.ItemID), rk),
 			}
@@ -455,12 +562,7 @@ func (m *mediaStreamManager) serveSharedRangeStream(
 			driveID, _ = mem.GetValue(req.Remote, "drive_id")
 			driveID = strings.TrimSpace(driveID)
 		}
-		region, _ := mem.GetValue(req.Remote, "region")
-		graphBase, ok := oneDriveGraphBase[strings.ToLower(strings.TrimSpace(region))]
-		if !ok {
-			graphBase = oneDriveGraphBase["global"]
-		}
-		graphRoot := strings.TrimRight(graphBase, "/") + "/v1.0"
+		graphRoot := resolveOneDriveGraphRoot(mem, req.Remote)
 		if driveID != "" {
 			targetURL = fmt.Sprintf("%s/drives/%s/items/%s/content", graphRoot, url.PathEscape(driveID), url.PathEscape(itemID))
 		} else {
@@ -511,6 +613,7 @@ func (m *mediaStreamManager) serveSharedRangeStream(
 			loc := strings.TrimSpace(resp.Header.Get("Location"))
 			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 			resp.Body.Close()
+			resp = nil
 			if loc == "" {
 				http.Error(w, "empty redirect", http.StatusBadGateway)
 				return
@@ -520,7 +623,18 @@ func (m *mediaStreamManager) serveSharedRangeStream(
 				http.Error(w, "invalid redirect", http.StatusBadGateway)
 				return
 			}
-			if !strings.EqualFold(nextParsed.Host, initialParsed.Host) {
+			nextScheme := strings.ToLower(nextParsed.Scheme)
+			curScheme := strings.ToLower(upReq.URL.Scheme)
+			if nextScheme != "https" && nextScheme != "http" {
+				http.Error(w, "unsupported redirect scheme", http.StatusBadGateway)
+				return
+			}
+			if curScheme == "https" && nextScheme != "https" {
+				http.Error(w, "blocked insecure redirect downgrade", http.StatusBadGateway)
+				return
+			}
+			if !strings.EqualFold(nextParsed.Host, initialParsed.Host) ||
+				!strings.EqualFold(nextScheme, strings.ToLower(initialParsed.Scheme)) {
 				curClient = newPlainHTTPClient(0)
 				extraHeaders = nil
 			}

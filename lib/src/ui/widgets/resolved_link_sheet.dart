@@ -14,6 +14,7 @@ import '../../services/file_opener_service.dart';
 import '../../utils/url_utils.dart';
 import '../screens/photo_quick_peek_screen.dart';
 import '../theme/app_theme.dart';
+import 'cloud_badges.dart';
 import 'file_thumbnail.dart';
 import 'shared_copy_to_cloud_dialog.dart';
 
@@ -115,59 +116,22 @@ class ResolvedLinkSheet extends ConsumerWidget {
                       runSpacing: 4,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: providerColor.withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                              color: providerColor.withValues(alpha: 0.4),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                AppTheme.getProviderIcon(
-                                  item.remoteType,
-                                  context: context,
-                                ),
-                                size: 12,
-                                color: providerColor,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                item.remote,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: providerColor,
-                                ),
-                              ),
-                            ],
+                        CloudSourceBadge(
+                          label: item.remote,
+                          color: providerColor,
+                          bordered: true,
+                          icon: AppTheme.getProviderIcon(
+                            item.remoteType,
+                            context: context,
                           ),
                         ),
-                        Container(
+                        SharedRoleBadge(
+                          canWrite: item.canWrite,
+                          tinted: false,
+                          fontSize: 11,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 7,
                             vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: colorScheme.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            item.canWrite
-                                ? l10n.sharedEditorBadge
-                                : l10n.sharedViewerBadge,
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: colorScheme.onSurfaceVariant,
-                              fontWeight: FontWeight.w500,
-                            ),
                           ),
                         ),
                       ],

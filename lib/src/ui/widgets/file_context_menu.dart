@@ -12,6 +12,7 @@ import '../../providers/settings_provider.dart';
 import '../../providers/transfer_provider.dart';
 import '../../services/file_opener_service.dart';
 import '../../services/rclone_service.dart';
+import '../../utils/file_format_utils.dart';
 import 'share_link_dialog.dart';
 
 /// Wraps a file or folder tile with context menu support (Desktop right-click & Mobile long-press).
@@ -32,17 +33,10 @@ class FileContextMenuRegion extends ConsumerWidget {
   NotifierProvider<FileExplorerNotifier, FileExplorerState> get _provider =>
       provider ?? fileExplorerProvider;
 
-  String _formatBytes(int bytes) {
-    if (bytes <= 0) return '0 B';
-    const suffixes = ['B', 'KB', 'MB', 'GB', 'TB'];
-    var i = 0;
-    double d = bytes.toDouble();
-    while (d >= 1024 && i < suffixes.length - 1) {
-      d /= 1024;
-      i++;
-    }
-    return '${d.toStringAsFixed(1)} ${suffixes[i]}';
-  }
+  String _formatBytes(int bytes) => FileFormatUtils.formatBytes(
+        bytes,
+        nonPositivePlaceholder: '0 B',
+      );
 
   void _showContextMenu(BuildContext context, WidgetRef ref, Offset globalPosition) async {
     final l10n = context.l10n;

@@ -9,6 +9,7 @@ import '../../services/bug_report_service.dart';
 import '../../utils/app_build_info.dart';
 import '../../utils/url_utils.dart';
 import '../screens/settings/settings_shared_widgets.dart';
+import 'inline_alert_banner.dart';
 
 /// Predefined feedback categories used to structure the email subject for
 /// UnifyCloud's GitLab Service Desk inbox.
@@ -349,34 +350,11 @@ class _FeedbackDialogState extends State<FeedbackDialog> {
               ),
               if (_launchFailed) ...[
                 const SizedBox(height: 10),
-                Container(
+                InlineAlertBanner(
                   key: const ValueKey('feedback_launch_failed_banner'),
+                  tone: AlertBannerTone.error,
                   padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: cs.errorContainer.withValues(alpha: 0.75),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        Icons.info_outline_rounded,
-                        size: 18,
-                        color: cs.onErrorContainer,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          l10n.feedbackNoEmailAppError,
-                          style: TextStyle(
-                            fontSize: 12,
-                            height: 1.35,
-                            color: cs.onErrorContainer,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                  message: l10n.feedbackNoEmailAppError,
                 ),
               ],
               const SizedBox(height: 14),

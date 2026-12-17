@@ -49,157 +49,36 @@ class FilesSettingsSection extends ConsumerWidget {
             onChanged: notifier.setConfirmDelete,
           ),
           const Divider(height: 1),
-          ResponsiveSettingRow(
+          ValueDropdownSettingRow<NativeWebAppMode>(
+            dropdownKey: const ValueKey('settings_native_web_app_mode_dropdown'),
             leadingIcon: Icons.open_in_browser_outlined,
             title: l10n.openInNativeWebAppsTitle,
-            subtitle: Text(
-              nativeWebAppModeDesc(settings.nativeWebAppMode, l10n),
-              style: const TextStyle(fontSize: 12),
-            ),
-            controlBuilder: (isCompact) => CompactDropdownWrapper(
-              isCompact: isCompact,
-              child: DropdownButton<NativeWebAppMode>(
-                key: const ValueKey('settings_native_web_app_mode_dropdown'),
-                value: settings.nativeWebAppMode,
-                isExpanded: isCompact,
-                alignment: isCompact
-                    ? AlignmentDirectional.centerStart
-                    : AlignmentDirectional.centerEnd,
-                underline: const SizedBox.shrink(),
-                selectedItemBuilder: (context) => buildDropdownSelectedItems(
-                  NativeWebAppMode.values
-                      .map((mode) => nativeWebAppModeLabel(mode, l10n))
-                      .toList(),
-                  isCompact: isCompact,
-                ),
-                items: NativeWebAppMode.values.map((mode) {
-                  return DropdownMenuItem<NativeWebAppMode>(
-                    value: mode,
-                    child: Text(
-                      nativeWebAppModeLabel(mode, l10n),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  );
-                }).toList(),
-                onChanged: (val) {
-                  if (val != null) {
-                    notifier.setNativeWebAppMode(val);
-                  }
-                },
-              ),
-            ),
+            subtitleText: nativeWebAppModeDesc(settings.nativeWebAppMode, l10n),
+            value: settings.nativeWebAppMode,
+            options: NativeWebAppMode.values,
+            labelOf: (mode) => nativeWebAppModeLabel(mode, l10n),
+            onChanged: notifier.setNativeWebAppMode,
           ),
           const Divider(height: 1),
-          Padding(
+          QuickPeekMediaTypesSettingRow(
             key: const ValueKey('settings_quick_peek_types_row'),
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.preview_outlined),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            l10n.quickPeekViewerTitle,
-                            style: Theme.of(context).textTheme.bodyLarge,
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            settings.quickPeekEnabledTypes.isEmpty
-                                ? l10n.quickPeekDisabledSummary
-                                : l10n.quickPeekViewerDesc,
-                            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSurfaceVariant,
-                                ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Padding(
-                  padding: const EdgeInsets.only(left: 40),
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      FilterChip(
-                        key: const ValueKey('settings_quick_peek_chip_photos'),
-                        avatar: const Icon(Icons.photo_outlined, size: 16),
-                        label: Text(l10n.quickPeekTypePhotos),
-                        selected: settings.photoQuickPeekEnabled,
-                        onSelected: (selected) => notifier
-                            .toggleQuickPeekMediaType(
-                              QuickPeekMediaType.photos,
-                              selected,
-                            ),
-                      ),
-                      FilterChip(
-                        key: const ValueKey('settings_quick_peek_chip_videos'),
-                        avatar: const Icon(Icons.movie_outlined, size: 16),
-                        label: Text(l10n.quickPeekTypeVideos),
-                        selected: settings.videoQuickPeekEnabled,
-                        onSelected: (selected) => notifier
-                            .toggleQuickPeekMediaType(
-                              QuickPeekMediaType.videos,
-                              selected,
-                            ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+            settings: settings,
+            notifier: notifier,
+            l10n: l10n,
+            photosChipKey: const ValueKey('settings_quick_peek_chip_photos'),
+            videosChipKey: const ValueKey('settings_quick_peek_chip_videos'),
           ),
           if (settings.photoQuickPeekEnabled) ...[
             const Divider(height: 1),
-            ResponsiveSettingRow(
+            ValueDropdownSettingRow<QuickPeekQualityMode>(
+              dropdownKey: const ValueKey('settings_quick_peek_quality_dropdown'),
               leadingIcon: Icons.high_quality_outlined,
               title: l10n.quickPeekQualityTitle,
-              subtitle: Text(
-                l10n.quickPeekQualityDesc,
-                style: const TextStyle(fontSize: 12),
-              ),
-              controlBuilder: (isCompact) => CompactDropdownWrapper(
-                isCompact: isCompact,
-                child: DropdownButton<QuickPeekQualityMode>(
-                  key: const ValueKey('settings_quick_peek_quality_dropdown'),
-                  value: settings.quickPeekQualityMode,
-                  isExpanded: isCompact,
-                  alignment: isCompact
-                      ? AlignmentDirectional.centerStart
-                      : AlignmentDirectional.centerEnd,
-                  underline: const SizedBox.shrink(),
-                  selectedItemBuilder: (context) => buildDropdownSelectedItems(
-                    QuickPeekQualityMode.values
-                        .map((mode) => quickPeekQualityLabel(mode, l10n))
-                        .toList(),
-                    isCompact: isCompact,
-                  ),
-                  items: QuickPeekQualityMode.values.map((mode) {
-                    return DropdownMenuItem<QuickPeekQualityMode>(
-                      value: mode,
-                      child: Text(
-                        quickPeekQualityLabel(mode, l10n),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    );
-                  }).toList(),
-                  onChanged: (val) {
-                    if (val != null) {
-                      notifier.setQuickPeekQualityMode(val);
-                    }
-                  },
-                ),
-              ),
+              subtitleText: l10n.quickPeekQualityDesc,
+              value: settings.quickPeekQualityMode,
+              options: QuickPeekQualityMode.values,
+              labelOf: (mode) => quickPeekQualityLabel(mode, l10n),
+              onChanged: notifier.setQuickPeekQualityMode,
             ),
           ],
           const Divider(height: 1),
@@ -251,45 +130,15 @@ class FilesSettingsSection extends ConsumerWidget {
             ),
           ),
           const Divider(height: 1),
-          ResponsiveSettingRow(
+          ValueDropdownSettingRow<LongPressAction>(
+            dropdownKey: const ValueKey('settings_long_press_dropdown'),
             leadingIcon: Icons.touch_app_outlined,
             title: l10n.longPressActionTitle,
-            subtitle: Text(
-              longPressActionDesc(settings.longPressAction, l10n),
-              style: const TextStyle(fontSize: 12),
-            ),
-            controlBuilder: (isCompact) => CompactDropdownWrapper(
-              isCompact: isCompact,
-              child: DropdownButton<LongPressAction>(
-                key: const ValueKey('settings_long_press_dropdown'),
-                value: settings.longPressAction,
-                isExpanded: isCompact,
-                alignment: isCompact
-                    ? AlignmentDirectional.centerStart
-                    : AlignmentDirectional.centerEnd,
-                underline: const SizedBox.shrink(),
-                selectedItemBuilder: (context) => buildDropdownSelectedItems(
-                  LongPressAction.values
-                      .map((action) => longPressActionLabel(action, l10n))
-                      .toList(),
-                  isCompact: isCompact,
-                ),
-                items: LongPressAction.values.map((action) {
-                  return DropdownMenuItem<LongPressAction>(
-                    value: action,
-                    child: Text(
-                      longPressActionLabel(action, l10n),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  );
-                }).toList(),
-                onChanged: (val) {
-                  if (val != null) {
-                    notifier.setLongPressAction(val);
-                  }
-                },
-              ),
-            ),
+            subtitleText: longPressActionDesc(settings.longPressAction, l10n),
+            value: settings.longPressAction,
+            options: LongPressAction.values,
+            labelOf: (action) => longPressActionLabel(action, l10n),
+            onChanged: notifier.setLongPressAction,
           ),
         ],
       ),

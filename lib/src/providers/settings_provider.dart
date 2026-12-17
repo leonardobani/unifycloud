@@ -292,11 +292,6 @@ class SettingsNotifier extends Notifier<AppSettings> {
     await setQuickPeekEnabledTypes(updated);
   }
 
-  /// Enables or disables opening supported photos in the built-in QuickPeek viewer on tap.
-  Future<void> setPhotoQuickPeekEnabled(bool enabled) async {
-    await toggleQuickPeekMediaType(QuickPeekMediaType.photos, enabled);
-  }
-
   /// Updates the default image loading quality mode inside Photo QuickPeek.
   Future<void> setQuickPeekQualityMode(QuickPeekQualityMode mode) async {
     await _persist(state.copyWith(quickPeekQualityMode: mode));

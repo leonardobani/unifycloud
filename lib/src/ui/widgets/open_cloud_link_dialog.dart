@@ -14,6 +14,8 @@ import '../../services/rclone_service.dart';
 import '../../utils/url_utils.dart';
 import '../screens/add_cloud_screen.dart';
 import '../theme/app_theme.dart';
+import 'cloud_badges.dart';
+import 'inline_alert_banner.dart';
 import 'resolved_link_sheet.dart';
 
 /// Dialog allowing users to paste (or automatically resolve incoming OS deep-link)
@@ -354,43 +356,22 @@ class _OpenCloudLinkDialogState extends ConsumerState<OpenCloudLinkDialog> {
                 const SizedBox(height: 10),
                 Align(
                   alignment: AlignmentDirectional.centerStart,
-                  child: Container(
+                  child: CloudSourceBadge(
                     key: const ValueKey('open_cloud_link_provider_chip'),
+                    label: _providerDisplayName(preview.provider),
+                    color: AppTheme.getProviderColor(
+                      preview.provider.rcloneType ?? '',
+                    ),
+                    icon: AppTheme.getProviderIcon(
+                      preview.provider.rcloneType ?? '',
+                      context: context,
+                    ),
+                    iconSize: 14,
+                    fontSize: 12,
+                    borderRadius: 8,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
                       vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppTheme.getProviderColor(
-                        preview.provider.rcloneType ?? '',
-                      ).withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          AppTheme.getProviderIcon(
-                            preview.provider.rcloneType ?? '',
-                            context: context,
-                          ),
-                          size: 14,
-                          color: AppTheme.getProviderColor(
-                            preview.provider.rcloneType ?? '',
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          _providerDisplayName(preview.provider),
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.getProviderColor(
-                              preview.provider.rcloneType ?? '',
-                            ),
-                          ),
-                        ),
-                      ],
                     ),
                   ),
                 ),
@@ -446,73 +427,30 @@ class _OpenCloudLinkDialogState extends ConsumerState<OpenCloudLinkDialog> {
               ],
               if (errorMessage != null) ...[
                 const SizedBox(height: 14),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: colorScheme.errorContainer.withValues(alpha: 0.45),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: colorScheme.error.withValues(alpha: 0.35),
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(
-                            Icons.info_outline,
-                            size: 18,
-                            color: colorScheme.error,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              errorMessage,
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: colorScheme.onErrorContainer,
-                              ),
-                            ),
-                          ),
-                        ],
+                InlineAlertBanner(
+                  tone: AlertBannerTone.error,
+                  icon: Icons.info_outline,
+                  message: errorMessage,
+                  actions: [
+                    if (showConnectCloud)
+                      FilledButton.tonalIcon(
+                        key: const ValueKey('open_cloud_link_connect_cloud'),
+                        onPressed: () =>
+                            _connectMatchingCloud(_errorResult!.provider),
+                        icon: const Icon(Icons.add, size: 16),
+                        label: Text(l10n.connectCloudAction),
                       ),
-                      if (showConnectCloud || canOpenInBrowser) ...[
-                        const SizedBox(height: 10),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            if (showConnectCloud)
-                              FilledButton.tonalIcon(
-                                key: const ValueKey(
-                                  'open_cloud_link_connect_cloud',
-                                ),
-                                onPressed: () => _connectMatchingCloud(
-                                  _errorResult!.provider,
-                                ),
-                                icon: const Icon(Icons.add, size: 16),
-                                label: Text(l10n.connectCloudAction),
-                              ),
-                            if (canOpenInBrowser)
-                              OutlinedButton.icon(
-                                key: const ValueKey(
-                                  'open_cloud_link_open_browser',
-                                ),
-                                onPressed: () =>
-                                    _openInBrowser(_controller.text),
-                                icon: const Icon(
-                                  Icons.open_in_browser_outlined,
-                                  size: 16,
-                                ),
-                                label: Text(l10n.openInBrowser),
-                              ),
-                          ],
+                    if (canOpenInBrowser)
+                      OutlinedButton.icon(
+                        key: const ValueKey('open_cloud_link_open_browser'),
+                        onPressed: () => _openInBrowser(_controller.text),
+                        icon: const Icon(
+                          Icons.open_in_browser_outlined,
+                          size: 16,
                         ),
-                      ],
-                    ],
-                  ),
+                        label: Text(l10n.openInBrowser),
+                      ),
+                  ],
                 ),
               ],
             ],

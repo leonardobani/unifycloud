@@ -44,134 +44,34 @@ class StorageSettingsSection extends ConsumerWidget {
                   title: l10n.settingsStorageDownloadsCardTitle,
                 ),
               ),
-              ResponsiveSettingRow(
-                leadingIcon: Icons.folder_copy_outlined,
-                title: l10n.defaultDownloadFolder,
-                subtitle: Text(
-                  settings.customDownloadPath != null &&
-                          settings.customDownloadPath!.isNotEmpty
-                      ? settings.customDownloadPath!
-                      : l10n.defaultDownloadFolderSystem,
-                  style: TextStyle(
-                    color: settings.customDownloadPath != null
-                        ? cs.primary
-                        : cs.onSurfaceVariant,
-                    fontSize: 12,
-                  ),
-                ),
-                onTap: () => showCustomDownloadFolderDialog(
-                  context,
-                  settings,
-                  notifier,
-                  l10n,
-                ),
-                controlBuilder: (isCompact) => Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (settings.customDownloadPath != null)
-                      IconButton(
-                        icon: const Icon(Icons.restore, size: 20),
-                        tooltip: l10n.restoreDefaultPath,
-                        onPressed: () => notifier.setCustomDownloadPath(null),
-                      ),
-                    FilledButton.tonalIcon(
-                      icon: const Icon(Icons.edit_outlined, size: 16),
-                      label: Text(l10n.change),
-                      onPressed: () => showCustomDownloadFolderDialog(
-                        context,
-                        settings,
-                        notifier,
-                        l10n,
-                      ),
-                    ),
-                  ],
-                ),
+              DefaultDownloadFolderSettingRow(
+                settings: settings,
+                notifier: notifier,
+                l10n: l10n,
               ),
               const Divider(height: 1),
-              ResponsiveSettingRow(
+              ValueDropdownSettingRow<NavigationPrefetchMode>(
+                dropdownKey:
+                    const ValueKey('settings_navigation_prefetch_dropdown'),
                 leadingIcon: Icons.bolt_outlined,
                 title: l10n.navigationPrefetchTitle,
-                subtitle: Text(
-                  prefetchModeDesc(settings.navigationPrefetchMode, l10n),
-                  style: const TextStyle(fontSize: 12),
-                ),
-                controlBuilder: (isCompact) => CompactDropdownWrapper(
-                  isCompact: isCompact,
-                  child: DropdownButton<NavigationPrefetchMode>(
-                    key: const ValueKey('settings_navigation_prefetch_dropdown'),
-                    value: settings.navigationPrefetchMode,
-                    isExpanded: isCompact,
-                    alignment: isCompact
-                        ? AlignmentDirectional.centerStart
-                        : AlignmentDirectional.centerEnd,
-                    underline: const SizedBox.shrink(),
-                    selectedItemBuilder: (context) =>
-                        buildDropdownSelectedItems(
-                      NavigationPrefetchMode.values
-                          .map((mode) => prefetchModeLabel(mode, l10n))
-                          .toList(),
-                      isCompact: isCompact,
-                    ),
-                    items: NavigationPrefetchMode.values.map((mode) {
-                      return DropdownMenuItem<NavigationPrefetchMode>(
-                        value: mode,
-                        child: Text(
-                          prefetchModeLabel(mode, l10n),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      );
-                    }).toList(),
-                    onChanged: (val) {
-                      if (val != null) {
-                        notifier.setNavigationPrefetchMode(val);
-                      }
-                    },
-                  ),
-                ),
+                subtitleText:
+                    prefetchModeDesc(settings.navigationPrefetchMode, l10n),
+                value: settings.navigationPrefetchMode,
+                options: NavigationPrefetchMode.values,
+                labelOf: (mode) => prefetchModeLabel(mode, l10n),
+                onChanged: notifier.setNavigationPrefetchMode,
               ),
               const Divider(height: 1),
-              ResponsiveSettingRow(
+              ValueDropdownSettingRow<ThumbnailMode>(
+                dropdownKey: const ValueKey('settings_thumbnails_dropdown'),
                 leadingIcon: Icons.photo_library_outlined,
                 title: l10n.fileThumbnailsTitle,
-                subtitle: Text(
-                  thumbnailModeDesc(settings.thumbnailMode, l10n),
-                  style: const TextStyle(fontSize: 12),
-                ),
-                controlBuilder: (isCompact) => CompactDropdownWrapper(
-                  isCompact: isCompact,
-                  child: DropdownButton<ThumbnailMode>(
-                    key: const ValueKey('settings_thumbnails_dropdown'),
-                    value: settings.thumbnailMode,
-                    isExpanded: isCompact,
-                    alignment: isCompact
-                        ? AlignmentDirectional.centerStart
-                        : AlignmentDirectional.centerEnd,
-                    underline: const SizedBox.shrink(),
-                    selectedItemBuilder: (context) =>
-                        buildDropdownSelectedItems(
-                      ThumbnailMode.values
-                          .map((mode) => thumbnailModeLabel(mode, l10n))
-                          .toList(),
-                      isCompact: isCompact,
-                    ),
-                    items: ThumbnailMode.values.map((mode) {
-                      return DropdownMenuItem<ThumbnailMode>(
-                        value: mode,
-                        child: Text(
-                          thumbnailModeLabel(mode, l10n),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      );
-                    }).toList(),
-                    onChanged: (val) {
-                      if (val != null) {
-                        notifier.setThumbnailMode(val);
-                      }
-                    },
-                  ),
-                ),
+                subtitleText: thumbnailModeDesc(settings.thumbnailMode, l10n),
+                value: settings.thumbnailMode,
+                options: ThumbnailMode.values,
+                labelOf: (mode) => thumbnailModeLabel(mode, l10n),
+                onChanged: notifier.setThumbnailMode,
               ),
             ],
           ),
@@ -262,31 +162,12 @@ class StorageSettingsSection extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  child: SegmentedButton<PreviewCacheEvictionMode>(
-                    key: const ValueKey(
-                      'settings_preview_cache_mode_segmented',
-                    ),
-                    segments: [
-                      ButtonSegment<PreviewCacheEvictionMode>(
-                        value: PreviewCacheEvictionMode.time,
-                        icon: const Icon(Icons.schedule_outlined),
-                        label: Text(l10n.previewCacheTriggerTime),
-                      ),
-                      ButtonSegment<PreviewCacheEvictionMode>(
-                        value: PreviewCacheEvictionMode.size,
-                        icon: const Icon(Icons.data_usage_outlined),
-                        label: Text(l10n.previewCacheTriggerSize),
-                      ),
-                    ],
-                    selected: {settings.previewCacheEvictionMode},
-                    onSelectionChanged: (selection) {
-                      if (selection.isNotEmpty) {
-                        notifier.setPreviewCacheEvictionMode(selection.first);
-                      }
-                    },
-                  ),
+                PreviewCacheModeSegmentedControl(
+                  segmentedKey:
+                      const ValueKey('settings_preview_cache_mode_segmented'),
+                  mode: settings.previewCacheEvictionMode,
+                  onChanged: notifier.setPreviewCacheEvictionMode,
+                  l10n: l10n,
                 ),
               ],
             ),

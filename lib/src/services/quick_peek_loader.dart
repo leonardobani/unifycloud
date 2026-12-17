@@ -55,11 +55,14 @@ class QuickPeekLoader {
   final int autoOriginalThresholdBytes;
   final int maxOriginalPrefetchBytes;
 
+  static const int maxOriginalCacheEntries = 64;
+
   final LinkedHashMap<String, _HdPreviewCacheEntry> _hdCache =
       LinkedHashMap<String, _HdPreviewCacheEntry>();
   int _currentHdBytes = 0;
 
-  final Map<String, _OriginalCacheEntry> _originalCache = {};
+  final LinkedHashMap<String, _OriginalCacheEntry> _originalCache =
+      LinkedHashMap<String, _OriginalCacheEntry>();
   final Map<String, PreviewFetchCancellationToken> _activeLoadTokens = {};
   final Map<String, PreviewFetchCancellationToken> _prefetchTokens = {};
 
@@ -68,7 +71,16 @@ class QuickPeekLoader {
 
   int get hdCacheEntryCount => _hdCache.length;
   int get hdCacheByteCount => _currentHdBytes;
+  int get originalCacheEntryCount => _originalCache.length;
   bool get touchedVault => _touchedVault;
+
+  void _putOriginalInMemory(String key, _OriginalCacheEntry entry) {
+    _originalCache.remove(key);
+    _originalCache[key] = entry;
+    while (_originalCache.length > maxOriginalCacheEntries) {
+      _originalCache.remove(_originalCache.keys.first);
+    }
+  }
 
   /// Synchronous Frame-0 display lookup: returns an already-loaded full original,
   /// cached HD preview, or existing 256 px thumbnail placeholder with zero I/O.
@@ -198,9 +210,12 @@ class QuickPeekLoader {
         );
         if (_disposed || token.isCancelled) return null;
         if (existingOriginal != null) {
-          _originalCache[key] = _OriginalCacheEntry(
-            file: existingOriginal,
-            source: 'preview_cache',
+          _putOriginalInMemory(
+            key,
+            _OriginalCacheEntry(
+              file: existingOriginal,
+              source: 'preview_cache',
+            ),
           );
           return PhotoQuickPeekLoadResult.fullOriginal(
             localFile: existingOriginal,
@@ -328,9 +343,12 @@ class QuickPeekLoader {
             )
             .then((file) {
           if (!_disposed && !token.isCancelled && file != null) {
-            _originalCache[key] = _OriginalCacheEntry(
-              file: file,
-              source: 'preview_cache',
+            _putOriginalInMemory(
+              key,
+              _OriginalCacheEntry(
+                file: file,
+                source: 'preview_cache',
+              ),
             );
           }
         }).catchError((_) {}).whenComplete(() {
@@ -381,9 +399,12 @@ class QuickPeekLoader {
       source = 'full_original';
     }
 
-    _originalCache[entry.stableKey] = _OriginalCacheEntry(
-      file: file,
-      source: source,
+    _putOriginalInMemory(
+      entry.stableKey,
+      _OriginalCacheEntry(
+        file: file,
+        source: source,
+      ),
     );
     return PhotoQuickPeekLoadResult.fullOriginal(
       localFile: file,

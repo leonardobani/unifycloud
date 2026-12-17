@@ -71,17 +71,6 @@ class DeviceMount {
     );
   }
 
-  /// Converts this mount into a [CloudRemote] for interoperability with explorer/transfer UI.
-  CloudRemote toCloudRemote() {
-    return CloudRemote(
-      name: remoteName,
-      type: 'local',
-      description: label,
-      remote: mountPath,
-      quota: quota,
-    );
-  }
-
   /// Returns `true` if [remoteName] is an ephemeral auto-discovered device mount ID.
   static bool isDeviceMountRemoteName(String? remoteName) {
     return remoteName != null && remoteName.startsWith(kDeviceMountRemotePrefix);
