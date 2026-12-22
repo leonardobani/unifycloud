@@ -187,6 +187,38 @@ class _FlutterLocalNotificationBackend implements NotificationBackend {
   }
 }
 
+class _NoopNotificationBackend implements NotificationBackend {
+  const _NoopNotificationBackend();
+
+  @override
+  Future<bool> initialize({NotificationTapCallback? onNotificationTap}) async =>
+      true;
+
+  @override
+  Future<bool> requestPermissions() async => false;
+
+  @override
+  Future<void> show({
+    required int id,
+    required String title,
+    required String body,
+    required String channelId,
+    required String channelName,
+    required String channelDescription,
+    bool ongoing = false,
+    bool autoCancel = true,
+    bool silent = false,
+    bool highPriority = false,
+    int? progress,
+    int maxProgress = 100,
+    bool indeterminate = false,
+    String? payload,
+  }) async {}
+
+  @override
+  Future<void> cancel(int id) async {}
+}
+
 /// Riverpod provider exposing [AppNotificationService].
 final appNotificationServiceProvider = Provider<AppNotificationService>((ref) {
   return AppNotificationService(
@@ -202,7 +234,11 @@ class AppNotificationService {
     BugReportService? bugReports,
     DateTime Function()? clock,
     @visibleForTesting this.isSupportedOverride,
-  })  : _backend = backend ?? _FlutterLocalNotificationBackend(),
+  })  : _hasCustomBackend = backend != null,
+        _backend = backend ??
+            ((!kIsWeb && Platform.environment.containsKey('FLUTTER_TEST'))
+                ? const _NoopNotificationBackend()
+                : _FlutterLocalNotificationBackend()),
         _bugReports = bugReports ?? BugReportService(),
         _clock = clock ?? DateTime.now;
 
@@ -221,6 +257,7 @@ class AppNotificationService {
   static const String homePayload = 'open_home';
   static const String gitlabPayloadPrefix = 'gitlab_issue:';
 
+  final bool _hasCustomBackend;
   final NotificationBackend _backend;
   final BugReportService _bugReports;
   final DateTime Function() _clock;
@@ -242,6 +279,10 @@ class AppNotificationService {
   bool get isSupported {
     if (isSupportedOverride != null) return isSupportedOverride!;
     if (kIsWeb) return false;
+    if (!_hasCustomBackend &&
+        Platform.environment.containsKey('FLUTTER_TEST')) {
+      return false;
+    }
     return Platform.isAndroid ||
         Platform.isIOS ||
         Platform.isLinux ||

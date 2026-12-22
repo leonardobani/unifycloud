@@ -48,7 +48,17 @@ class DeviceMountsService {
     Future<List<String>> Function()? listWindowsDrives,
     this.homeDirOverride,
     this.platformOverride,
-  })  : _androidChannel = androidChannel ??
+  })  : _hasCustomDiscoveryOverrides = androidChannel != null ||
+            readLinuxMounts != null ||
+            readLinuxMountInfo != null ||
+            readSysfsFile != null ||
+            isDirectory != null ||
+            isWritable != null ||
+            listMacVolumes != null ||
+            listWindowsDrives != null ||
+            homeDirOverride != null ||
+            platformOverride != null,
+        _androidChannel = androidChannel ??
             const MethodChannel('dev.leonardobani.unifycloud/storage_permission'),
         _readLinuxMounts = readLinuxMounts ?? _defaultReadLinuxMounts,
         _readLinuxMountInfo = readLinuxMountInfo ?? _defaultReadLinuxMountInfo,
@@ -58,6 +68,7 @@ class DeviceMountsService {
         _listMacVolumes = listMacVolumes ?? _defaultListMacVolumes,
         _listWindowsDrives = listWindowsDrives ?? _defaultListWindowsDrives;
 
+  final bool _hasCustomDiscoveryOverrides;
   final MethodChannel _androidChannel;
   final Future<String> Function() _readLinuxMounts;
   final Future<String> Function() _readLinuxMountInfo;
@@ -174,9 +185,26 @@ class DeviceMountsService {
   /// When [includeReadOnlyAndSystem] is `false` (default), filters out
   /// read-only, non-editable, and OS/system partitions so only actual editable
   /// disks (such as `$HOME`, external SSDs/HDDs, USB sticks, SD cards) remain.
+  /// Whether this service instance is an unconfigured default running under
+  /// `flutter test`, in which case it returns an empty mount list immediately
+  /// instead of probing the host/CI runner's `/proc/mounts` via `Isolate.run`.
+  ///
+  /// Note: `this is DeviceMountsService` remains true for subclasses like
+  /// `_StubMountsService` in tests, so we check exact `runtimeType` as well!
+  bool get isHermeticTestNoop =>
+      runtimeType == DeviceMountsService &&
+      !_hasCustomDiscoveryOverrides &&
+      !kIsWeb &&
+      Platform.environment.containsKey('FLUTTER_TEST');
+
   Future<List<DeviceMount>> discoverMounts({
     bool includeReadOnlyAndSystem = false,
   }) async {
+    // Keep unmocked widget tests hermetic: avoid spawning Isolate.run / Process.run
+    // against the host/CI runner's /proc/mounts inside FakeAsync test zones.
+    if (isHermeticTestNoop) {
+      return const <DeviceMount>[];
+    }
     switch (_platform) {
       case 'linux':
         return _discoverLinuxMounts(

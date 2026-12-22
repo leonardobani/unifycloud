@@ -20,7 +20,19 @@ import 'package:unifycloud/src/utils/url_utils.dart';
 
 class _ExternalOpenSettingsNotifier extends SettingsNotifier {
   @override
-  AppSettings build() => const AppSettings(quickPeekEnabledTypes: {});
+  AppSettings build() => const AppSettings(
+        quickPeekEnabledTypes: {},
+        dualPaneMode: DualPaneMode.off,
+      );
+}
+
+class _DualPaneExternalOpenOffSettingsNotifier extends SettingsNotifier {
+  @override
+  AppSettings build() => const AppSettings(
+        quickPeekEnabledTypes: {},
+        dualPaneMode: DualPaneMode.landscapeOnly,
+        nativeWebAppMode: NativeWebAppMode.off,
+      );
 }
 
 class MockRcloneService extends RcloneService {
@@ -117,6 +129,13 @@ class MockRcloneService extends RcloneService {
     cancelledJobIds.add(jobId);
     return true;
   }
+
+  @override
+  Future<List<CloudItem>> listDirectory({
+    required String remote,
+    String path = '',
+  }) async =>
+      const [];
 }
 
 class RecordedOpenCall {
@@ -124,16 +143,19 @@ class RecordedOpenCall {
     required this.item,
     required this.remote,
     required this.currentPath,
+    this.forceLocal = false,
   });
 
   final CloudItem item;
   final String? remote;
   final String? currentPath;
+  final bool forceLocal;
 }
 
 class FakeFileOpenerService extends FileOpenerService {
-  FakeFileOpenerService({required super.rcloneService});
+  FakeFileOpenerService({required super.rcloneService, super.ref});
   final List<RecordedOpenCall> recordedOpens = [];
+  final List<RecordedOpenCall> recordedWebOpens = [];
 
   @override
   Future<void> openCloudItem({
@@ -148,8 +170,28 @@ class FakeFileOpenerService extends FileOpenerService {
         item: item,
         remote: remote,
         currentPath: currentPath,
+        forceLocal: forceLocal,
       ),
     );
+  }
+
+  @override
+  Future<bool> openInWebApp({
+    BuildContext? context,
+    required String remote,
+    required CloudItem item,
+    String? currentPath,
+    String? directWebUrl,
+    bool showErrorSnackbar = false,
+  }) async {
+    recordedWebOpens.add(
+      RecordedOpenCall(
+        item: item,
+        remote: remote,
+        currentPath: currentPath,
+      ),
+    );
+    return true;
   }
 }
 
@@ -679,6 +721,118 @@ void main() {
 
       completer.complete();
       await tester.pumpAndSettle();
+    });
+
+    testWidgets(
+        'Dual-Pane Commander Mode isolates file opening across Left and Right panes and prioritizes Open in web app for Drive .link.html',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1000, 700));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final mockRclone = MockRcloneService();
+      late FakeFileOpenerService fakeFileOpener;
+
+      const leftMapLink = CloudItem(
+        name: 'Copia di Lofoten Public.link.html',
+        path: 'Trips/Copia di Lofoten Public.link.html',
+        size: 235,
+        isDir: false,
+        mimeType: 'application/x-link-html',
+        id: 'map_id_1',
+      );
+      const rightArchive = CloudItem(
+        name: 'backup_2026.tar.gz',
+        path: 'Snapshots/backup_2026.tar.gz',
+        size: 40960,
+        isDir: false,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            rcloneServiceProvider.overrideWithValue(mockRclone),
+            fileOpenerServiceProvider.overrideWith((ref) {
+              fakeFileOpener = FakeFileOpenerService(
+                rcloneService: mockRclone,
+                ref: ref,
+              );
+              return fakeFileOpener;
+            }),
+            fileExplorerProvider.overrideWith(
+              () => FakeFileExplorerNotifier(
+                const FileExplorerState(
+                  currentRemote: 'MyDrive',
+                  currentPath: 'Trips',
+                  items: [leftMapLink],
+                ),
+              ),
+            ),
+            secondaryFileExplorerProvider.overrideWith(
+              () => FakeFileExplorerNotifier(
+                const FileExplorerState(
+                  currentRemote: 'BackupS3',
+                  currentPath: 'Snapshots',
+                  items: [rightArchive],
+                ),
+              ),
+            ),
+            cloudAccountsProvider.overrideWith(
+              () => FakeCloudAccountsNotifier(
+                const CloudAccountsState(
+                  remotes: [
+                    CloudRemote(name: 'MyDrive', type: 'drive'),
+                    CloudRemote(name: 'BackupS3', type: 's3'),
+                  ],
+                ),
+              ),
+            ),
+            settingsProvider.overrideWith(
+              _DualPaneExternalOpenOffSettingsNotifier.new,
+            ),
+          ],
+          child: const MaterialApp(home: FileExplorerScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Tap file in Right Pane -> dispatches BackupS3 + Snapshots (never Left Pane's MyDrive/Trips)
+      await tester.tap(find.text('backup_2026.tar.gz'));
+      await tester.pumpAndSettle();
+      expect(fakeFileOpener.recordedOpens, hasLength(1));
+      expect(fakeFileOpener.recordedOpens.single.remote, 'BackupS3');
+      expect(fakeFileOpener.recordedOpens.single.currentPath, 'Snapshots');
+      expect(
+        fakeFileOpener.recordedOpens.single.item.name,
+        'backup_2026.tar.gz',
+      );
+
+      // 2. Right-click Drive .link.html in Left Pane -> shows "Open in web app" first even with NativeWebAppMode.off
+      await tester.tap(
+        find.text('Copia di Lofoten Public.link.html'),
+        buttons: kSecondaryButton,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Open in web app'), findsOneWidget);
+      expect(find.text('Download & open locally'), findsOneWidget);
+
+      await tester.tap(find.text('Open in web app'));
+      await tester.pumpAndSettle();
+      expect(fakeFileOpener.recordedWebOpens, hasLength(1));
+      expect(fakeFileOpener.recordedWebOpens.single.remote, 'MyDrive');
+      expect(fakeFileOpener.recordedWebOpens.single.currentPath, 'Trips');
+
+      // 3. Right-click Drive .link.html -> "Download & open locally" dispatches forceLocal: true
+      await tester.tap(
+        find.text('Copia di Lofoten Public.link.html'),
+        buttons: kSecondaryButton,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Download & open locally'));
+      await tester.pumpAndSettle();
+      expect(fakeFileOpener.recordedOpens, hasLength(2));
+      expect(fakeFileOpener.recordedOpens.last.remote, 'MyDrive');
+      expect(fakeFileOpener.recordedOpens.last.currentPath, 'Trips');
+      expect(fakeFileOpener.recordedOpens.last.forceLocal, isTrue);
     });
 
     test('isPdf accurately detects PDF files by extension or mimeType', () {

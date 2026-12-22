@@ -467,5 +467,44 @@ overlay /var/lib/docker/overlay2 overlay rw 0 0
       expect(find.text('Device Disks'), findsOneWidget);
       expect(find.text('USBDrive'), findsWidgets);
     });
+
+    testWidgets(
+        'Default unmocked DeviceMountsService stays hermetic under FLUTTER_TEST and allows HomeScreen pumpAndSettle to finish cleanly',
+        (tester) async {
+      final defaultService = DeviceMountsService();
+      final discovered = await defaultService.discoverMounts(
+        includeReadOnlyAndSystem: true,
+      );
+      expect(discovered, isEmpty);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            cloudAccountsProvider.overrideWith(
+              _EmptyAccountsNotifier.new,
+            ),
+          ],
+          child: const MaterialApp(
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: appLocalizationsDelegates,
+            home: HomeScreen(),
+          ),
+        ),
+      );
+      // Must settle without timing out on Isolate.run(/proc/mounts)
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView), const Offset(0, -350));
+      await tester.pumpAndSettle();
+      expect(find.text('Device Disks (0)'), findsOneWidget);
+    });
   });
+}
+
+class _EmptyAccountsNotifier extends Notifier<CloudAccountsState>
+    implements CloudAccountsNotifier {
+  @override
+  CloudAccountsState build() => const CloudAccountsState();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

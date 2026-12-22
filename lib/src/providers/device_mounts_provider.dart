@@ -84,6 +84,9 @@ class DeviceMountsNotifier extends Notifier<DeviceMountsState>
       });
     }
 
+    if (_service.isHermeticTestNoop) {
+      return const DeviceMountsState();
+    }
     scheduleMicrotask(refresh);
     return const DeviceMountsState(isLoading: true);
   }
