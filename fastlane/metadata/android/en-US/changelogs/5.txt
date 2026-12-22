@@ -1,0 +1,5 @@
+- Zero-full-download file thumbnails with 3 data-saving modes.
+- In-app Photo & Video QuickPeek with Go range streaming.
+- Cloud Trash, Shared with me, in-app cloud links & deep links, and cloud Web App docs.
+- Parallel Global Search, landscape-aware Commander Mode, and auto-refresh after transfers/sync.
+- 7-section Settings with live search, Quick Guide wizard, notification icon fixes, and security & memory audits.

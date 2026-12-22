@@ -1,0 +1,5 @@
+- Miniature file senza download completo con 3 modalità risparmio dati.
+- Photo & Video QuickPeek integrati con streaming Go a intervalli.
+- Cestino cloud, Condivisi con me, link cloud/deep link in-app e documenti web cloud.
+- Ricerca globale parallela, modalità Commander adattiva e auto-refresh dopo trasferimenti/sync.
+- Impostazioni in 7 sezioni con ricerca live, guida rapida, icone notifiche migliorate e audit di sicurezza/memoria.

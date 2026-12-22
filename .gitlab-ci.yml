@@ -311,18 +311,23 @@ publish_gitlab_release:
       done
       cd ..
 
-      PREV_TAG="$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -Fxv "${CI_COMMIT_TAG}" | head -n 1 || true)"
-      if [ -n "$PREV_TAG" ]; then
-        CHANGELOG="$(git log "${PREV_TAG}..${CI_COMMIT_TAG}" --no-merges --pretty=format:'- %s (%h)' || true)"
+      NOTES_FILE="docs/releases/${CI_COMMIT_TAG}.md"
+      if [ -f "$NOTES_FILE" ]; then
+        echo "==> Loading curated release notes from ${NOTES_FILE}"
       else
-        CHANGELOG="$(git log -n 20 --no-merges --pretty=format:'- %s (%h)' || true)"
+        PREV_TAG="$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -Fxv "${CI_COMMIT_TAG}" | head -n 1 || true)"
+        if [ -n "$PREV_TAG" ]; then
+          CHANGELOG="$(git log "${PREV_TAG}..${CI_COMMIT_TAG}" --no-merges --pretty=format:'- %s (%h)' || true)"
+        else
+          CHANGELOG="$(git log -n 20 --no-merges --pretty=format:'- %s (%h)' || true)"
+        fi
+        [ -n "$CHANGELOG" ] || CHANGELOG="- Release ${CI_COMMIT_TAG}"
       fi
-      [ -n "$CHANGELOG" ] || CHANGELOG="- Release ${CI_COMMIT_TAG}"
 
-      python3 - "$VERSION" "$CI_COMMIT_TAG" "$PACKAGE_BASE" "$CHANGELOG" <<'PY'
+      python3 - "$VERSION" "$CI_COMMIT_TAG" "$PACKAGE_BASE" "${NOTES_FILE}" "${CHANGELOG:-}" <<'PY'
       import json, os, sys, urllib.error, urllib.parse, urllib.request
 
-      ver, tag, pkg_base, changelog = sys.argv[1:5]
+      ver, tag, pkg_base, notes_file, changelog = sys.argv[1:6]
       api_base = f"{os.environ['CI_API_V4_URL']}/projects/{os.environ['CI_PROJECT_ID']}"
       headers = {
           "JOB-TOKEN": os.environ["CI_JOB_TOKEN"],
@@ -369,7 +374,11 @@ publish_gitlab_release:
           },
       ]
 
-      desc = f"## UnifyCloud {tag}\n\n### What's Changed\n{changelog}"
+      if notes_file and os.path.isfile(notes_file):
+          with open(notes_file, "r", encoding="utf-8") as nf:
+              desc = nf.read().strip()
+      else:
+          desc = f"## UnifyCloud {tag}\n\n### What's Changed\n{changelog}"
 
       def request(method, url, payload=None):
           data = json.dumps(payload).encode("utf-8") if payload is not None else None
@@ -395,13 +404,17 @@ publish_gitlab_release:
           })
           print(f"Created GitLab Release {tag}")
       else:
+          request("PUT", f"{api_base}/releases/{encoded_tag}", {
+              "name": f"UnifyCloud {tag}",
+              "description": desc,
+          })
           _, existing_links = request("GET", f"{api_base}/releases/{encoded_tag}/assets/links")
           for spec in links:
               for existing in existing_links or []:
                   if (existing.get("direct_asset_url") or "").endswith(spec["filepath"]) or existing.get("name") == spec["name"]:
                       request("DELETE", f"{api_base}/releases/{encoded_tag}/assets/links/{existing['id']}")
               request("POST", f"{api_base}/releases/{encoded_tag}/assets/links", spec)
-          print(f"Updated GitLab Release {tag} asset links")
+          print(f"Updated GitLab Release {tag} description and asset links")
       PY
 
 # ==============================================================================

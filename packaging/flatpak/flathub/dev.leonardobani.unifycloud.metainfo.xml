@@ -66,14 +66,15 @@
   </branding>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="2.1.0" date="2026-12-06">
+    <release version="2.1.0" date="2026-12-22">
       <description>
-        <p>Feature release introducing zero-full-download file thumbnails, a redesigned Settings hub, and desktop/Android polish:</p>
+        <p>Major feature, UX, and security release:</p>
         <ul>
-          <li>Zero-full-download file thumbnail system across File Explorer and Global Search for images, PDFs, Office docs, and videos, with server-side thumbnail APIs, 64 KB EXIF range reads, native rendering, disk caching, and 3 data-saving modes (Off, Wi-Fi &amp; Local, Always).</li>
-          <li>Reorganized Settings into 7 adaptive sub-screens with instant live search across all preferences.</li>
-          <li>Monochrome cross-platform tray icon with template tinting, Linux tray left-click fixes, and improved Flatpak/desktop autostart support.</li>
-          <li>Rounded Android notification icons with R8 keep rules and updated Flathub screenshots.</li>
+          <li>Zero-full-download file thumbnail system across File Explorer and Global Search with 3 data-saving modes (Off, Wi-Fi &amp; Local, Always), server-side APIs, and 64 KB EXIF range reads.</li>
+          <li>In-app Photo QuickPeek and Video QuickPeek with Go HTTP range streaming and per-type Settings controls.</li>
+          <li>Cloud Trash browsing, restore, and emptying; per-cloud Shared with me sources; in-app cloud links &amp; deep links; and 3-way cloud Web App opening (including Google Workspace .link.html items).</li>
+          <li>Parallel cross-drive Global Search, responsive drive switcher, landscape-aware Commander Mode (Yes/Landscape/No with 600px safe width floor), and auto-refresh on transfer/sync completion.</li>
+          <li>Reorganized Settings into 7 adaptive sub-screens with instant live search, interactive 4-page Quick Guide setup wizard, Service Desk feedback dialog, monochrome cross-platform tray icon, and security &amp; memory audits.</li>
         </ul>
       </description>
     </release>
