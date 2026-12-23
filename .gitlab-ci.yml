@@ -203,13 +203,36 @@ build_android_release:
     # Configure Android release signing from protected CI/CD variables (never echoed)
     - |
       set +x
+      set -o pipefail
       if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ] || [ -z "${ANDROID_STORE_PASSWORD:-}" ] || [ -z "${ANDROID_KEY_PASSWORD:-}" ] || [ -z "${ANDROID_KEY_ALIAS:-}" ]; then
         echo "ERROR: Missing Android signing secrets (ANDROID_KEYSTORE_BASE64, ANDROID_STORE_PASSWORD, ANDROID_KEY_PASSWORD, ANDROID_KEY_ALIAS)." >&2
         echo "Ensure the variables are configured and tag '${CI_COMMIT_TAG}' matches a Protected Tag rule (e.g. v*)." >&2
         exit 1
       fi
-      printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > android/upload-keystore.jks
+      # Support both Type: Variable (base64 text) and Type: File (path containing base64 text or raw keystore)
+      if [ -f "$ANDROID_KEYSTORE_BASE64" ]; then
+        if tr -d '[:space:]' < "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/upload-keystore.jks 2>/dev/null && [ -s android/upload-keystore.jks ]; then
+          true
+        else
+          cp -f "$ANDROID_KEYSTORE_BASE64" android/upload-keystore.jks
+        fi
+      else
+        printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > android/upload-keystore.jks
+      fi
       chmod 600 android/upload-keystore.jks
+      KS_SIZE="$(wc -c < android/upload-keystore.jks)"
+      echo "==> Decoded android/upload-keystore.jks (${KS_SIZE} bytes)"
+      if [ "$KS_SIZE" -lt 100 ]; then
+        echo "ERROR: Decoded keystore is too small (${KS_SIZE} bytes). Re-encode your .jks with: base64 -w 0 <path-to.jks>" >&2
+        exit 1
+      fi
+      # Preflight-verify keystore, storePassword, keyAlias, and keyPassword BEFORE running Gradle
+      if ! keytool -list -keystore android/upload-keystore.jks -alias "$ANDROID_KEY_ALIAS" -storepass:env ANDROID_STORE_PASSWORD >/dev/null 2>&1; then
+        echo "ERROR: keytool could not read alias '${ANDROID_KEY_ALIAS}' from upload-keystore.jks." >&2
+        echo "Diagnostic (keytool -list without alias):" >&2
+        keytool -list -keystore android/upload-keystore.jks -storepass:env ANDROID_STORE_PASSWORD 2>&1 | sed 's/^/  /' >&2 || true
+        exit 1
+      fi
       umask 077
       cat > android/key.properties <<EOF
       storePassword=${ANDROID_STORE_PASSWORD}
@@ -217,6 +240,7 @@ build_android_release:
       keyAlias=${ANDROID_KEY_ALIAS}
       storeFile=upload-keystore.jks
       EOF
+      echo "==> Verified keystore alias '${ANDROID_KEY_ALIAS}' successfully."
     - flutter pub get
     - bash scripts/build_go_android.sh
     - mkdir -p dist
