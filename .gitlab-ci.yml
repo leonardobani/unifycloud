@@ -479,12 +479,12 @@ deploy_playstore_internal:
   variables:
     TARGET_TRACK: "$PLAY_STORE_TRACK"
   rules:
-    - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/ && $SUPPLY_JSON_KEY_DATA
+    - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/
 
 deploy_playstore_production:
   <<: *deploy_playstore_base
   variables:
     TARGET_TRACK: "production"
   rules:
-    - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/ && $SUPPLY_JSON_KEY_DATA
+    - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/
       when: manual
