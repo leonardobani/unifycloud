@@ -3,6 +3,7 @@ Categories:
   - File Manager
 License: GPL-3.0-only
 AuthorName: Leonardo Bani
+AuthorEmail: contact-project+unifycloud-app-unifycloud-86536105-issue-@incoming.gitlab.com
 WebSite: https://unifycloud.leonardobani.dev/
 SourceCode: https://gitlab.com/unifycloud-app/unifycloud
 IssueTracker: https://gitlab.com/unifycloud-app/unifycloud/-/issues
@@ -40,6 +41,7 @@ Builds:
       - '[ -e $$SDK$$/platforms/android-37 ] || ln -s $$SDK$$/platforms/android-37.0
         $$SDK$$/platforms/android-37'
       - sed -i -e '/org.gradle.java.home/d' -e 's/-Xmx8G/-Xmx4G/' android/gradle.properties
+      - echo 'force-version-code-ignoring-abi=true' >> android/gradle.properties
       - sed -i -e '/dependsOn("buildGoAndroid")/d' -e '/signingConfig = signingConfigs.getByName("debug")/d'
         android/app/build.gradle.kts
       - export PUB_CACHE=$(pwd)/.pub-cache
@@ -88,6 +90,7 @@ Builds:
       - '[ -e $$SDK$$/platforms/android-37 ] || ln -s $$SDK$$/platforms/android-37.0
         $$SDK$$/platforms/android-37'
       - sed -i -e '/org.gradle.java.home/d' -e 's/-Xmx8G/-Xmx4G/' android/gradle.properties
+      - echo 'force-version-code-ignoring-abi=true' >> android/gradle.properties
       - sed -i -e '/dependsOn("buildGoAndroid")/d' -e '/signingConfig = signingConfigs.getByName("debug")/d'
         android/app/build.gradle.kts
       - export PUB_CACHE=$(pwd)/.pub-cache
@@ -136,6 +139,7 @@ Builds:
       - '[ -e $$SDK$$/platforms/android-37 ] || ln -s $$SDK$$/platforms/android-37.0
         $$SDK$$/platforms/android-37'
       - sed -i -e '/org.gradle.java.home/d' -e 's/-Xmx8G/-Xmx4G/' android/gradle.properties
+      - echo 'force-version-code-ignoring-abi=true' >> android/gradle.properties
       - sed -i -e '/dependsOn("buildGoAndroid")/d' -e '/signingConfig = signingConfigs.getByName("debug")/d'
         android/app/build.gradle.kts
       - export PUB_CACHE=$(pwd)/.pub-cache
