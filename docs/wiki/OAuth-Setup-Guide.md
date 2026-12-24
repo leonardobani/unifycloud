@@ -11,7 +11,7 @@ This guide provides step-by-step instructions on creating, registering, and conf
 When connecting to public cloud services:
 
 1. **Dedicated Bandwidth & Dedicated API Quotas (No Throttling)**:
-   Cloud providers enforce strict per-application API rate limits. For example, Google Drive imposes a default cap per project. If thousands of users share a single generic public Client ID, you may encounter `429 Too Many Requests` errors or transfer slowdowns. Using your own Client ID gives your account **100% of the allocated API quota**.
+   Cloud providers enforce strict per-application API rate limits. If thousands of users share a single generic public Client ID, you may encounter `429 Too Many Requests` errors or transfer slowdowns. Using your own Client ID gives your account **100% of the allocated API quota**.
 2. **Immunity from Third-Party Revocation**:
    You do not rely on the status, shared quotas, or maintenance cycles of external public keys.
 3. **Bypass Corporate & University Restrictions**:
@@ -28,14 +28,14 @@ When adding an OAuth-based cloud remote in UnifyCloud's **Connect New Cloud** sc
 ```mermaid
 flowchart TD
     A["Open Connect New Cloud Screen"] --> B{"Select Auth Mode"}
-    B -->|"1. UnifyCloud Official"| C["Built-In UnifyCloud Credentials<br>Zero manual setup required"]
-    B -->|"2. Rclone Built-in"| D["Rclone Fallback Keys<br>Shared historical public keys"]
+    B -->|"1. UnifyCloud Official"| C["Built-In UnifyCloud Credentials<br>Active for Google Drive (OneDrive & Dropbox coming soon)"]
+    B -->|"2. Rclone Built-in"| D["Rclone Fallback Keys<br>Auto-selected when Official keys are unavailable"]
     B -->|"3. Personal Client ID"| E["Your Custom Client ID & Secret<br>100% dedicated API quota, no throttling"]
 ```
 
-1. **UnifyCloud (Official / Recommended)**: Uses UnifyCloud's built-in OAuth2 credentials (including official Google Drive Desktop credentials out of the box—even on reproducible F-Droid and Flathub builds).
-2. **Rclone (Fallback)**: Historical public Rclone keys provided as a fallback (shared across all Rclone users and therefore more prone to rate limiting).
-3. **Personal Client ID (Advanced)**: Lets you paste the Client ID and Client Secret you create by following this guide.
+1. **UnifyCloud (Official / Recommended)**: Uses UnifyCloud's built-in OAuth2 credentials—available out of the box for **Google Drive** (including reproducible F-Droid and Flathub builds). For **Microsoft OneDrive** and **Dropbox**, this tier is marked **Coming soon** unless supplied at build time via `--dart-define`, and UnifyCloud automatically falls back to **Rclone**.
+2. **Rclone (Fallback)**: Historical public Rclone keys provided as an immediate zero-config fallback (shared across all Rclone users and therefore more prone to rate limiting).
+3. **Personal Client ID (Advanced)**: Lets you paste your own Client ID and Client Secret created via this guide for 100% dedicated API quotas across Google Drive, OneDrive, or Dropbox.
 
 ---
 
@@ -179,6 +179,7 @@ On the app's **Overview** page, copy the **Application (client) ID** (GUID forma
    - `files.metadata.read`
    - `files.content.write`
    - `files.content.read`
+   - `sharing.read` *(Recommended so Shared with me & shared link resolution work cleanly)*
 2. Click **Submit** at the bottom of the page.
 
 #### Step 4: Add the Redirect URI
@@ -203,7 +204,7 @@ In the **Settings** tab, copy:
 
 ## 🚀 Developer Guide: Overriding Official Keys at Build Time
 
-UnifyCloud ships with its built-in official Google Drive Desktop OAuth2 credentials out of the box (including reproducible **F-Droid** and **Flathub** builds). If you are building custom binaries or maintaining a fork, you can override the built-in OAuth credentials at compile time using Flutter's `--dart-define` flags without editing source files:
+UnifyCloud ships with its built-in official Google Drive Desktop OAuth2 credentials out of the box (including reproducible **F-Droid** and **Flathub** builds). If you are building custom binaries or maintaining a fork, you can inject or override official OAuth credentials for Google Drive, OneDrive, and Dropbox at compile time using Flutter's `--dart-define` flags without editing source files:
 
 ```bash
 flutter build apk --release \
@@ -215,4 +216,4 @@ flutter build apk --release \
   --dart-define=UC_DROPBOX_CLIENT_SECRET="your-dropbox-app-secret"
 ```
 
-These values are compiled into the application bytecode and automatically used whenever **UnifyCloud (Official)** mode is selected.
+Once provided at build time, those credentials automatically unlock and power the **UnifyCloud (Official)** tier for each configured provider.

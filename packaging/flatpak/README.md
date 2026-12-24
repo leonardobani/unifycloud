@@ -21,12 +21,14 @@ UnifyCloud è configurato con i permessi minimi indispensabili per operare come 
 | Permesso | Scopo |
 |---|---|
 | `--share=network` | Necessario per la connessione alle API dei cloud provider (Google Drive, OneDrive, Dropbox, SFTP, WebDAV, S3) |
-| `--socket=wayland` / `--socket=fallback-x11` | Rendering grafico nativo su display server Wayland e X11 |
+| `--share=ipc`, `--socket=wayland`, `--socket=fallback-x11` | Rendering grafico nativo su display server Wayland e X11 |
+| `--socket=pulseaudio` | Riproduzione audio per il player integrato **Video QuickPeek** |
 | `--device=dri` | Accelerazione grafica hardware GPU (OpenGL / Vulkan) |
-| `--filesystem=home` / `--filesystem=/run/media` | Accesso alla cartella home e ai dischi rimovibili per esplorare, scaricare e sincronizzare cartelle (es. Foto, Documenti, USB/SD) |
-| `--talk-name=org.freedesktop.portal.FileChooser` | Portale nativo per la selezione di file e cartelle del sistema |
-| `--talk-name=org.freedesktop.portal.OpenURI` | Apertura di file con le applicazioni predefinite dell'host e link web |
+| `--filesystem=home`, `--filesystem=/run/media` | Accesso alla cartella home e ai dischi rimovibili per esplorare, scaricare e sincronizzare cartelle (es. Foto, Documenti, USB/SD) |
 | `--talk-name=org.freedesktop.secrets` | Cifratura e persistenza sicura dei token cloud tramite Secret Service / Keyring |
+| `--talk-name=org.freedesktop.Notifications` | Notifiche desktop native per trasferimenti, sync ed errori |
+| `--talk-name=org.kde.StatusNotifierWatcher` & `--own-name=org.kde.StatusNotifierItem-2-1/2` | Integrazione icona System Tray (SNI) nella sandbox Flatpak |
+| Portali XDG automatici (`FileChooser`, `OpenURI`, `Background`) | Selezione file/cartelle, apertura con app dell'host e **Avvio automatico (Autostart)** tramite XDG Background Portal |
 
 ---
 

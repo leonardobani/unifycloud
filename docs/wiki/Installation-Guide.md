@@ -10,7 +10,7 @@ UnifyCloud runs natively across desktop and mobile platforms:
 
 | Platform | Minimum OS Version | Architectures | Distribution Formats |
 |---|---|---|---|
-| **Android** | Android 7.0 (API 24+) | `arm64-v8a`, `armeabi-v7a`, `x86_64` | F-Droid, Standalone APK |
+| **Android** | Android 7.0 (API 24+) | `arm64-v8a`, `armeabi-v7a`, `x86_64` | Google Play, F-Droid, Standalone APK |
 | **Linux** | Modern Distro (glibc 2.31+) | `x86_64` | Flatpak, Standalone Tarball |
 | **Windows** | Windows 10 (64-bit) / Windows 11 | `x86_64` | Portable Zip, Installer |
 | **macOS** | macOS 11 (Big Sur) or newer | Apple Silicon (`arm64`), Intel (`x86_64`) | `.dmg`, `.app` bundle |
@@ -102,9 +102,10 @@ flatpak uninstall dev.leonardobani.unifycloud
 The Flatpak manifests (`packaging/flatpak/dev.leonardobani.unifycloud.yml` and the offline Flathub build in `packaging/flatpak/flathub/`) include configured sandbox permissions:
 - `--share=network`: Connects to cloud provider APIs.
 - `--share=ipc`, `--socket=wayland`, `--socket=fallback-x11`, and `--device=dri`: Native graphics and GPU acceleration on both Wayland and X11 display servers.
+- `--socket=pulseaudio`: Audio output for the built-in **Video QuickPeek** player.
 - `--filesystem=home` and `--filesystem=/run/media`: Grants access to your home directory and removable media for browsing and folder sync.
 - `--talk-name=org.freedesktop.secrets`: Connects to your system Keyring (GNOME Keyring / KWallet) to store OAuth tokens securely.
-- `--talk-name=org.freedesktop.Notifications` and `--talk-name=org.kde.StatusNotifierWatcher`: Desktop notifications and System Tray integration (alongside standard `FileChooser` and `OpenURI` portals).
+- `--talk-name=org.freedesktop.Notifications`, `--talk-name=org.kde.StatusNotifierWatcher`, and `--own-name=org.kde.StatusNotifierItem-2-1/2`: Desktop notifications and System Tray (SNI) integration (alongside automatic XDG `FileChooser`, `OpenURI`, and `Background` portals for Flatpak autostart).
 
 ---
 
@@ -200,11 +201,16 @@ On **Linux**, **Windows**, and **macOS**, UnifyCloud integrates with your deskto
 
 - **System Tray & Minimize to Tray**:
   - When **Minimize to System Tray** is enabled in **Settings ➔ Desktop & System** (enabled by default), closing the window hides UnifyCloud to the system tray instead of exiting, allowing active transfers and scheduled sync rules to continue running.
-  - The tray icon tooltip and context menu display **live transfer counts & speeds AND live sync progress** (active rule name, percentage, and speed), with quick actions to **Show Window**, **Hide Window**, or **Quit** (which cleanly wipes any ephemeral Crypt vault previews before exit).
-- **Autostart on Boot (Linux)**:
-  - Enable **Autostart on Boot** in **Settings ➔ Desktop & System** to create a FreeDesktop XDG autostart entry (`~/.config/autostart/dev.leonardobani.unifycloud.desktop` or `$XDG_CONFIG_HOME/autostart/...`) that launches UnifyCloud with `--background` on login.
-- **Hidden Startup Flags**:
-  - Launch UnifyCloud minimized to the tray from a terminal or custom startup script using `--background` or `--minimized`.
+  - Uses a clean monochrome tray icon with OS template tinting (matching light/dark system panels automatically), and displays **live transfer counts & speeds AND live sync progress** (active rule name, percentage, and speed), with quick actions to **Show Window**, **Hide Window**, or **Quit** (which cleanly stops media streams and wipes any ephemeral Crypt vault previews before exit).
+- **Autostart on Boot (Linux, Windows & macOS)**:
+  - Enable **Autostart on Boot** in **Settings ➔ Desktop & System** to launch UnifyCloud automatically with `--background` at login across all desktop platforms:
+    - **Linux (Flatpak)**: Uses the native **XDG Desktop Background Portal** (`org.freedesktop.portal.Background`) over GDBus.
+    - **Linux (Native / AppImage)**: Creates `~/.config/autostart/dev.leonardobani.unifycloud.desktop` (or `$XDG_CONFIG_HOME/autostart/...`), automatically resolving `$APPIMAGE` when running an AppImage.
+    - **Windows**: Registers a per-user startup entry in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+    - **macOS**: Creates a per-user LaunchAgent plist at `~/Library/LaunchAgents/dev.leonardobani.unifycloud.plist` (`RunAtLoad`).
+- **Hidden Startup Flags & Deep-Link Arguments**:
+  - Launch UnifyCloud minimized to the tray using `--background` or `--minimized`.
+  - Pass a supported cloud URL (Google Drive, OneDrive/SharePoint, Dropbox, or Nextcloud) as a CLI argument—or open it via Linux `GApplication::open`—to resolve and open it directly inside UnifyCloud.
 
 ---
 

@@ -137,7 +137,7 @@ Each sync rule appears as an interactive status card, with a **Sync All** action
 ### Rule Status Indicators & Live Telemetry:
 - **⚪ Pending (Idle)**: Waiting for its next scheduled run or manual trigger.
 - **🔵 In Progress**: Displays a live progress bar, percentage, transfer speed, and file counter (`done/total files` or `Scanning files...`), plus a **Cancel** button to abort cleanly at any time.
-- **🟢 Completed**: Shows the exact timestamp of the last clean synchronization.
+- **🟢 Completed**: Shows the exact timestamp of the last clean synchronization, and **automatically refreshes open File Explorer panes and Home storage quotas** so newly synced files and updated capacities appear immediately.
 - **🔴 Failed**: Displays the diagnostic error directly on the card (such as disconnected USB drive, expired OAuth session, or missing local folder).
 
 ### Desktop Tray & Cross-Platform Notifications:

@@ -5,7 +5,7 @@
 ### 🚀 Getting Started
 - **[Home & Overview](home)**
 - **[Installation Guide](Installation-Guide)**
-  - [Android (APK / F-Droid)](Installation-Guide#1-android-mobile--tablet)
+  - [Android (APK / F-Droid / Play)](Installation-Guide#1-android-mobile--tablet)
   - [Linux (Flatpak / Native)](Installation-Guide#2-linux-desktop)
   - [Windows Desktop](Installation-Guide#3-windows-desktop)
   - [macOS & iOS](Installation-Guide#4-macos--ios)
@@ -41,17 +41,19 @@
   - [Schedules & Daily Set-Time](Setting-up-Sync#schedule-frequencies--daily-set-time)
   - [Creating a Sync Rule](Setting-up-Sync#how-to-create-a-sync-rule-step-by-step)
   - [Monitoring, Tray & Self-Healing](Setting-up-Sync#monitoring-status-tray-integration--self-healing)
-- **[File Transfers & Management](File-Management-and-Transfers)**
-  - [Global Cross-Cloud Search](File-Management-and-Transfers#global-cross-cloud--cross-drive-search)
+- **[File Management & Transfers](File-Management-and-Transfers)**
+  - [Parallel Global Search](File-Management-and-Transfers#parallel-global-cross-cloud--cross-drive-search)
+  - [Zero-Full-Download Thumbnails](File-Management-and-Transfers#zero-full-download-file-thumbnails)
+  - [Photo & Video QuickPeek](File-Management-and-Transfers#in-app-photo--video-quickpeek)
+  - [Shared with Me & Cloud Trash](File-Management-and-Transfers#shared-with-me-cloud-trash--section-switcher)
+  - [Cloud Links, Deep Links & Web Apps](File-Management-and-Transfers#in-app-cloud-links-deep-links--native-web-apps)
   - [Warm Cache & Prefetching](File-Management-and-Transfers#instant-browsing-warm-cache--speculative-prefetching)
-  - [Pinned Favorites on Home](File-Management-and-Transfers#pinned-favorites-home-screen-quick-access)
-  - [Unified Upload (Files & Folders)](File-Management-and-Transfers#unified-upload-files--folders)
-  - [Multi-Selection & Long-Press](File-Management-and-Transfers#multi-selection--batch-operations)
-  - [Dual-Pane Commander](File-Management-and-Transfers#dual-pane-commander-mode-desktop--tablets)
+  - [Pinned Favorites & Uploads](File-Management-and-Transfers#pinned-favorites-home-screen-quick-access)
+  - [Dual-Pane Commander Mode](File-Management-and-Transfers#landscape-aware-dual-pane-commander-mode)
   - [Cloud-to-Cloud Transfers](File-Management-and-Transfers#direct-cloud-to-cloud--drive-to-drive-transfers)
   - [Transfer Manager & Notifications](File-Management-and-Transfers#transfer-manager-notifications--error-reporting)
-  - [Opening Files & Preview Cache](File-Management-and-Transfers#public-share-links-file-opening--preview-cache-policy)
-  - [Themes & Sidebar Shortcuts](File-Management-and-Transfers#appearance-themes--customizable-desktop-sidebar)
+  - [Preview Cache Policy](File-Management-and-Transfers#public-share-links-file-opening--preview-cache-policy)
+  - [Settings, Quick Guide & Themes](File-Management-and-Transfers#7-section-searchable-settings-quick-guide--themes)
 
 ---
 
@@ -60,7 +62,8 @@
   - [Zero-Plaintext In-RAM Security](Security-and-App-Lock#zero-plaintext-in-ram-architecture)
   - [PIN, Biometrics & Brute-Force Lockout](Security-and-App-Lock#app-lock-6-digit-pin-biometrics--hardening)
   - [Rclone Crypt & Vault Preview Isolation](Security-and-App-Lock#client-side-aes-256-crypt-vaults--isolated-previews)
-  - [Privacy-First GitLab Bug Reporting](Security-and-App-Lock#privacy-first-gitlab-bug-reporting)
+  - [Network, Streaming & Memory Hardening](Security-and-App-Lock#network-streaming--memory-hardening)
+  - [Privacy-First Bug Reporting & Feedback](Security-and-App-Lock#privacy-first-gitlab-bug-reporting--feedback)
 
 ---
 

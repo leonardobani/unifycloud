@@ -1,6 +1,6 @@
 # Security, Privacy & App Lock 🛡️
 
-Security and data privacy are the foundational design principles of UnifyCloud. This document explains how your credentials, tokens, decrypted vault previews, bug diagnostics, and files are protected across every supported operating system.
+Security and data privacy are the foundational design principles of UnifyCloud. This document explains how your credentials, tokens, media streams, decrypted vault previews, bug diagnostics, and files are protected across every supported operating system.
 
 ---
 
@@ -22,7 +22,7 @@ flowchart TD
 
     subgraph Engine["Native Go Engine (CGO)"]
         C["MemoryStorage<br>In-RAM Config Store (Zero Disk Writes)"]
-        D["Active Cloud Sessions<br>Path-Traversal Guarded Operations"]
+        D["Active Cloud Sessions<br>Path-Traversal, SSRF & Redirect Guarded Operations"]
     end
 
     A -->|"AES-256 Decryption"| B
@@ -33,8 +33,8 @@ flowchart TD
 1. **OS-Encrypted Persistence**: All cloud configurations, OAuth refresh tokens, passwords, and Crypt passphrases are stored encrypted using your platform's native cryptographic vault via `flutter_secure_storage`.
 2. **Startup Token Sanitization & RAM-Only Injection**: At startup, `TokenUtils.sanitizeIniConfig()` repairs any legacy or malformed token formatting, and the decrypted config is injected across Dart C-FFI directly into a custom `MemoryStorage` backend inside the Go engine.
 3. **Zero Plaintext Config on Disk**: The Go engine never writes `rclone.conf` to disk. Credentials live strictly in volatile RAM during the session and are cleared on exit or remote disconnection.
-4. **Hardened Engine Guards**: Native Go operations validate remote names, reject `..` path traversal segments on remote paths, and execute OAuth2 sign-ins with **PKCE S256**, cryptographically random `state` validation, and local `127.0.0.1` loopback binding.
-5. **Complete Wipe (`Clear All Credentials`)**: Triggering **Settings ➔ Security & Encryption ➔ Clear All Credentials** wipes the encrypted OS storage, clears Go's in-RAM config, purges the RAM directory cache, clears pinned favorites, clears active search results, resets both Explorer panes, and deletes **all** regular and Crypt vault preview caches from disk.
+4. **Hardened OAuth2 Loopback Sign-In**: OAuth2 flows enforce **PKCE S256**, cryptographically random `state` validation, and ephemeral `127.0.0.1` loopback binding.
+5. **Complete Wipe (`Clear All Credentials`)**: Triggering **Settings ➔ Security & Encryption ➔ Clear All Credentials** wipes the encrypted OS storage, clears Go's in-RAM config, stops all active Video QuickPeek media streams, clears pending cloud links, purges the RAM directory cache, clears pinned favorites, clears active search results & custom search drive overrides, clears the local cloud-doc registry, resets both Explorer panes, purges RAM thumbnail & Flutter image caches, and deletes **all** regular and Crypt vault preview caches from disk.
 
 ---
 
@@ -88,7 +88,7 @@ Protect your connected cloud accounts and local disks against unauthorized physi
   - **After 30 minutes**
   *(Timed options trigger both after backgrounding AND after foreground inactivity while idle.)*
 - **Android `FLAG_SECURE` Privacy Shield**: While App Lock is engaged on Android, UnifyCloud enables `WindowManager.LayoutParams.FLAG_SECURE` to block screenshots and prevent sensitive screens from appearing in the Android Recents task switcher.
-- **Full Gate & Notification Protection**: While locked, `AppLockGate` covers all routes (`PopScope` blocks back dismissal), tapping OS notifications cannot navigate or open dialogs, and ephemeral **Crypt vault previews are immediately wiped from disk**.
+- **Full Gate, Link & Notification Protection**: While locked, `AppLockGate` covers all routes (`PopScope` blocks back dismissal), tapping OS notifications or receiving deep links cannot navigate or expose files until unlocked, and ephemeral **Crypt vault previews are immediately wiped from disk**.
 
 ### Setting Up App Lock:
 1. Open **Settings** ➔ **Security & Encryption**.
@@ -116,10 +116,10 @@ When storing files on third-party clouds (Google Drive, OneDrive, Dropbox), your
   rclone mount myremote:EncryptedVault /mnt/vault --crypt-password="your-password"
   ```
 
-### Zero-Leak Crypt Vault Preview Isolation:
-Opening a remote file in an external app requires writing a temporary copy so the OS viewer can read it. UnifyCloud strictly separates encrypted vault previews from regular cloud previews:
-- **Regular Cloud Previews**: Cached in `unifycloud_previews` and automatically pruned according to your **Settings ➔ Files & Exploration ➔ Preview Cache Policy** (**Cache size** LRU `25–10240 MB` or **Time period** TTL `1–720 hours`, plus manual **Clear cache**).
-- **Crypt Vault Previews**: Always isolated inside a dedicated ephemeral temp folder (`unifycloud_vault_previews`) restricted with POSIX `0700` owner-only permissions. Vault previews are **automatically wiped**:
+### Zero-Leak Crypt Vault Preview & Thumbnail Isolation:
+Opening a remote file or viewing thumbnails requires careful cache handling so plaintext decrypted vault data never leaks onto persistent caches:
+- **Regular Cloud Previews**: Cached in `unifycloud_previews` and automatically pruned according to your **Settings ➔ Storage, Downloads & Cache ➔ Preview Cache Policy** (**Cache size** LRU `25–10240 MB` or **Time period** TTL `1–720 hours`, plus manual **Clear cache**).
+- **Crypt Vault Previews**: Always isolated inside a dedicated ephemeral temp folder (`unifycloud_vault_previews`) restricted with POSIX `0700` owner-only permissions—and Crypt thumbnails are strictly isolated from regular disk thumbnail caches. Vault previews are **automatically wiped**:
   1. Immediately whenever **App Lock** locks the app.
   2. On **clean app exit** (including Desktop Tray **Quit**).
   3. On **next app startup** (automatic recovery in case of a power loss or sudden crash).
@@ -130,14 +130,29 @@ Opening a remote file in an external app requires writing a temporary copy so th
 
 ---
 
-## 🐞 Privacy-First GitLab Bug Reporting
+## 🧱 Network, Streaming & Memory Hardening
 
-UnifyCloud collects **zero analytics and zero telemetry**. When an unexpected error occurs (such as a failed transfer or runtime exception), UnifyCloud offers an optional **Report Issue** button that protects your privacy before anything ever leaves your device:
+UnifyCloud undergoes dedicated security and memory audits across both the native Go engine and platform integrations:
 
+- **SSRF, Redirect & Credential Leak Guards**: Hardens OneDrive `@odata.nextLink` pagination URLs and Google Drive thumbnail URLs/redirects against SSRF, cross-origin Bearer token leaks, and HTTPS downgrades; strips embedded userinfo from Nextcloud URLs; validates remote names, `..` path traversal segments, and Trash entry IDs.
+- **Hardened Loopback Range Streaming (Video QuickPeek)**: Local video streaming servers bind strictly to loopback (`127.0.0.1`) with per-session unguessable tokens, bounded lifetimes, and clean teardown on viewer close or credential wipe.
+- **Bounded Thumbnail & Memory Safety**: Enforces a hard 512 KB cap on remote thumbnail fetches, guards against 32-bit EXIF TIFF offset overflows during 64 KB range reads, isolates Linux temp rendering inside private `0700` directories with timeout cleanup, bounds FFI worker pools and shared-folder LRU+TTL caches, and uses refcounted native Linux portal states (`GCancellable`) to prevent use-after-free bugs.
+
+---
+
+## 🐞 Privacy-First GitLab Bug Reporting & Feedback
+
+UnifyCloud collects **zero analytics and zero telemetry**.
+
+### Automatic Secret Redaction on Bug Reports:
+When an unexpected error occurs, UnifyCloud offers an optional **Report Issue** button that protects your privacy before anything leaves your device:
 1. **Automatic Secret & PII Redaction**: `BugReportService.sanitizeDiagnostics()` strips:
    - OAuth `access_token`, `refresh_token`, `id_token`, `client_secret`, and authorization codes
    - Passwords, Crypt passphrases, `password2` / salts, S3 access/secret keys, private keys, and cookies
    - HTTP `Bearer` and `Basic` authorization headers
    - Credentials embedded inside URLs (`https://user:pass@...`) or query parameters
    - Local OS usernames in Unix (`/home/[USER]`, `/Users/[USER]`) and Windows (`C:\Users\[USER]`) file paths
-2. **Mandatory Preview Before Opening GitLab**: You always inspect the exact redacted diagnostics inside a preview dialog (with a **Copy Error** option) and explicitly click **Open GitLab Issue**—nothing is ever transmitted automatically in the background.
+2. **Mandatory Preview Before Opening GitLab**: You always inspect the exact redacted diagnostics inside a preview dialog (with a **Copy Error** option) and explicitly click **Open GitLab Issue**—nothing is ever transmitted automatically.
+
+### No-Account Email Feedback (GitLab Service Desk):
+Under **Settings ➔ About UnifyCloud ➔ Feedback & Help**, you can send feature ideas, support requests, or bug reports directly via your own email app—automatically creating a GitLab Service Desk ticket without needing a GitLab account. Including non-personal app version, build channel, and OS metadata is opt-in via a toggle.

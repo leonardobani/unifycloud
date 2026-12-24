@@ -4,7 +4,7 @@ UnifyCloud connects to cloud storage providers, self-hosted servers, encrypted v
 
 ---
 
-## 🧭 The Full-Screen "Add Cloud" Setup
+## 🧭 The Full-Screen "Connect New Cloud" Setup
 
 To connect a new storage account:
 1. Open UnifyCloud and go to the **Home** screen (or click the **Add Cloud** shortcut in the Desktop Sidebar).
@@ -13,13 +13,13 @@ To connect a new storage account:
 4. Select your provider type from the list.
 5. Enter an account alias (e.g., `WorkDrive`, `PersonalDropbox`, `HomeNAS`).
 6. Complete the provider-specific authentication or credentials below.
-7. Tap **Connect Account**. UnifyCloud verifies the setup, queries storage quota, encrypts credentials in your OS Keystore/Keychain, injects them strictly into Go RAM, and adds the drive card to your dashboard.
+7. Tap **Connect Account**. UnifyCloud verifies the setup, queries storage quota, encrypts credentials in your OS Keystore/Keychain, injects them strictly into Go RAM, and adds a compact drive card to your dashboard.
 
 ---
 
 ## 1. 📁 Google Drive
 
-Google Drive integration supports full file browsing, upload, download, Global Search, automated sync (including Two-Way Mirror), public share links, and direct cloud-to-cloud streaming transfers.
+Google Drive integration supports full file browsing, **Shared with me**, **Cloud Trash** (browse, restore, permanently delete, empty trash), **In-App Cloud Links**, Google Workspace web apps & `.link.html` items, zero-full-download thumbnails, Photo & Video QuickPeek, Parallel Global Search, automated sync (including Two-Way Mirror), public share links, and direct cloud-to-cloud streaming transfers.
 
 ### Connection Steps:
 1. Select **Google Drive**.
@@ -40,11 +40,13 @@ Google Drive integration supports full file browsing, upload, download, Global S
 
 ## 2. 🏢 Microsoft OneDrive
 
-Supports personal Microsoft accounts (`@outlook.com`, `@hotmail.com`) as well as work, university, and school tenants (**Microsoft 365 / SharePoint**).
+Supports personal Microsoft accounts (`@outlook.com`, `@hotmail.com`) as well as work, university, and school tenants (**Microsoft 365 / SharePoint**), including **Shared with me**, **In-App Cloud Links**, Microsoft 365 web apps, zero-full-download thumbnails, and QuickPeek.
 
 ### Connection Steps:
 1. Select **Microsoft OneDrive**.
-2. Choose between **UnifyCloud Official**, **Rclone Fallback**, or **Personal Client ID** (see [OAuth 2.0 Setup Guide](OAuth-Setup-Guide#2-microsoft-onedrive-setup-azure-portal-entra-id)).
+2. Choose your **Authentication Mode**:
+   - **Rclone (Fallback)** *(selected automatically while built-in UnifyCloud OneDrive credentials are marked "Coming soon")*, or
+   - **Personal Client ID (Recommended for heavy use or school/corporate tenants)** — see [OAuth 2.0 Setup Guide](OAuth-Setup-Guide#2-microsoft-onedrive-setup-azure-portal-entra-id).
 3. Tap **Start Browser Login (OAuth2)** and authorize on Microsoft's sign-in page.
 4. **Automatic Drive Discovery**: After sign-in, UnifyCloud queries the Microsoft Graph API (`/v1.0/me/drive`) to automatically detect your `drive_id` and whether the drive is `personal` or `business`.
 5. Tap **Connect Account**.
@@ -53,11 +55,11 @@ Supports personal Microsoft accounts (`@outlook.com`, `@hotmail.com`) as well as
 
 ## 3. 📦 Dropbox
 
-Supports individual Dropbox accounts and Dropbox Business folders.
+Supports individual Dropbox accounts and Dropbox Business folders, including **Shared with me**, **Cloud Trash** (individual file restoration), **In-App Cloud Links**, public share links, thumbnails, and QuickPeek.
 
 ### Connection Steps:
 1. Select **Dropbox**.
-2. Select your authentication mode (Official, Rclone Fallback, or Personal App Key).
+2. Choose **Rclone (Fallback)** *(selected automatically while built-in UnifyCloud Dropbox credentials are marked "Coming soon")* or **Personal App Key** (see [OAuth 2.0 Setup Guide](OAuth-Setup-Guide#3-dropbox-setup-dropbox-developer-console)).
 3. Tap **Start Browser Login (OAuth2)** and grant file read/write permissions.
 4. Once the local loopback server captures your tokens, tap **Connect Account**.
 
@@ -65,7 +67,7 @@ Supports individual Dropbox accounts and Dropbox Business folders.
 
 ## 4. 🌐 Nextcloud / WebDAV
 
-Nextcloud, ownCloud, and any generic WebDAV-compliant server (such as Koofr, Box WebDAV, or cPanel WebDAV) connect seamlessly.
+Nextcloud, ownCloud, and any generic WebDAV-compliant server (such as Koofr, Box WebDAV, or cPanel WebDAV) connect seamlessly. Nextcloud and ownCloud instances also support **Shared with me** (OCS), **Cloud Trash**, **In-App Cloud Links**, public share links, and native thumbnail previews!
 
 ### Required Fields:
 | Field | Example / Description |
@@ -86,7 +88,7 @@ Nextcloud, ownCloud, and any generic WebDAV-compliant server (such as Koofr, Box
 
 ## 5. 🖥️ SSH / SFTP
 
-Connect directly to remote Linux servers, homelab machines, VPS instances, or NAS appliances over encrypted SSH/SFTP.
+Connect directly to remote Linux servers, homelab machines, VPS instances, or NAS appliances over encrypted SSH/SFTP, complete with 64 KB EXIF header thumbnails and QuickPeek support.
 
 ### Required Fields:
 | Field | Example / Description |
@@ -100,7 +102,7 @@ Connect directly to remote Linux servers, homelab machines, VPS instances, or NA
 
 ## 6. 🪣 Amazon S3 & S3-Compatible (MinIO, Wasabi, Backblaze)
 
-Supports AWS S3 as well as S3-compatible object storage platforms (**MinIO**, **Wasabi**, **Backblaze B2 S3 API**, **Cloudflare R2**, **Scaleway**, **DigitalOcean Spaces**).
+Supports AWS S3 as well as S3-compatible object storage platforms (**MinIO**, **Wasabi**, **Backblaze B2 S3 API**, **Cloudflare R2**, **Scaleway**, **DigitalOcean Spaces**), including 64 KB EXIF header thumbnails and QuickPeek.
 
 ### Required Fields:
 | Field | Example / Description |
@@ -114,10 +116,10 @@ Supports AWS S3 as well as S3-compatible object storage platforms (**MinIO**, **
 
 ## 7. 💾 Local Disk & Auto-Discovered Device Disks
 
-UnifyCloud treats both **automatically discovered physical disks** and **custom local folder mounts** as first-class storage alongside your cloud accounts.
+UnifyCloud treats both **automatically discovered physical disks** and **custom local folder mounts** as first-class storage alongside your cloud accounts, with host-aware icons (matching your phone, tablet, or desktop form factor).
 
 ### Auto-Discovered Device Disks (Zero Setup):
-Without adding anything manually, UnifyCloud automatically detects mounted storage volumes on your device and displays them in the **Device Disks** section on **Home**, in the **Explorer Disk Chooser**, in **Global Search**, and as **Sync & Backup** sources/destinations:
+Without adding anything manually, UnifyCloud automatically detects mounted storage volumes on your device and displays them in the **Device Disks** section on **Home** (with a dedicated **Refresh Device Disks** button), in the **Explorer Disk Chooser**, in **Global Search**, and as **Sync & Backup** sources/destinations:
 
 - **Linux**: Reads `/proc/mounts`, `/proc/self/mountinfo`, and sysfs attributes to identify internal drives, **SSD**, **HDD**, **USB** drives, and **SD Cards**, reporting real-time free and total disk capacity.
 - **Windows**: Detects mounted drive letters (`C:\`, `D:\`, `E:\`, external USB drives, SD cards).
@@ -151,7 +153,7 @@ flowchart LR
 
 ### Why Use Crypt?
 - **Zero-Knowledge Privacy**: Google, Microsoft, Dropbox, or your hosting provider only ever sees encrypted binary blobs—never your documents, photos, or filenames.
-- **Encrypted File & Directory Names**: Real names (e.g., `tax_return_2026.pdf`) become randomized ciphertext on the server while appearing normally inside UnifyCloud (and remaining searchable locally via Global Search!).
+- **Encrypted File & Directory Names**: Real names (e.g., `tax_return_2026.pdf`) become randomized ciphertext on the server while appearing normally inside UnifyCloud (and remaining searchable locally via Global Search and viewable via QuickPeek with isolated zero-leak previews!).
 - **100% Standard Rclone Crypt Compatibility**: Any vault created in UnifyCloud can be mounted or decrypted on any computer with the official Rclone CLI using the exact same master password and salt.
 
 ### How to Create an Encrypted Vault:
@@ -172,11 +174,15 @@ flowchart LR
 
 On the **Home** dashboard:
 
-- **Top AppBar Quick Actions**: Launch **Global Search**, **Refresh** all cloud quotas & Device Disks, or open **Settings** directly from the Home AppBar.
+- **Top AppBar Quick Actions**:
+  - **Open cloud link**: Paste any Google Drive, OneDrive/SharePoint, Dropbox, or Nextcloud URL to resolve and open it directly inside UnifyCloud.
+  - **Global Search**: Search across clouds, Shared with me, and Device Disks in parallel.
+  - **Refresh**: Re-query all cloud quotas and Device Disks (quotas also auto-refresh after transfers and sync jobs complete).
+  - **Settings**: Open the 7-section searchable Settings hub.
 - **Storage Overview (Aggregated)**: Displays combined used/total capacity and available space across all connected cloud accounts in real time.
 - **Pinned Favorites Card**: Instant one-tap access to pinned files and folders from any remote.
-- **Connected Clouds Grid**:
-  - Each card shows used/total storage, free space, utilization bar, and an **`E2E`** badge for Crypt vaults (displaying the underlying target remote).
-  - Tap **Explore Files** to open the remote in File Explorer.
+- **Compact Connected Clouds Grid**:
+  - Each card displays used/total storage, free space, utilization bar, and an **`E2E`** badge for Crypt vaults (showing the underlying target remote).
+  - Aligned quick-launch buttons open **Explore Files** (**Private**), **Shared with me** *(on Google Drive, OneDrive, Dropbox, Nextcloud)*, and **Trash** *(on Google Drive, Dropbox, Nextcloud)* directly.
   - Open the **3-dots menu** to **Create Encrypted Vault here...** *(on non-crypt remotes)* or **Disconnect** *(removes encrypted tokens from the OS Keychain and cleans up its pinned favorites without ever deleting files on the cloud server)*.
-- **Device Disks Grid**: Displays all mounted physical/removable volumes with hardware-type badges (`Internal`, `USB`, `SD Card`, `SSD`, `HDD`, `External`), free/total storage meters, a refresh icon, and one-tap **Explore Files**.
+- **Device Disks Grid**: Displays all mounted physical/removable volumes with host-aware icons, hardware-type badges (`Internal`, `USB`, `SD Card`, `SSD`, `HDD`, `External`), free/total storage meters, a dedicated **Refresh Device Disks** button, and one-tap **Explore Files**.
