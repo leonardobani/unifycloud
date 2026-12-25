@@ -11,7 +11,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 GO_BACKEND_DIR="$PROJECT_ROOT/go_backend"
 OUTPUT_DIR="$PROJECT_ROOT/ios/Libraries"
-MIN_IOS_VERSION="13.0"
+MIN_IOS_VERSION="15.0"
 
 check_env() {
     echo "=== Checking iOS Go compilation environment ==="
@@ -135,8 +135,8 @@ if [ "$BUILD_SIMULATOR" = true ]; then
     echo "✓ Built iOS Simulator library: $OUTPUT_DIR/librclone_wrapper_sim.a"
 fi
 
-# Ensure header is accessible in Libraries/
-if [ -f "$GO_BACKEND_DIR/librclone_wrapper.h" ]; then
+# Ensure header is accessible in Libraries/ (avoid overwriting freshly generated header)
+if [ ! -f "$OUTPUT_DIR/librclone_wrapper.h" ] && [ -f "$GO_BACKEND_DIR/librclone_wrapper.h" ]; then
     cp "$GO_BACKEND_DIR/librclone_wrapper.h" "$OUTPUT_DIR/librclone_wrapper.h"
 fi
 

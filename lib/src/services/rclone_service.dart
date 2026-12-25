@@ -537,6 +537,24 @@ class RcloneService {
       // 3. Fallback to system dynamic library search path
       return ffi.DynamicLibrary.open('librclone_wrapper.so');
     } else if (Platform.isMacOS) {
+      // 1. ALWAYS check app-bundle Frameworks directory FIRST (prevents CWD dylib hijacking)
+      final exeDir = File(Platform.resolvedExecutable).parent.path;
+      final bundledLib = File('$exeDir/../Frameworks/librclone_wrapper.dylib');
+      if (bundledLib.existsSync()) {
+        return ffi.DynamicLibrary.open(bundledLib.path);
+      }
+
+      // 2. Allow CWD go_backend/ ONLY in debug builds or flutter test environments
+      if (_allowDevWorkingDirLibrary) {
+        final localBackendLib = File(
+          '${Directory.current.path}/go_backend/librclone_wrapper.dylib',
+        );
+        if (localBackendLib.existsSync()) {
+          return ffi.DynamicLibrary.open(localBackendLib.path);
+        }
+      }
+
+      // 3. Fallback to dyld @rpath / system dynamic library search path
       return ffi.DynamicLibrary.open('librclone_wrapper.dylib');
     } else if (Platform.isWindows) {
       // 1. ALWAYS check executable-adjacent bundled library FIRST (prevents CWD DLL hijacking)

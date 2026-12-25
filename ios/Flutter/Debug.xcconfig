@@ -2,4 +2,7 @@
 
 LIBRARY_SEARCH_PATHS = $(inherited) "$(SRCROOT)/Libraries"
 HEADER_SEARCH_PATHS = $(inherited) "$(SRCROOT)/Libraries" "$(SRCROOT)/../go_backend"
-OTHER_LDFLAGS = $(inherited) -L"$(SRCROOT)/Libraries" -lrclone_wrapper
+OTHER_LDFLAGS[sdk=iphoneos*] = $(inherited) -Wl,-force_load,"$(SRCROOT)/Libraries/librclone_wrapper.a" -framework Security -framework CoreFoundation -lresolv
+OTHER_LDFLAGS[sdk=iphonesimulator*] = $(inherited) -Wl,-force_load,"$(SRCROOT)/Libraries/librclone_wrapper_sim.a" -framework Security -framework CoreFoundation -lresolv
+DEAD_CODE_STRIPPING = NO
+STRIP_STYLE = non-global
