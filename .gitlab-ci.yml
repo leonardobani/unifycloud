@@ -12,6 +12,17 @@
 # Required GitLab Integration (Settings -> Integrations -> Google Play):
 #   - Automatically provides protected SUPPLY_PACKAGE_NAME & SUPPLY_JSON_KEY_DATA
 #
+# Optional Protected CI/CD Variables (Apple macOS / iOS hybrid signing):
+#   Without these, macOS produces an ad-hoc signed .dmg/.zip and iOS produces
+#   an unsigned sideloadable .ipa (AltStore / Sideloadly / TrollStore).
+#   - MACOS_CERT_BASE64 / MACOS_CERT_PASSWORD / MACOS_SIGNING_IDENTITY (optional)
+#   - APPLE_NOTARY_KEY_BASE64 / APPLE_NOTARY_KEY_ID / APPLE_NOTARY_ISSUER_ID
+#     (or APPLE_ID / APPLE_TEAM_ID / APPLE_APP_SPECIFIC_PASSWORD)
+#   - IOS_CERT_BASE64 / IOS_CERT_PASSWORD / IOS_PROVISIONING_PROFILE_BASE64
+#   - IOS_SIGNING_IDENTITY / IOS_EXPORT_METHOD (optional, default: app-store-connect)
+#   - APP_STORE_CONNECT_API_KEY_BASE64 / APP_STORE_CONNECT_API_KEY_ID /
+#     APP_STORE_CONNECT_API_ISSUER_ID (falls back to APPLE_NOTARY_* for TestFlight)
+#
 # Optional Protected CI/CD Variables (OAuth --dart-define overrides):
 #   - UC_DRIVE_CLIENT_ID / UC_DRIVE_CLIENT_SECRET
 #   - UC_DROPBOX_CLIENT_ID / UC_DROPBOX_CLIENT_SECRET
@@ -35,6 +46,8 @@ variables:
   ANDROID_CMAKE_VERSION: "3.22.1"
   ANDROID_CMDLINE_TOOLS_REV: "11076708"
   PLAY_STORE_TRACK: "internal"
+  MACOS_RUNNER_TAG: "saas-macos-medium-m1"
+  MACOS_RUNNER_IMAGE: "macos-15-xcode-16"
   PUB_CACHE: "$CI_PROJECT_DIR/.ci-cache/pub-cache"
   GRADLE_USER_HOME: "$CI_PROJECT_DIR/.ci-cache/gradle"
   GOPATH: "$CI_PROJECT_DIR/.ci-cache/go"
@@ -82,11 +95,49 @@ workflow:
   - go version
   - flutter --version
 
+.install_flutter_and_go_macos: &install_flutter_and_go_macos
+  - export FLUTTER_VERSION="$(tr -d '[:space:]' < .flutter-version)"
+  - mkdir -p "$CI_PROJECT_DIR/.ci-cache/sdks-macos" "$PUB_CACHE" "$GOPATH" "$GOCACHE"
+  - |
+    HOST_ARCH="$(uname -m)"
+    if [ "$HOST_ARCH" = "arm64" ]; then
+      GO_ARCHIVE="go${GO_VERSION}.darwin-arm64.tar.gz"
+      FLUTTER_ARCHIVE="flutter_macos_arm64_${FLUTTER_VERSION}-stable.zip"
+    else
+      GO_ARCHIVE="go${GO_VERSION}.darwin-amd64.tar.gz"
+      FLUTTER_ARCHIVE="flutter_macos_${FLUTTER_VERSION}-stable.zip"
+    fi
+    if [ ! -x "$CI_PROJECT_DIR/.ci-cache/sdks-macos/go-${GO_VERSION}/bin/go" ]; then
+      echo "==> Installing Go ${GO_VERSION} (${HOST_ARCH})..."
+      curl -fsSL "https://go.dev/dl/${GO_ARCHIVE}" -o /tmp/go.tar.gz
+      rm -rf "$CI_PROJECT_DIR/.ci-cache/sdks-macos/go-${GO_VERSION}" /tmp/go
+      tar -C /tmp -xzf /tmp/go.tar.gz
+      mv /tmp/go "$CI_PROJECT_DIR/.ci-cache/sdks-macos/go-${GO_VERSION}"
+      rm -f /tmp/go.tar.gz
+    fi
+    if [ ! -x "$CI_PROJECT_DIR/.ci-cache/sdks-macos/flutter-${FLUTTER_VERSION}/bin/flutter" ]; then
+      echo "==> Installing Flutter ${FLUTTER_VERSION} (${HOST_ARCH})..."
+      curl -fsSL "https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/${FLUTTER_ARCHIVE}" -o /tmp/flutter.zip
+      rm -rf "$CI_PROJECT_DIR/.ci-cache/sdks-macos/flutter-${FLUTTER_VERSION}" /tmp/flutter
+      ditto -x -k /tmp/flutter.zip /tmp
+      mv /tmp/flutter "$CI_PROJECT_DIR/.ci-cache/sdks-macos/flutter-${FLUTTER_VERSION}"
+      rm -f /tmp/flutter.zip
+    fi
+  - export GOROOT="$CI_PROJECT_DIR/.ci-cache/sdks-macos/go-${GO_VERSION}"
+  - export FLUTTER_ROOT="$CI_PROJECT_DIR/.ci-cache/sdks-macos/flutter-${FLUTTER_VERSION}"
+  - export PATH="$FLUTTER_ROOT/bin:$GOROOT/bin:$GOPATH/bin:$PATH"
+  - git config --global --add safe.directory "$FLUTTER_ROOT"
+  - flutter config --no-analytics >/dev/null
+  - sw_vers
+  - xcodebuild -version
+  - go version
+  - flutter --version
+
 .collect_dart_defines: &collect_dart_defines
   - |
     DART_DEFINES=()
     for var in UC_DRIVE_CLIENT_ID UC_DRIVE_CLIENT_SECRET UC_DROPBOX_CLIENT_ID UC_DROPBOX_CLIENT_SECRET UC_ONEDRIVE_CLIENT_ID UC_ONEDRIVE_CLIENT_SECRET; do
-      val="${!var:-}"
+      val="$(printenv "$var" 2>/dev/null || true)"
       if [ -n "$val" ]; then
         DART_DEFINES+=("--dart-define=${var}=${val}")
       fi
@@ -125,6 +176,25 @@ workflow:
 .cache_go: &cache_go
   key:
     prefix: go-mod
+    files:
+      - go_backend/go.sum
+  paths:
+    - .ci-cache/go/pkg/mod/
+    - .ci-cache/go-build/
+
+.cache_flutter_sdks_macos: &cache_flutter_sdks_macos
+  key:
+    prefix: flutter-sdks-macos
+    files:
+      - .flutter-version
+      - pubspec.lock
+  paths:
+    - .ci-cache/sdks-macos/
+    - .ci-cache/pub-cache/
+
+.cache_go_macos: &cache_go_macos
+  key:
+    prefix: go-mod-macos
     files:
       - go_backend/go.sum
   paths:
@@ -389,6 +459,226 @@ build_linux_release:
       - dist/unifycloud-*-linux-x64.tar.gz
       - dist/unifycloud-*-x86_64.flatpak
 
+build_macos_release:
+  stage: build
+  tags:
+    - "$MACOS_RUNNER_TAG"
+  image: "$MACOS_RUNNER_IMAGE"
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/
+    - when: manual
+      allow_failure: true
+  cache:
+    - *cache_flutter_sdks_macos
+    - *cache_go_macos
+  script:
+    - *install_flutter_and_go_macos
+    - *resolve_release_version
+    - *collect_dart_defines
+    - flutter pub get
+    - bash scripts/build_go_macos.sh --arch universal
+    - flutter build macos --release --build-name="$VERSION" --build-number="$BUILD_NUMBER" ${DART_DEFINES[@]+"${DART_DEFINES[@]}"}
+    - bash scripts/package_macos.sh --version "$VERSION"
+    - ls -lh dist/
+  artifacts:
+    name: "unifycloud-macos-${CI_COMMIT_REF_SLUG}"
+    expire_in: 1 week
+    paths:
+      - dist/unifycloud-*-macos-*.dmg
+      - dist/unifycloud-*-macos-*.zip
+
+build_ios_release:
+  stage: build
+  tags:
+    - "$MACOS_RUNNER_TAG"
+  image: "$MACOS_RUNNER_IMAGE"
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/
+    - when: manual
+      allow_failure: true
+  cache:
+    - *cache_flutter_sdks_macos
+    - *cache_go_macos
+  script:
+    - *install_flutter_and_go_macos
+    - *resolve_release_version
+    - *collect_dart_defines
+    - flutter pub get
+    - bash scripts/build_go_ios.sh
+    - bash scripts/package_ios.sh --version "$VERSION" --build-number "$BUILD_NUMBER" ${DART_DEFINES[@]+"${DART_DEFINES[@]}"}
+    - ls -lh dist/
+  artifacts:
+    name: "unifycloud-ios-${CI_COMMIT_REF_SLUG}"
+    expire_in: 1 week
+    paths:
+      - dist/unifycloud-*-ios*.ipa
+
+build_windows_release:
+  stage: build
+  tags:
+    - saas-windows-medium-amd64
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+      allow_failure: true
+    - if: $CI_PIPELINE_SOURCE == "web"
+      when: manual
+      allow_failure: true
+  cache:
+    - key:
+        prefix: windows-flutter-sdks
+        files:
+          - .flutter-version
+          - pubspec.lock
+      paths:
+        - .ci-cache/win-sdks/
+        - .ci-cache/win-pub-cache/
+    - key:
+        prefix: windows-go-mod
+        files:
+          - go_backend/go.sum
+      paths:
+        - .ci-cache/win-go/pkg/mod/
+        - .ci-cache/win-go-build/
+  script:
+    - |
+      $ErrorActionPreference = "Stop"
+      [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+      $SdksDir = Join-Path $env:CI_PROJECT_DIR ".ci-cache\win-sdks"
+      $env:PUB_CACHE = Join-Path $env:CI_PROJECT_DIR ".ci-cache\win-pub-cache"
+      $env:GOPATH = Join-Path $env:CI_PROJECT_DIR ".ci-cache\win-go"
+      $env:GOCACHE = Join-Path $env:CI_PROJECT_DIR ".ci-cache\win-go-build"
+      $env:FLUTTER_SUPPRESS_ANALYTICS = "true"
+      New-Item -ItemType Directory -Force -Path $SdksDir, $env:PUB_CACHE, $env:GOPATH, $env:GOCACHE | Out-Null
+
+      # 1. Ensure Visual Studio C++ ATL (atlstr.h) is installed for flutter_secure_storage_windows
+      $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+      if (-not (Test-Path $vswhere)) {
+        throw "vswhere.exe not found on Windows CI runner."
+      }
+      $vsPath = (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1)
+      if (-not $vsPath) {
+        throw "Visual Studio C++ build tools not found on Windows CI runner."
+      }
+      $vsPath = $vsPath.Trim()
+      $atlHeader = Get-ChildItem -Path (Join-Path $vsPath "VC\Tools\MSVC") -Filter "atlstr.h" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+      if (-not $atlHeader) {
+        Write-Host "==> Installing Visual Studio C++ ATL component..."
+        $vsInstaller = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vs_installer.exe"
+        if (-not (Test-Path $vsInstaller)) {
+          $vsInstaller = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe"
+        }
+        $proc = Start-Process -FilePath $vsInstaller -ArgumentList @(
+          "modify",
+          "--installPath", "`"$vsPath`"",
+          "--add", "Microsoft.VisualStudio.Component.VC.ATL",
+          "--quiet", "--norestart", "--wait"
+        ) -Wait -PassThru -NoNewWindow
+        if ($proc.ExitCode -ne 0 -and $proc.ExitCode -ne 3010) {
+          throw "Visual Studio Installer failed to add C++ ATL (exit code $($proc.ExitCode))."
+        }
+      }
+
+      # 2. Install/cache Go
+      $GoVersion = $env:GO_VERSION
+      $GoDir = Join-Path $SdksDir "go-$GoVersion"
+      $GoExe = Join-Path $GoDir "bin\go.exe"
+      if (-not (Test-Path $GoExe)) {
+        Write-Host "==> Installing Go $GoVersion for Windows..."
+        $goZip = Join-Path $env:TEMP "go-$GoVersion.zip"
+        $goExtract = Join-Path $env:TEMP "go-extract-$GoVersion"
+        if (Test-Path $goExtract) { Remove-Item $goExtract -Recurse -Force }
+        if (Test-Path $GoDir) { Remove-Item $GoDir -Recurse -Force }
+        Invoke-WebRequest -Uri "https://go.dev/dl/go$GoVersion.windows-amd64.zip" -OutFile $goZip -UseBasicParsing
+        Expand-Archive -Path $goZip -DestinationPath $goExtract -Force
+        Move-Item -Path (Join-Path $goExtract "go") -Destination $GoDir
+        Remove-Item $goZip, $goExtract -Recurse -Force -ErrorAction SilentlyContinue
+      }
+
+      # 3. Install/cache Flutter
+      $FlutterVersion = (Get-Content ".flutter-version" -Raw).Trim()
+      $FlutterDir = Join-Path $SdksDir "flutter-$FlutterVersion"
+      $FlutterBat = Join-Path $FlutterDir "bin\flutter.bat"
+      if (-not (Test-Path $FlutterBat)) {
+        Write-Host "==> Installing Flutter $FlutterVersion for Windows..."
+        $flutterZip = Join-Path $env:TEMP "flutter-$FlutterVersion.zip"
+        $flutterExtract = Join-Path $env:TEMP "flutter-extract-$FlutterVersion"
+        if (Test-Path $flutterExtract) { Remove-Item $flutterExtract -Recurse -Force }
+        if (Test-Path $FlutterDir) { Remove-Item $FlutterDir -Recurse -Force }
+        Invoke-WebRequest -Uri "https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_$FlutterVersion-stable.zip" -OutFile $flutterZip -UseBasicParsing
+        Expand-Archive -Path $flutterZip -DestinationPath $flutterExtract -Force
+        Move-Item -Path (Join-Path $flutterExtract "flutter") -Destination $FlutterDir
+        Remove-Item $flutterZip, $flutterExtract -Recurse -Force -ErrorAction SilentlyContinue
+      }
+
+      $env:GOROOT = $GoDir
+      $env:FLUTTER_ROOT = $FlutterDir
+      $env:PATH = "$FlutterDir\bin;$GoDir\bin;$env:GOPATH\bin;$env:PATH"
+
+      git config --global --add safe.directory ($FlutterDir -replace '\\', '/')
+      if ($LASTEXITCODE -ne 0) { throw "git config safe.directory failed." }
+      flutter config --no-analytics | Out-Null
+      flutter config --enable-windows-desktop
+      if ($LASTEXITCODE -ne 0) { throw "flutter config --enable-windows-desktop failed." }
+
+      # 4. Ensure MinGW-w64 gcc is available for Go CGO
+      if (-not (Get-Command "gcc" -ErrorAction SilentlyContinue)) {
+        Write-Host "==> Installing MinGW-w64 GCC via Chocolatey..."
+        choco install mingw -y --no-progress
+        if ($LASTEXITCODE -ne 0) { throw "choco install mingw failed." }
+        $mingwBin = "C:\ProgramData\mingw64\mingw64\bin"
+        if (Test-Path $mingwBin) {
+          $env:PATH = "$mingwBin;$env:PATH"
+        } elseif (Test-Path "C:\tools\mingw64\bin") {
+          $env:PATH = "C:\tools\mingw64\bin;$env:PATH"
+        }
+      }
+
+      # 5. Ensure Inno Setup 6 is available
+      $isccCandidates = @(
+        "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+        "${env:ProgramFiles}\Inno Setup 6\ISCC.exe",
+        "C:\ProgramData\chocolatey\bin\ISCC.exe"
+      )
+      $isccFound = (Get-Command "ISCC.exe" -ErrorAction SilentlyContinue) -or ($isccCandidates | Where-Object { Test-Path $_ })
+      if (-not $isccFound) {
+        Write-Host "==> Installing Inno Setup 6 via Chocolatey..."
+        choco install innosetup -y --no-progress
+        if ($LASTEXITCODE -ne 0) { throw "choco install innosetup failed." }
+      }
+
+      # 6. Resolve version and verify tag alignment
+      $pubspecLine = Get-Content "pubspec.yaml" | Where-Object { $_ -match '^\s*version:\s*([^\s#]+)' } | Select-Object -First 1
+      if (-not $pubspecLine) { throw "Could not parse version from pubspec.yaml." }
+      $pubspecFull = $Matches[1].Trim()
+      $parts = $pubspecFull -split '\+', 2
+      $pubspecVer = $parts[0].Trim()
+      $buildNum = if ($parts.Length -gt 1) { $parts[1].Trim() } else { "1" }
+      if ($env:CI_COMMIT_TAG) {
+        $version = $env:CI_COMMIT_TAG.TrimStart('v')
+        if ($version -ne $pubspecVer) {
+          throw "Git tag $($env:CI_COMMIT_TAG) does not match pubspec.yaml version ($pubspecVer)."
+        }
+      } else {
+        $version = $pubspecVer
+      }
+
+      Write-Host "==> Building Windows release $version+$buildNum..."
+      & .\packaging\windows\build_windows_release.ps1 -Version $version -BuildNumber $buildNum -RunGoTests
+      if ($LASTEXITCODE -ne 0) {
+        throw "Windows release build failed with exit code $LASTEXITCODE"
+      }
+      Get-ChildItem dist\
+  artifacts:
+    name: "unifycloud-windows-${CI_COMMIT_REF_SLUG}"
+    expire_in: 1 week
+    paths:
+      - dist/UnifyCloud-Setup-*-x64.exe
+      - dist/unifycloud-*-windows-x64.zip
+      - dist/SHA256SUMS.txt
+
 # ==============================================================================
 # STAGE 3: RELEASE (Uploads APKs + Linux tarball + Flatpak to GitLab Package Registry
 # and creates/updates the GitLab Release using $CI_JOB_TOKEN)
@@ -403,6 +693,15 @@ publish_gitlab_release:
       artifacts: true
     - job: build_linux_release
       artifacts: true
+    - job: build_windows_release
+      artifacts: true
+      optional: true
+    - job: build_macos_release
+      artifacts: true
+      optional: true
+    - job: build_ios_release
+      artifacts: true
+      optional: true
   rules:
     - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/
   script:
@@ -435,6 +734,45 @@ publish_gitlab_release:
           --upload-file "${f}" \
           "${PACKAGE_BASE}/${f}" >/dev/null
       done
+
+      INCLUDE_WINDOWS="0"
+      if [ -f "UnifyCloud-Setup-${VERSION}-x64.exe" ] && [ -f "unifycloud-${VERSION}-windows-x64.zip" ] && [ -f "SHA256SUMS.txt" ]; then
+        INCLUDE_WINDOWS="1"
+        for f in \
+          "UnifyCloud-Setup-${VERSION}-x64.exe" \
+          "unifycloud-${VERSION}-windows-x64.zip" \
+          "SHA256SUMS.txt"; do
+          echo "==> Uploading ${f} to GitLab Generic Package Registry..."
+          curl --fail --silent --show-error \
+            --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+            --upload-file "${f}" \
+            "${PACKAGE_BASE}/${f}" >/dev/null
+        done
+      else
+        echo "==> Windows artifacts not present; publishing Linux & Android release assets only."
+      fi
+      export INCLUDE_WINDOWS
+
+      APPLE_FILES=()
+      for candidate in \
+        "unifycloud-${VERSION}-macos-universal.dmg" \
+        "unifycloud-${VERSION}-macos-universal.zip" \
+        "unifycloud-${VERSION}-ios.ipa" \
+        "unifycloud-${VERSION}-ios-unsigned.ipa"; do
+        if [ -f "$candidate" ]; then
+          APPLE_FILES+=("$candidate")
+        fi
+      done
+      if [ "${#APPLE_FILES[@]}" -gt 0 ]; then
+        sha256sum "${APPLE_FILES[@]}" > SHA256SUMS-macos-ios.txt
+        for f in "${APPLE_FILES[@]}" "SHA256SUMS-macos-ios.txt"; do
+          echo "==> Uploading ${f} to GitLab Generic Package Registry..."
+          curl --fail --silent --show-error \
+            --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+            --upload-file "${f}" \
+            "${PACKAGE_BASE}/${f}" >/dev/null
+        done
+      fi
       cd ..
 
       NOTES_FILE="docs/releases/${CI_COMMIT_TAG}.md"
@@ -505,6 +843,72 @@ publish_gitlab_release:
               "link_type": "other",
           },
       ]
+
+      if os.environ.get("INCLUDE_WINDOWS") == "1":
+          links.extend([
+              {
+                  "name": f"UnifyCloud {ver} Windows Installer (x64 .exe)",
+                  "url": f"{pkg_base}/UnifyCloud-Setup-{ver}-x64.exe",
+                  "filepath": "/UnifyCloud-Setup-x64.exe",
+                  "link_type": "package",
+              },
+              {
+                  "name": f"UnifyCloud {ver} Windows Portable (x64 .zip)",
+                  "url": f"{pkg_base}/unifycloud-{ver}-windows-x64.zip",
+                  "filepath": "/unifycloud-windows-x64.zip",
+                  "link_type": "package",
+              },
+              {
+                  "name": "Windows SHA-256 Checksums (SHA256SUMS.txt)",
+                  "url": f"{pkg_base}/SHA256SUMS.txt",
+                  "filepath": "/SHA256SUMS.txt",
+                  "link_type": "other",
+              },
+          ])
+
+      apple_specs = [
+          (
+              f"unifycloud-{ver}-macos-universal.dmg",
+              f"UnifyCloud {ver} macOS Installer (Universal .dmg)",
+              "/unifycloud-macos-universal.dmg",
+              "package",
+          ),
+          (
+              f"unifycloud-{ver}-macos-universal.zip",
+              f"UnifyCloud {ver} macOS Portable (Universal .zip)",
+              "/unifycloud-macos-universal.zip",
+              "package",
+          ),
+          (
+              f"unifycloud-{ver}-ios.ipa",
+              f"UnifyCloud {ver} iOS IPA (Signed)",
+              "/unifycloud-ios.ipa",
+              "package",
+          ),
+          (
+              f"unifycloud-{ver}-ios-unsigned.ipa",
+              f"UnifyCloud {ver} iOS IPA (Unsigned Sideload)",
+              "/unifycloud-ios-unsigned.ipa",
+              "package",
+          ),
+      ]
+      has_apple = False
+      for fname, name, filepath, link_type in apple_specs:
+          if os.path.isfile(os.path.join("dist", fname)):
+              has_apple = True
+              links.append({
+                  "name": name,
+                  "url": f"{pkg_base}/{fname}",
+                  "filepath": filepath,
+                  "link_type": link_type,
+              })
+      if has_apple and os.path.isfile(os.path.join("dist", "SHA256SUMS-macos-ios.txt")):
+          links.append({
+              "name": "macOS & iOS SHA-256 Checksums (SHA256SUMS-macos-ios.txt)",
+              "url": f"{pkg_base}/SHA256SUMS-macos-ios.txt",
+              "filepath": "/SHA256SUMS-macos-ios.txt",
+              "link_type": "other",
+          })
 
       if notes_file and os.path.isfile(notes_file):
           with open(notes_file, "r", encoding="utf-8") as nf:
@@ -596,3 +1000,62 @@ deploy_playstore_production:
   rules:
     - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/
       when: manual
+
+deploy_testflight:
+  stage: deploy
+  tags:
+    - "$MACOS_RUNNER_TAG"
+  image: "$MACOS_RUNNER_IMAGE"
+  needs:
+    - job: build_ios_release
+      artifacts: true
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/
+      when: manual
+  script:
+    - |
+      set +x
+      VERSION="${CI_COMMIT_TAG#v}"
+      IPA_PATH="dist/unifycloud-${VERSION}-ios.ipa"
+      if [ ! -f "$IPA_PATH" ]; then
+        if [ -f "dist/unifycloud-${VERSION}-ios-unsigned.ipa" ]; then
+          echo "ERROR: Only unsigned iOS IPA exists (${VERSION}). Configure IOS_CERT_BASE64, IOS_CERT_PASSWORD, and IOS_PROVISIONING_PROFILE_BASE64 to produce a signed IPA for TestFlight." >&2
+        else
+          echo "ERROR: Signed iOS IPA not found at ${IPA_PATH}." >&2
+        fi
+        exit 1
+      fi
+      KEY_ID="${APP_STORE_CONNECT_API_KEY_ID:-${APPLE_NOTARY_KEY_ID:-}}"
+      ISSUER_ID="${APP_STORE_CONNECT_API_ISSUER_ID:-${APPLE_NOTARY_ISSUER_ID:-}}"
+      KEY_VAL="${APP_STORE_CONNECT_API_KEY_BASE64:-${APPLE_NOTARY_KEY_BASE64:-}}"
+      if [ -z "$KEY_ID" ] || [ -z "$ISSUER_ID" ] || [ -z "$KEY_VAL" ]; then
+        echo "ERROR: Missing App Store Connect API credentials (APP_STORE_CONNECT_API_KEY_ID, APP_STORE_CONNECT_API_ISSUER_ID, APP_STORE_CONNECT_API_KEY_BASE64; or APPLE_NOTARY_* fallbacks)." >&2
+        exit 1
+      fi
+      KEY_DIR="$HOME/.appstoreconnect/private_keys"
+      KEY_FILE="${KEY_DIR}/AuthKey_${KEY_ID}.p8"
+      mkdir -p "$KEY_DIR"
+      if [ -f "$KEY_VAL" ]; then
+        if tr -d '[:space:]' < "$KEY_VAL" | base64 -d > "$KEY_FILE" 2>/dev/null && [ -s "$KEY_FILE" ]; then
+          true
+        elif tr -d '[:space:]' < "$KEY_VAL" | base64 -D > "$KEY_FILE" 2>/dev/null && [ -s "$KEY_FILE" ]; then
+          true
+        else
+          cp -f "$KEY_VAL" "$KEY_FILE"
+        fi
+      else
+        if printf '%s' "$KEY_VAL" | tr -d '[:space:]' | base64 -d > "$KEY_FILE" 2>/dev/null && [ -s "$KEY_FILE" ]; then
+          true
+        else
+          printf '%s' "$KEY_VAL" | tr -d '[:space:]' | base64 -D > "$KEY_FILE"
+        fi
+      fi
+      chmod 600 "$KEY_FILE"
+      echo "==> Uploading ${IPA_PATH} to TestFlight / App Store Connect..."
+      xcrun altool --upload-app \
+        -f "$IPA_PATH" \
+        -t ios \
+        --apiKey "$KEY_ID" \
+        --apiIssuer "$ISSUER_ID"
+  after_script:
+    - rm -rf "$HOME/.appstoreconnect/private_keys"

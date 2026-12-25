@@ -223,7 +223,7 @@ If you want to contribute, modify code, or compile UnifyCloud from scratch, foll
 | Tool | Minimum Version | Notes |
 |---|---|---|
 | **Flutter SDK** | `3.50.1+` (Dart `3.14.0+`) | Run `flutter doctor` to verify setup |
-| **Go Compiler** | `1.26+` | Required to compile the CGO Rclone core (`v1.75.1`) |
+| **Go Compiler** | `1.26+` | Required to compile the CGO Rclone core (`v1.76.1`) |
 | **C/C++ Compiler** | GCC 11+ or Clang 14+ | Host CGO toolchain |
 | **CMake & Ninja** | Latest | Required for Linux/Windows native desktop embedding |
 | **Android NDK & JDK** | NDK `r28` (`28.2.13676358`), JDK `17` | Required for cross-compiling Go backend for Android ABIs |

@@ -2,6 +2,8 @@
 
 This folder contains the Inno Setup installer script and PowerShell build/publish automation for creating official **Windows x64** releases of UnifyCloud from a Windows 10/11 PC or virtual machine.
 
+> **Automated CI Releases:** Pushing a version tag (`v*`, e.g. `v2.1.0`) now automatically triggers the `build_windows_release` job on GitLab's Windows SaaS runner in `.gitlab-ci.yml` and attaches the Windows installer, portable ZIP, and `SHA256SUMS.txt` to the GitLab Release. This manual VM guide remains supported as a fallback and for local Windows testing.
+
 ## 1. One-Time Windows VM Setup
 
 Inside a fresh **Windows 10/11 (64-bit)** VM, install the required toolchain:
@@ -25,9 +27,9 @@ Inside a fresh **Windows 10/11 (64-bit)** VM, install the required toolchain:
    ```powershell
    winget install JRSoftware.InnoSetup
    ```
-6. **Flutter SDK** (match the version in `.flutter-version`, e.g. `3.50.1`):
+6. **Flutter SDK** (match the version in `.flutter-version`, e.g. `3.50.4`):
    ```powershell
-   git clone --depth 1 --branch 3.50.1 https://github.com/flutter/flutter.git C:\flutter
+   git clone --depth 1 --branch 3.50.4 https://github.com/flutter/flutter.git C:\flutter
    ```
    Add `C:\flutter\bin` to your Windows User `PATH`, then open a new PowerShell window and run:
    ```powershell

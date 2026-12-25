@@ -14,6 +14,12 @@
 .PARAMETER Version
     Override release version (e.g. "2.1.0"). Defaults to the version in pubspec.yaml.
 
+.PARAMETER BuildNumber
+    Override build number (e.g. "5"). Defaults to the +build suffix in pubspec.yaml (or "1").
+
+.PARAMETER RunGoTests
+    Run `go test ./...` inside go_backend before building librclone_wrapper.dll.
+
 .PARAMETER SkipInstaller
     Build the Flutter release and portable ZIP only, skipping Inno Setup compilation.
 
@@ -23,12 +29,14 @@
 .EXAMPLE
     .\packaging\windows\build_windows_release.ps1 -CheckEnv
     .\packaging\windows\build_windows_release.ps1
-    .\packaging\windows\build_windows_release.ps1 -Version 2.1.0
+    .\packaging\windows\build_windows_release.ps1 -Version 2.1.0 -BuildNumber 5 -RunGoTests
 #>
 [CmdletBinding()]
 param(
     [switch]$CheckEnv,
     [string]$Version,
+    [string]$BuildNumber,
+    [switch]$RunGoTests,
     [switch]$SkipInstaller,
     [string[]]$DartDefines = @()
 )
@@ -69,6 +77,15 @@ function Get-PubspecVersion {
     return $Matches[1].Trim()
 }
 
+function Get-PubspecBuildNumber {
+    $pubspec = Join-Path $ProjectRoot "pubspec.yaml"
+    $line = Get-Content $pubspec | Where-Object { $_ -match '^\s*version:\s*([^\s#]+)' } | Select-Object -First 1
+    if ($line -and $Matches[1] -match '\+(.+)$') {
+        return $Matches[1].Trim()
+    }
+    return "1"
+}
+
 function Get-ExpectedFlutterVersion {
     $verFile = Join-Path $ProjectRoot ".flutter-version"
     if (Test-Path $verFile) {
@@ -102,7 +119,8 @@ function Find-IsccPath {
     $candidates = @(
         "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
         "${env:ProgramFiles}\Inno Setup 6\ISCC.exe",
-        "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+        "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
+        "C:\ProgramData\chocolatey\bin\ISCC.exe"
     )
     foreach ($candidate in $candidates) {
         if ($candidate -and (Test-Path $candidate)) {
@@ -113,18 +131,28 @@ function Find-IsccPath {
 }
 
 function Find-VcRedistCrtDir([string]$VsPath) {
-    if (-not $VsPath) { return $null }
-    $redistRoot = Join-Path $VsPath "VC\Redist\MSVC"
-    if (-not (Test-Path $redistRoot)) { return $null }
-
-    $crtDirs = Get-ChildItem -Path $redistRoot -Directory -ErrorAction SilentlyContinue |
-        Sort-Object Name -Descending |
-        ForEach-Object {
-            Get-ChildItem -Path (Join-Path $_.FullName "x64") -Directory -Filter "Microsoft.VC*.CRT" -ErrorAction SilentlyContinue
+    if ($VsPath) {
+        $redistRoot = Join-Path $VsPath "VC\Redist\MSVC"
+        if (Test-Path $redistRoot) {
+            $crtDirs = Get-ChildItem -Path $redistRoot -Directory -ErrorAction SilentlyContinue |
+                Sort-Object Name -Descending |
+                ForEach-Object {
+                    Get-ChildItem -Path (Join-Path $_.FullName "x64") -Directory -Filter "Microsoft.VC*.CRT" -ErrorAction SilentlyContinue
+                }
+            $selected = $crtDirs | Select-Object -First 1
+            if ($selected) {
+                return $selected.FullName
+            }
         }
-    $selected = $crtDirs | Select-Object -First 1
-    if ($selected) {
-        return $selected.FullName
+    }
+
+    # Fallback for headless CI runners where VC++ CRT Redistributable DLLs are installed in System32
+    $sys32 = Join-Path $env:SystemRoot "System32"
+    if ($sys32 -and
+        (Test-Path (Join-Path $sys32 "msvcp140.dll")) -and
+        (Test-Path (Join-Path $sys32 "vcruntime140.dll")) -and
+        (Test-Path (Join-Path $sys32 "vcruntime140_1.dll"))) {
+        return $sys32
     }
     return $null
 }
@@ -222,7 +250,11 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
     $Version = $Version.TrimStart("v")
 }
 
-Write-Step "Building UnifyCloud v$Version for Windows (x64)"
+if ([string]::IsNullOrWhiteSpace($BuildNumber)) {
+    $BuildNumber = Get-PubspecBuildNumber
+}
+
+Write-Step "Building UnifyCloud v$Version+$BuildNumber for Windows (x64)"
 
 # 1. Build Go CGO shared library (librclone_wrapper.dll)
 Write-Step "Step 1/5: Compiling Go Rclone backend (librclone_wrapper.dll)"
@@ -232,6 +264,15 @@ try {
     $env:GOOS = "windows"
     $env:GOARCH = "amd64"
     $env:CC = "gcc"
+
+    if ($RunGoTests) {
+        Write-Step "Running Go backend unit tests on Windows"
+        & go test ./...
+        if ($LASTEXITCODE -ne 0) {
+            throw "Go backend tests failed with exit code $LASTEXITCODE"
+        }
+        Write-Ok "Go backend tests passed"
+    }
 
     if (Test-Path $GoDllPath) {
         Remove-Item $GoDllPath -Force
@@ -264,7 +305,11 @@ try {
         throw "flutter pub get failed with exit code $LASTEXITCODE"
     }
 
-    $flutterArgs = @("build", "windows", "--release")
+    $flutterArgs = @(
+        "build", "windows", "--release",
+        "--build-name=$Version",
+        "--build-number=$BuildNumber"
+    )
     foreach ($def in $DartDefines) {
         if (-not [string]::IsNullOrWhiteSpace($def)) {
             $flutterArgs += "--dart-define=$def"
@@ -272,7 +317,14 @@ try {
     }
 
     # Forward optional OAuth CI/env overrides if explicitly set in environment
-    foreach ($envKey in @("UC_DRIVE_CLIENT_ID", "UC_DRIVE_CLIENT_SECRET")) {
+    foreach ($envKey in @(
+        "UC_DRIVE_CLIENT_ID",
+        "UC_DRIVE_CLIENT_SECRET",
+        "UC_DROPBOX_CLIENT_ID",
+        "UC_DROPBOX_CLIENT_SECRET",
+        "UC_ONEDRIVE_CLIENT_ID",
+        "UC_ONEDRIVE_CLIENT_SECRET"
+    )) {
         $val = [Environment]::GetEnvironmentVariable($envKey)
         if (-not [string]::IsNullOrWhiteSpace($val)) {
             $flutterArgs += "--dart-define=$envKey=$val"
