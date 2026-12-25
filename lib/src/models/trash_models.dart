@@ -132,11 +132,13 @@ class TrashListResult {
     this.items = const [],
     this.supportsEmptyTrash = false,
     this.warning,
+    this.webTrashUrl,
   });
 
   factory TrashListResult.fromJson(Map<String, dynamic> json) {
     final rawItems = json['items'] as List<dynamic>? ?? const [];
     final rawWarning = json['warning'] as String?;
+    final rawWebTrashUrl = json['web_trash_url'] as String?;
     return TrashListResult(
       items: rawItems
           .map((e) => TrashItem.fromJson(e as Map<String, dynamic>))
@@ -145,10 +147,15 @@ class TrashListResult {
       warning: (rawWarning != null && rawWarning.trim().isNotEmpty)
           ? rawWarning.trim()
           : null,
+      webTrashUrl:
+          (rawWebTrashUrl != null && rawWebTrashUrl.trim().isNotEmpty)
+              ? rawWebTrashUrl.trim()
+              : null,
     );
   }
 
   final List<TrashItem> items;
   final bool supportsEmptyTrash;
   final String? warning;
+  final String? webTrashUrl;
 }

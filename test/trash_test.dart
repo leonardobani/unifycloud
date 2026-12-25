@@ -141,6 +141,7 @@ class _FakeTrashRcloneService extends Fake implements RcloneService {
         items: current.items.where((i) => i.id != itemId).toList(),
         supportsEmptyTrash: current.supportsEmptyTrash,
         warning: current.warning,
+        webTrashUrl: current.webTrashUrl,
       );
     }
   }
@@ -158,6 +159,7 @@ class _FakeTrashRcloneService extends Fake implements RcloneService {
         items: current.items.where((i) => i.id != itemId).toList(),
         supportsEmptyTrash: current.supportsEmptyTrash,
         warning: current.warning,
+        webTrashUrl: current.webTrashUrl,
       );
     }
   }
@@ -202,6 +204,7 @@ void main() {
     name: 'WorkOneDrive',
     type: 'onedrive',
     supportsShared: true,
+    supportsTrash: true,
     quota: StorageQuota(total: 100000000000, used: 20000000000, free: 80000000000),
   );
   const s3Remote = CloudRemote(
@@ -250,6 +253,7 @@ void main() {
       final result = TrashListResult.fromJson({
         'supports_empty_trash': true,
         'warning': '  Notice text  ',
+        'web_trash_url': '  https://onedrive.live.com/?id=root&qt=recyclebin  ',
         'items': [
           {
             'remote': '__uc_trash__:MyDrive',
@@ -268,6 +272,7 @@ void main() {
 
       expect(result.supportsEmptyTrash, isTrue);
       expect(result.warning, 'Notice text');
+      expect(result.webTrashUrl, 'https://onedrive.live.com/?id=root&qt=recyclebin');
       expect(result.items.length, 1);
 
       final item = result.items.single;
@@ -736,7 +741,7 @@ void main() {
         expect(find.byKey(const ValueKey('home_shared_with_me_MyDropbox')), findsNothing);
         expect(find.byKey(const ValueKey('home_trash_MyDropbox')), findsOneWidget);
         expect(find.byKey(const ValueKey('home_shared_with_me_WorkOneDrive')), findsOneWidget);
-        expect(find.byKey(const ValueKey('home_trash_WorkOneDrive')), findsNothing);
+        expect(find.byKey(const ValueKey('home_trash_WorkOneDrive')), findsOneWidget);
         expect(find.byKey(const ValueKey('home_trash_ArchiveS3')), findsNothing);
 
         // Verify Explore Files, Shared, and Trash buttons on MyDrive card all share identical 38px height
@@ -772,6 +777,79 @@ void main() {
         expect(explorerState.isTrashMode, isTrue);
         expect(explorerState.baseRemoteName, 'MyDrive');
         expect(explorerState.trashItems.length, 2);
+      },
+    );
+
+    testWidgets(
+      'OneDrive Trash shows Personal notice banner, Open in browser action, and empty-state browser button',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(420, 844));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final fakeRclone = _FakeTrashRcloneService();
+        fakeRclone.listings['WorkOneDrive:'] = const [
+          CloudItem(name: 'Deck.pptx', path: 'Deck.pptx', isDir: false, size: 512),
+        ];
+        fakeRclone.trashListings['WorkOneDrive'] = TrashListResult(
+          items: [
+            TrashItem(
+              remote: 'WorkOneDrive',
+              remoteType: 'onedrive',
+              id: 'od_item_1',
+              name: 'DeletedNotes.docx',
+              originalPath: 'Docs/DeletedNotes.docx',
+              isDir: false,
+              size: 4096,
+              trashedTime: DateTime.utc(2026, 12, 20, 10),
+              canDeletePermanently: false,
+            ),
+          ],
+          webTrashUrl: 'https://onedrive.live.com/?id=root&qt=recyclebin',
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              rcloneServiceProvider.overrideWithValue(fakeRclone),
+              cloudAccountsProvider.overrideWith(
+                () => _FakeCloudAccountsNotifier(
+                  const CloudAccountsState(remotes: [oneDriveRemote]),
+                ),
+              ),
+              deviceMountsProvider.overrideWith(_FakeDeviceMountsNotifier.new),
+              favoritesProvider.overrideWith(() => FavoritesNotifier(const [])),
+              settingsStorageProvider.overrideWithValue(_InMemoryStorage()),
+            ],
+            child: const MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: FileExplorerScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Switch to Trash section on OneDrive
+        expect(find.byKey(const ValueKey('drive_section_trash')), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('drive_section_trash')));
+        await tester.pumpAndSettle();
+
+        // Shows item, OneDrive notice, and Open in browser action (no Empty Trash button)
+        expect(find.text('DeletedNotes.docx'), findsOneWidget);
+        expect(find.byKey(const ValueKey('trash_empty_button')), findsNothing);
+        expect(find.byKey(const ValueKey('trash_open_web_button')), findsOneWidget);
+        expect(
+          find.textContaining('OneDrive tracks items deleted in UnifyCloud'),
+          findsOneWidget,
+        );
+
+        // Restore the item -> Trash becomes empty and shows EmptyStateView with Open in browser CTA
+        await tester.tap(find.byKey(const ValueKey('trash_restore_od_item_1')));
+        await tester.pumpAndSettle();
+
+        expect(fakeRclone.restoreCalls.single.entryId, 'od_item_1');
+        expect(find.text('Trash is empty'), findsOneWidget);
+        expect(find.byKey(const ValueKey('trash_empty_open_web_button')), findsOneWidget);
       },
     );
   });
