@@ -375,7 +375,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get developerInfo => 'Desarrollador: Leonardo Bani (@leonardobani)';
 
   @override
-  String get engineInfo => 'Motor: Rclone v1.75.1 CGO (Go 1.26+ / C FFI)';
+  String get engineInfo => 'Motor: Rclone v1.76.1 CGO (Go 1.26+ / C FFI)';
 
   @override
   String get frameworkInfo => 'Framework: Flutter (Material 3 Responsive)';
@@ -3462,4 +3462,11 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get trashDropboxRetentionNote =>
       'Dropbox elimina automáticamente los archivos borrados tras el período de retención. Aquí puedes restaurar elementos individuales.';
+
+  @override
+  String get trashOneDrivePersonalNote =>
+      'OneDrive muestra elementos eliminados en UnifyCloud o detectados desde la conexión. Abre la Papelera en el navegador para ver anteriores o vaciarla.';
+
+  @override
+  String get openTrashInBrowser => 'Abrir Papelera en el navegador';
 }

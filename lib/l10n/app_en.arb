@@ -462,7 +462,7 @@
   "@developerInfo": {
     "description": "Localized message for developer info."
   },
-  "engineInfo": "Engine: Rclone v1.75.1 CGO (Go 1.26+ / C FFI)",
+  "engineInfo": "Engine: Rclone v1.76.1 CGO (Go 1.26+ / C FFI)",
   "@engineInfo": {
     "description": "Localized message for engine info."
   },
@@ -4666,5 +4666,13 @@
   "trashDropboxRetentionNote": "Dropbox removes deleted files automatically after the retention period. Individual items can be restored here.",
   "@trashDropboxRetentionNote": {
     "description": "Informational banner shown in Dropbox Trash explaining automatic retention."
+  },
+  "trashOneDrivePersonalNote": "OneDrive tracks items deleted in UnifyCloud or synced since connection. Open Recycle Bin in browser to view older items or empty trash.",
+  "@trashOneDrivePersonalNote": {
+    "description": "Informational banner shown in OneDrive Trash explaining tracked deletions and web Recycle Bin access."
+  },
+  "openTrashInBrowser": "Open Recycle Bin in browser",
+  "@openTrashInBrowser": {
+    "description": "Action button to open the cloud provider's web Recycle Bin in the default browser."
   }
 }

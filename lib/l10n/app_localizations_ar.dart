@@ -369,7 +369,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get developerInfo => 'المطور: Leonardo Bani (@leonardobani)';
 
   @override
-  String get engineInfo => 'المحرك: Rclone v1.75.1 CGO (Go 1.26+ / C FFI)';
+  String get engineInfo => 'المحرك: Rclone v1.76.1 CGO (Go 1.26+ / C FFI)';
 
   @override
   String get frameworkInfo => 'إطار العمل: Flutter (Material 3 متجاوب)';
@@ -3422,4 +3422,11 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get trashDropboxRetentionNote =>
       'يحذف Dropbox الملفات المحذوفة تلقائياً بعد فترة الاحتفاظ. يمكنك استعادة العناصر الفردية من هنا.';
+
+  @override
+  String get trashOneDrivePersonalNote =>
+      'يعرض OneDrive العناصر المحذوفة من UnifyCloud أو المكتشفة منذ الاتصال. افتح سلة المحذوفات في المتصفح لعرض العناصر الأقدم أو إفراغها.';
+
+  @override
+  String get openTrashInBrowser => 'فتح سلة المحذوفات في المتصفح';
 }

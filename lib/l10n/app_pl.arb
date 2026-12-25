@@ -113,7 +113,7 @@
   "aboutUnifyCloud": "O UnifyCloud",
   "appVersion": "Wersja aplikacji: 2.1.0",
   "developerInfo": "Twórca: Leonardo Bani (@leonardobani)",
-  "engineInfo": "Silnik: Rclone v1.75.1 CGO (Go 1.26+ / C FFI)",
+  "engineInfo": "Silnik: Rclone v1.76.1 CGO (Go 1.26+ / C FFI)",
   "frameworkInfo": "Framework: Flutter (Material 3 Responsive)",
   "licenseInfo": "Licencja: GNU General Public License v3.0 (GPL-3.0)",
   "copyrightInfo": "Prawa autorskie: © 2026 Leonardo Bani",
@@ -965,5 +965,7 @@
   "trashDeleteConfirmPrompt": "\"{name}\" zostanie trwale usunięty bez możliwości odzyskania.",
   "trashDeletedPermanentlySuccess": "Trwale usunięto \"{name}\"",
   "trashItemsCount": "{count} elementów w koszu",
-  "trashDropboxRetentionNote": "Dropbox automatycznie usuwa skasowane pliki po okresie przechowywania. Możesz tutaj przywrócić pojedyncze elementy."
+  "trashDropboxRetentionNote": "Dropbox automatycznie usuwa skasowane pliki po okresie przechowywania. Możesz tutaj przywrócić pojedyncze elementy.",
+  "trashOneDrivePersonalNote": "OneDrive wyświetla pliki usunięte w UnifyCloud lub wykryte od połączenia. Otwórz Kosz w przeglądarce, aby zobaczyć starsze elementy lub opróżnić kosz.",
+  "openTrashInBrowser": "Otwórz Kosz w przeglądarce"
 }

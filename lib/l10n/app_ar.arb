@@ -113,7 +113,7 @@
   "aboutUnifyCloud": "حول UnifyCloud",
   "appVersion": "إصدار التطبيق: 2.1.0",
   "developerInfo": "المطور: Leonardo Bani (@leonardobani)",
-  "engineInfo": "المحرك: Rclone v1.75.1 CGO (Go 1.26+ / C FFI)",
+  "engineInfo": "المحرك: Rclone v1.76.1 CGO (Go 1.26+ / C FFI)",
   "frameworkInfo": "إطار العمل: Flutter (Material 3 متجاوب)",
   "licenseInfo": "الترخيص: رخصة جنو العمومية الإصدار 3.0 (GPL-3.0)",
   "copyrightInfo": "حقوق النشر: © 2026 Leonardo Bani",
@@ -965,5 +965,7 @@
   "trashDeleteConfirmPrompt": "سيتم حذف \"{name}\" نهائياً ولن يمكن استعادته.",
   "trashDeletedPermanentlySuccess": "تم حذف \"{name}\" نهائياً",
   "trashItemsCount": "{count} عنصر في سلة المهملات",
-  "trashDropboxRetentionNote": "يحذف Dropbox الملفات المحذوفة تلقائياً بعد فترة الاحتفاظ. يمكنك استعادة العناصر الفردية من هنا."
+  "trashDropboxRetentionNote": "يحذف Dropbox الملفات المحذوفة تلقائياً بعد فترة الاحتفاظ. يمكنك استعادة العناصر الفردية من هنا.",
+  "trashOneDrivePersonalNote": "يعرض OneDrive العناصر المحذوفة من UnifyCloud أو المكتشفة منذ الاتصال. افتح سلة المحذوفات في المتصفح لعرض العناصر الأقدم أو إفراغها.",
+  "openTrashInBrowser": "فتح سلة المحذوفات في المتصفح"
 }
