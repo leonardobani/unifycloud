@@ -5,7 +5,7 @@ version: 2.1.0+5
 
 environment:
   sdk: ^3.14.0
-  flutter: 3.50.1
+  flutter: 3.50.4
 
 dependencies:
   crypto: ^3.0.7
@@ -19,7 +19,7 @@ dependencies:
   go_router: ^18.0.1
   http: ^1.6.0
   material_ui: ^1.11.1
-  open_filex: ^4.7.0
+  open_filex: ^5.0.0
   path: ^1.9.1
   path_provider: ^2.1.6
   local_auth: ^3.0.2
@@ -35,7 +35,7 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
-  ffigen: ^22.0.0
+  ffigen: ^23.0.0
 
 flutter:
   uses-material-design: true
