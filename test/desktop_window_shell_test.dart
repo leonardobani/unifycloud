@@ -6,6 +6,7 @@ import 'package:unifycloud/src/models/settings_models.dart';
 import 'package:unifycloud/src/providers/settings_provider.dart';
 import 'package:unifycloud/src/ui/theme/app_theme.dart';
 import 'package:unifycloud/src/ui/widgets/desktop_window_shell.dart';
+import 'package:unifycloud/src/ui/widgets/unify_cloud_logo.dart';
 
 class _FakeDesktopWindowController implements DesktopWindowController {
   _FakeDesktopWindowController();
@@ -144,6 +145,7 @@ void main() {
         find.byKey(const ValueKey('desktop_title_bar')),
       );
       expect(titleBarMaterial.color, equals(lightTheme.scaffoldBackgroundColor));
+      expect(find.byType(UnifyCloudLogo), findsNothing);
       expect(find.text('App Body'), findsOneWidget);
       expect(find.byKey(const ValueKey('desktop_titlebar_minimize')), findsOneWidget);
       expect(find.byKey(const ValueKey('desktop_titlebar_maximize')), findsOneWidget);

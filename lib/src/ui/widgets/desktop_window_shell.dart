@@ -7,7 +7,6 @@ import 'package:window_manager/window_manager.dart' as wm;
 
 import '../../../l10n/app_localizations.dart';
 import '../../providers/settings_provider.dart';
-import 'unify_cloud_logo.dart';
 
 /// Thin abstraction over native desktop window state and actions so
 /// [DesktopWindowShell] and [DesktopTitleBar] can be unit/widget tested
@@ -368,8 +367,6 @@ class DesktopTitleBar extends StatelessWidget {
             child: Row(
               children: [
                 const SizedBox(width: 12),
-                const UnifyCloudLogo(size: 16),
-                const SizedBox(width: 8),
                 Flexible(
                   child: Text(
                     l10n?.appTitle ?? 'UnifyCloud',
