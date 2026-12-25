@@ -406,6 +406,28 @@ static void HandleAutostartMethodCall(FlMethodChannel*,
       self->portal_cancellable, OnRequestBackgroundCallFinished, state);
 }
 
+static void queue_resize_leaves(GtkWidget* widget, gpointer) {
+  if (GTK_IS_CONTAINER(widget)) {
+    gtk_container_forall(GTK_CONTAINER(widget), queue_resize_leaves, nullptr);
+  }
+  gtk_widget_queue_resize(widget);
+}
+
+// Workaround for Flutter 3.50+ Linux Wayland subsurface bug (flutter/flutter#197519):
+// Hiding a GTK3 window destroys its toplevel wl_surface; when re-shown at the
+// same size, GTK maps FlView's internal child renderer before gdk_window_show()
+// creates the new wl_surface, leaving the subsurface unattached (black screen)
+// until resized. Queueing a resize on FlView's internal children on map-event
+// forces size_allocate after the new wl_surface exists (including when maximized).
+static gboolean on_window_map_event(GtkWidget*, GdkEvent*, gpointer user_data) {
+  auto* view = GTK_WIDGET(user_data);
+  if (view != nullptr && gtk_widget_get_visible(view)) {
+    queue_resize_leaves(view, nullptr);
+    gtk_widget_queue_draw(view);
+  }
+  return FALSE;
+}
+
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
   // Respect --background / --minimized so login autostart stays hidden in tray.
@@ -480,6 +502,9 @@ static void my_application_activate(GApplication* application) {
   fl_view_set_background_color(view, &background_color);
   gtk_widget_show(GTK_WIDGET(view));
   gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
+  g_signal_connect_object(window, "map-event",
+                          G_CALLBACK(on_window_map_event), view,
+                          static_cast<GConnectFlags>(0));
 
   // Show the window when Flutter renders (unless started with --background).
   // Requires the view to be realized so we can start rendering.
