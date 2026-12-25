@@ -27,7 +27,6 @@ import '../widgets/expandable_error_box.dart';
 import '../widgets/file_type_icon.dart';
 import '../widgets/open_cloud_link_dialog.dart';
 import '../widgets/storage_quota_progress_bar.dart';
-import '../widgets/unify_cloud_logo.dart';
 import 'add_cloud_screen.dart';
 import 'photo_quick_peek_screen.dart';
 
@@ -60,20 +59,12 @@ class HomeScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: Row(
-          children: [
-            const UnifyCloudLogo(size: 30),
-            const SizedBox(width: 10),
-            Flexible(
-              child: Text(
-                l10n.appTitle,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+        title: Text(
+          l10n.appTitle,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.bold,
               ),
-            ),
-          ],
         ),
         actions: [
           IconButton(
