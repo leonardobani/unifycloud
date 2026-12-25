@@ -69,7 +69,7 @@ class CloudLinkService {
       }
     }
 
-    if (kIsWeb || !(Platform.isAndroid || Platform.isLinux)) {
+    if (kIsWeb || !(Platform.isAndroid || Platform.isLinux || Platform.isWindows)) {
       return;
     }
 
@@ -103,7 +103,7 @@ class CloudLinkService {
   void dispose() {
     if (!_initialized) return;
     _initialized = false;
-    if (!kIsWeb && (Platform.isAndroid || Platform.isLinux)) {
+    if (!kIsWeb && (Platform.isAndroid || Platform.isLinux || Platform.isWindows)) {
       try {
         _channel.setMethodCallHandler(null);
       } catch (_) {}

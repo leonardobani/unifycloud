@@ -1,13 +1,44 @@
 #include "flutter_window.h"
 
+#include <flutter/standard_method_codec.h>
+
 #include <optional>
+#include <string>
 
 #include "flutter/generated_plugin_registrant.h"
 
-FlutterWindow::FlutterWindow(const flutter::DartProject& project)
-    : project_(project) {}
+namespace {
+constexpr char kDeepLinksChannelName[] =
+    "dev.leonardobani.unifycloud/deep_links";
+constexpr DWORD kMaxDeepLinkBytes = 8192;
+}  // namespace
+
+FlutterWindow::FlutterWindow(const flutter::DartProject& project,
+                             bool start_hidden)
+    : project_(project), start_hidden_(start_hidden) {}
 
 FlutterWindow::~FlutterWindow() {}
+
+void FlutterWindow::BringToFront(HWND hwnd) {
+  if (::IsIconic(hwnd)) {
+    ::ShowWindow(hwnd, SW_RESTORE);
+  } else {
+    ::ShowWindow(hwnd, SW_SHOW);
+  }
+  ::SetForegroundWindow(hwnd);
+}
+
+void FlutterWindow::DispatchDeepLink(const std::string& url) {
+  if (url.empty()) {
+    return;
+  }
+  if (deep_link_listener_ready_ && deep_links_channel_) {
+    deep_links_channel_->InvokeMethod(
+        "onDeepLink", std::make_unique<flutter::EncodableValue>(url));
+  } else {
+    pending_deep_link_ = url;
+  }
+}
 
 bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {
@@ -25,10 +56,35 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+
+  deep_links_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), kDeepLinksChannelName,
+          &flutter::StandardMethodCodec::GetInstance());
+  deep_links_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        if (call.method_name() == "getInitialLink") {
+          deep_link_listener_ready_ = true;
+          if (!pending_deep_link_.empty()) {
+            std::string initial = std::move(pending_deep_link_);
+            pending_deep_link_.clear();
+            result->Success(flutter::EncodableValue(initial));
+          } else {
+            result->Success();
+          }
+          return;
+        }
+        result->NotImplemented();
+      });
+
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
-  flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
+  flutter_controller_->engine()->SetNextFrameCallback([this]() {
+    if (!start_hidden_) {
+      this->Show();
+    }
   });
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -40,6 +96,11 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  if (deep_links_channel_) {
+    deep_links_channel_->SetMethodCallHandler(nullptr);
+    deep_links_channel_ = nullptr;
+  }
+  deep_link_listener_ready_ = false;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -65,6 +126,24 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;
+    case WM_COPYDATA: {
+      const auto* cds = reinterpret_cast<const COPYDATASTRUCT*>(lparam);
+      if (cds != nullptr) {
+        if (cds->dwData == kActivateWindowMagic) {
+          BringToFront(hwnd);
+          return TRUE;
+        }
+        if (cds->dwData == kDeepLinkMagic && cds->lpData != nullptr &&
+            cds->cbData > 0 && cds->cbData <= kMaxDeepLinkBytes) {
+          std::string url(static_cast<const char*>(cds->lpData),
+                          static_cast<size_t>(cds->cbData));
+          BringToFront(hwnd);
+          DispatchDeepLink(url);
+          return TRUE;
+        }
+      }
+      break;
+    }
   }
 
   return Win32Window::MessageHandler(hwnd, message, wparam, lparam);
