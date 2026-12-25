@@ -126,7 +126,7 @@ translations = {
     "aboutUnifyCloud": "O UnifyCloud",
     "appVersion": "Wersja aplikacji: 2.1.0",
     "developerInfo": "Twórca: Leonardo Bani (@leonardobani)",
-    "engineInfo": "Silnik: Rclone v1.75.1 CGO (Go 1.26+ / C FFI)",
+    "engineInfo": "Silnik: Rclone v1.76.1 CGO (Go 1.26+ / C FFI)",
     "frameworkInfo": "Framework: Flutter (Material 3 Responsive)",
     "licenseInfo": "Licencja: GNU General Public License v3.0 (GPL-3.0)",
     "copyrightInfo": "Prawa autorskie: © 2026 Leonardo Bani",
