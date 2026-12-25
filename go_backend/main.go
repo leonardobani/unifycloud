@@ -384,6 +384,14 @@ func isLocalRemote(remote string) bool {
 }
 
 func isDriveRemote(remote string) bool {
+	return isRemoteOfType(remote, "drive")
+}
+
+func isOneDriveRemote(remote string) bool {
+	return isRemoteOfType(remote, "onedrive")
+}
+
+func isRemoteOfType(remote, expectedType string) bool {
 	r := strings.TrimSpace(remote)
 	if r == "" {
 		return false
@@ -396,7 +404,7 @@ func isDriveRemote(remote string) bool {
 	}
 	if mem := getMemStorage(); mem != nil {
 		t, ok := mem.GetValue(r, "type")
-		if ok && strings.EqualFold(strings.TrimSpace(t), "drive") {
+		if ok && strings.EqualFold(strings.TrimSpace(t), expectedType) {
 			return true
 		}
 	}
@@ -1117,13 +1125,22 @@ func DeleteFileInternal(remote, filePath string) Response {
 
 	localAbsPath := resolveLocalTargetAbsPath(trimmedRemote, trimmed)
 
+	var capturedOneDrive *TrashItem
+	if isOneDriveRemote(trimmedRemote) && !strings.Contains(trimmedRemote, ":") {
+		capturedOneDrive = captureOneDriveItemBeforeDelete(ctx, getMemStorage(), trimmedRemote, trimmed)
+	}
+
 	if trimmedRemote != "" && !strings.Contains(trimmedRemote, ":") {
 		fRoot, relPath, target, err := resolveRemoteFsAndRelPath(ctx, trimmedRemote, trimmed)
 		if err != nil {
 			return ResponseError(fmt.Errorf("failed to open remote %q: %w", target, err))
 		}
 		if relPath != "" {
-			return deleteFsEntry(ctx, fRoot, relPath, localAbsPath)
+			resp := deleteFsEntry(ctx, fRoot, relPath, localAbsPath)
+			if resp.Success && capturedOneDrive != nil {
+				recordOneDriveDeletedItem(getMemStorage(), trimmedRemote, *capturedOneDrive)
+			}
+			return resp
 		}
 	}
 
@@ -1139,7 +1156,11 @@ func DeleteFileInternal(remote, filePath string) Response {
 		return ResponseError(fmt.Errorf("failed to open remote %q: %w", target, err))
 	}
 
-	return deleteFsEntry(ctx, f, fileName, localAbsPath)
+	resp := deleteFsEntry(ctx, f, fileName, localAbsPath)
+	if resp.Success && capturedOneDrive != nil {
+		recordOneDriveDeletedItem(getMemStorage(), trimmedRemote, *capturedOneDrive)
+	}
+	return resp
 }
 
 func MakeDirInternal(remote, dirPath string) Response {

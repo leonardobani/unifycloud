@@ -43,8 +43,8 @@ func TestRemoteSupportsTrashCapabilities(t *testing.T) {
 	if !remoteSupportsTrash(mem, "MyNextcloud", "webdav") {
 		t.Fatalf("expected Nextcloud WebDAV to support trash")
 	}
-	if remoteSupportsTrash(mem, "MyOneDrive", "onedrive") {
-		t.Fatalf("expected OneDrive Personal Graph not to advertise unsupported trash")
+	if !remoteSupportsTrash(mem, "MyOneDrive", "onedrive") {
+		t.Fatalf("expected OneDrive to advertise trash support")
 	}
 	if remoteSupportsTrash(mem, "GenericDav", "webdav") {
 		t.Fatalf("expected generic WebDAV not to advertise trash")
@@ -340,6 +340,242 @@ token = {"access_token":"test-dbx-token","token_type":"bearer","expiry":"2099-01
 
 	if r := EmptyTrashInternal("MyDropbox"); r.Success {
 		t.Fatalf("expected Dropbox EmptyTrashInternal to return error")
+	}
+}
+
+func TestOneDrivePersonalTrash_DeleteCaptureDeltaSyncAndRestore(t *testing.T) {
+	var (
+		deltaCalls    int
+		restoredID    string
+		srvURL        string
+		returnNotFound bool
+	)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer test-od-personal" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1.0/drives/drv_pers/root/delta":
+			deltaCalls++
+			if r.URL.Query().Get("token") == "latest" {
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{
+					"value":            []interface{}{},
+					"@odata.deltaLink": srvURL + "/v1.0/drives/drv_pers/root/delta?token=delta_2",
+				})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"value": []map[string]interface{}{
+					{
+						"id":                   "od_web_del_2",
+						"name":                 "WebDeleted.docx",
+						"size":                 1200,
+						"lastModifiedDateTime": "2026-12-20T10:00:00Z",
+						"deleted":              map[string]string{"state": "deleted"},
+						"parentReference":      map[string]string{"path": "/drives/drv_pers/root:/Work"},
+					},
+				},
+				"@odata.deltaLink": srvURL + "/v1.0/drives/drv_pers/root/delta?token=delta_3",
+			})
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/restore"):
+			if returnNotFound {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+			restoredID = parts[len(parts)-2]
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"id":"` + restoredID + `"}`))
+		default:
+			t.Errorf("unexpected OneDrive Personal request: %s %s", r.Method, r.URL.String())
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	srvURL = srv.URL
+
+	prevGlobal := oneDriveGraphBase["global"]
+	oneDriveGraphBase["global"] = srv.URL
+	defer func() { oneDriveGraphBase["global"] = prevGlobal }()
+
+	initTestMemStorage(t, `[MyOneDrive]
+type = onedrive
+drive_id = drv_pers
+drive_type = personal
+token = {"access_token":"test-od-personal","token_type":"Bearer","expiry":"2099-01-01T00:00:00Z"}
+`)
+
+	// Simulate an item deleted directly via UnifyCloud
+	recordOneDriveDeletedItem(getMemStorage(), "MyOneDrive", TrashItem{
+		ID:           "od_local_del_1",
+		Name:         "Invoice.pdf",
+		OriginalPath: "Finance/Invoice.pdf",
+		Size:         4096,
+		TrashedTime:  "2026-12-21T09:00:00Z",
+	})
+
+	// 1st ListTrash initializes delta baseline (token=latest) and returns journaled item + web_trash_url
+	r1 := ListTrashInternal("MyOneDrive")
+	if !r1.Success {
+		t.Fatalf("1st OneDrive ListTrashInternal failed: %s", r1.Error)
+	}
+	res1 := r1.Data.(TrashListResponse)
+	if res1.SupportsEmptyTrash {
+		t.Fatalf("expected OneDrive Personal SupportsEmptyTrash=false")
+	}
+	if res1.WebTrashURL != oneDrivePersonalWebTrashURL {
+		t.Fatalf("unexpected OneDrive Personal WebTrashURL: %q", res1.WebTrashURL)
+	}
+	if len(res1.Items) != 1 || res1.Items[0].ID != "od_local_del_1" || !res1.Items[0].CanRestore || res1.Items[0].CanDeletePermanently {
+		t.Fatalf("unexpected 1st OneDrive Personal trash items: %+v", res1.Items)
+	}
+
+	// 2nd ListTrash polls delta_2 and merges externally deleted WebDeleted.docx
+	r2 := ListTrashInternal("MyOneDrive")
+	if !r2.Success {
+		t.Fatalf("2nd OneDrive ListTrashInternal failed: %s", r2.Error)
+	}
+	res2 := r2.Data.(TrashListResponse)
+	if deltaCalls != 2 || len(res2.Items) != 2 {
+		t.Fatalf("expected 2 delta calls and 2 merged items, got calls=%d items=%+v", deltaCalls, res2.Items)
+	}
+	if res2.Items[1].ID != "od_web_del_2" || res2.Items[1].OriginalPath != "Work/WebDeleted.docx" {
+		t.Fatalf("unexpected delta-discovered item: %+v", res2.Items[1])
+	}
+
+	// Restore od_local_del_1 -> calls POST /items/od_local_del_1/restore and removes from journal
+	if resp := RestoreTrashItemInternal("MyOneDrive", "od_local_del_1", ""); !resp.Success {
+		t.Fatalf("OneDrive Personal restore failed: %s", resp.Error)
+	}
+	if restoredID != "od_local_del_1" {
+		t.Fatalf("expected restore for od_local_del_1, got %q", restoredID)
+	}
+	if rem := loadOneDriveTrashJournal(getMemStorage(), "MyOneDrive"); len(rem) != 1 || rem[0].ID != "od_web_del_2" {
+		t.Fatalf("expected od_local_del_1 removed from journal, got %+v", rem)
+	}
+
+	// 404 on restore prunes stale entry cleanly
+	returnNotFound = true
+	if resp := RestoreTrashItemInternal("MyOneDrive", "od_web_del_2", ""); resp.Success {
+		t.Fatalf("expected 404 restore to return error")
+	}
+	if rem := loadOneDriveTrashJournal(getMemStorage(), "MyOneDrive"); len(rem) != 0 {
+		t.Fatalf("expected stale 404 entry pruned from journal, got %+v", rem)
+	}
+
+	// Permanent delete & empty trash return clear errors on Personal
+	if resp := DeleteTrashItemInternal("MyOneDrive", "od_web_del_2"); resp.Success {
+		t.Fatalf("expected Personal permanent delete to fail cleanly")
+	}
+	if resp := EmptyTrashInternal("MyOneDrive"); resp.Success {
+		t.Fatalf("expected OneDrive EmptyTrashInternal to fail cleanly")
+	}
+}
+
+func TestOneDriveBusinessTrash_SharePointSiteRecycleBinAndFallback(t *testing.T) {
+	var (
+		bizRestoreIDs []string
+		bizDeleteIDs  []string
+		forbidBeta    bool
+	)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1.0/drives/drv_biz":
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"id":        "drv_biz",
+				"driveType": "business",
+				"webUrl":    "https://contoso-my.sharepoint.com/personal/alice/Documents",
+				"sharepointIds": map[string]string{
+					"siteId": "site_uuid_99",
+				},
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/beta/sites/site_uuid_99/recycleBin/items":
+			if forbidBeta {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"value": []map[string]interface{}{
+					{
+						"id":                  "sp_item_1",
+						"name":                "Q4_Plan.pptx",
+						"size":                8192,
+						"deletedDateTime":     "2026-12-22T11:00:00Z",
+						"deletedFromLocation": "Documents/Plans",
+						"itemType":            "file",
+					},
+				},
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/beta/sites/site_uuid_99/recycleBin/items/restore":
+			var body struct {
+				IDs []string `json:"ids"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			bizRestoreIDs = body.IDs
+			w.WriteHeader(http.StatusMultiStatus)
+		case r.Method == http.MethodPost && r.URL.Path == "/beta/sites/site_uuid_99/recycleBin/items/delete":
+			var body struct {
+				IDs []string `json:"ids"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			bizDeleteIDs = body.IDs
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodGet && r.URL.Path == "/v1.0/drives/drv_biz/root/delta":
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"value": []interface{}{},
+			})
+		default:
+			t.Errorf("unexpected Business OneDrive request: %s %s", r.Method, r.URL.String())
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	prevGlobal := oneDriveGraphBase["global"]
+	oneDriveGraphBase["global"] = srv.URL
+	defer func() { oneDriveGraphBase["global"] = prevGlobal }()
+
+	initTestMemStorage(t, `[WorkOneDrive]
+type = onedrive
+drive_id = drv_biz
+drive_type = business
+token = {"access_token":"test-od-biz","token_type":"Bearer","expiry":"2099-01-01T00:00:00Z"}
+`)
+
+	listResp := ListTrashInternal("WorkOneDrive")
+	if !listResp.Success {
+		t.Fatalf("OneDrive Business ListTrashInternal failed: %s", listResp.Error)
+	}
+	res := listResp.Data.(TrashListResponse)
+	if len(res.Items) != 1 || res.Items[0].ID != "sp_item_1" || !res.Items[0].CanRestore || !res.Items[0].CanDeletePermanently {
+		t.Fatalf("unexpected Business trash response: %+v", res)
+	}
+	if res.WebTrashURL != "https://contoso-my.sharepoint.com/personal/alice/_layouts/15/AdminRecycleBin.aspx" {
+		t.Fatalf("unexpected Business WebTrashURL: %q", res.WebTrashURL)
+	}
+
+	if r := RestoreTrashItemInternal("WorkOneDrive", "sp_item_1", ""); !r.Success {
+		t.Fatalf("OneDrive Business restore failed: %s", r.Error)
+	}
+	if len(bizRestoreIDs) != 1 || bizRestoreIDs[0] != "sp_item_1" {
+		t.Fatalf("expected Business restore IDs [sp_item_1], got %v", bizRestoreIDs)
+	}
+
+	if r := DeleteTrashItemInternal("WorkOneDrive", "sp_item_1"); !r.Success {
+		t.Fatalf("OneDrive Business permanent delete failed: %s", r.Error)
+	}
+	if len(bizDeleteIDs) != 1 || bizDeleteIDs[0] != "sp_item_1" {
+		t.Fatalf("expected Business delete IDs [sp_item_1], got %v", bizDeleteIDs)
+	}
+
+	// Restricted tenant (403 on beta recycleBin) falls back cleanly without error
+	forbidBeta = true
+	fallbackResp := ListTrashInternal("WorkOneDrive")
+	if !fallbackResp.Success {
+		t.Fatalf("expected graceful fallback on 403 beta recycleBin, got: %s", fallbackResp.Error)
 	}
 }
 

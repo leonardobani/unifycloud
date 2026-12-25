@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
@@ -21,6 +22,14 @@ const (
 	trashRequestTimeout     = 20 * time.Second
 	trashMaxItems           = 300
 	trashMaxMetadataPayload = 4 * 1024 * 1024 // 4 MB safety cap
+
+	oneDriveTrashJournalKey     = "uc_onedrive_trash"
+	oneDriveDeltaLinkKey        = "uc_onedrive_delta"
+	oneDriveSiteIDKey           = "uc_onedrive_site_id"
+	oneDriveWebURLKey           = "uc_onedrive_web_url"
+	oneDriveTrashRetention      = 30 * 24 * time.Hour
+	oneDriveTrashMaxEntries     = 200
+	oneDrivePersonalWebTrashURL = "https://onedrive.live.com/?id=root&qt=recyclebin"
 )
 
 // TrashItem represents a deleted file or folder inside a cloud provider's Trash / Recycle Bin.
@@ -45,6 +54,7 @@ type TrashListResponse struct {
 	Items              []TrashItem `json:"items"`
 	SupportsEmptyTrash bool        `json:"supports_empty_trash"`
 	Warning            string      `json:"warning,omitempty"`
+	WebTrashURL        string      `json:"web_trash_url,omitempty"`
 }
 
 func stripTrashRemotePrefix(remote string) string {
@@ -57,7 +67,7 @@ func stripTrashRemotePrefix(remote string) string {
 
 func remoteSupportsTrash(mem *MemoryStorage, remoteName, remoteType string) bool {
 	switch strings.ToLower(strings.TrimSpace(remoteType)) {
-	case "drive", "dropbox":
+	case "drive", "onedrive", "dropbox":
 		return true
 	case "webdav":
 		return mem != nil && isNextcloudOrOwnCloud(mem, remoteName)
@@ -110,6 +120,8 @@ func ListTrashInternal(remote string) Response {
 	switch remoteType {
 	case "drive":
 		res, err = listDriveTrashItems(ctx, mem, baseRemote)
+	case "onedrive":
+		res, err = listOneDriveTrashItems(ctx, mem, baseRemote)
 	case "dropbox":
 		res, err = listDropboxTrashItems(ctx, mem, baseRemote)
 	case "webdav":
@@ -152,6 +164,8 @@ func RestoreTrashItemInternal(remote, itemID, originalPath string) Response {
 	switch remoteType {
 	case "drive":
 		err = restoreDriveTrashItem(ctx, mem, baseRemote, trimmedID)
+	case "onedrive":
+		err = restoreOneDriveTrashItem(ctx, mem, baseRemote, trimmedID)
 	case "dropbox":
 		targetPath := trimmedOrig
 		if targetPath == "" {
@@ -199,6 +213,8 @@ func DeleteTrashItemInternal(remote, itemID string) Response {
 	switch remoteType {
 	case "drive":
 		err = deleteDriveTrashItem(ctx, mem, baseRemote, trimmedID)
+	case "onedrive":
+		err = deleteOneDriveTrashItem(ctx, mem, baseRemote, trimmedID)
 	case "webdav":
 		err = deleteNextcloudTrashItem(ctx, mem, baseRemote, trimmedID)
 	case "dropbox":
@@ -241,6 +257,8 @@ func EmptyTrashInternal(remote string) Response {
 	switch remoteType {
 	case "drive":
 		err = emptyDriveTrash(ctx, mem, baseRemote)
+	case "onedrive":
+		err = fmt.Errorf("emptying OneDrive Recycle Bin is not supported by the Microsoft Graph API; open it in browser instead")
 	case "webdav":
 		err = emptyNextcloudTrash(ctx, mem, baseRemote)
 	case "dropbox":
@@ -483,6 +501,736 @@ func emptyDriveTrash(ctx context.Context, mem *MemoryStorage, remote string) err
 		return fmt.Errorf("drive empty trash HTTP %d", resp.StatusCode)
 	}
 	return nil
+}
+
+// --- Microsoft OneDrive Trash (Business/SharePoint native + Personal delta/journal/restore) ---
+
+type oneDriveDriveMeta struct {
+	DriveID     string
+	DriveType   string
+	SiteID      string
+	WebURL      string
+	WebTrashURL string
+}
+
+func resolveOneDriveGraphBase(mem *MemoryStorage, remote string) string {
+	graphRoot := resolveOneDriveGraphRoot(mem, remote)
+	if strings.HasSuffix(graphRoot, "/v1.0") {
+		return strings.TrimSuffix(graphRoot, "/v1.0")
+	}
+	if strings.HasSuffix(graphRoot, "/v2.0") {
+		return strings.TrimSuffix(graphRoot, "/v2.0")
+	}
+	return strings.TrimRight(graphRoot, "/")
+}
+
+func oneDriveDriveEndpointPrefix(graphRoot, driveID string) string {
+	id := strings.TrimSpace(driveID)
+	if id != "" {
+		return fmt.Sprintf("%s/drives/%s", strings.TrimRight(graphRoot, "/"), url.PathEscape(id))
+	}
+	return fmt.Sprintf("%s/me/drive", strings.TrimRight(graphRoot, "/"))
+}
+
+func buildOneDriveWebTrashURL(driveType, driveWebURL string) string {
+	dt := strings.ToLower(strings.TrimSpace(driveType))
+	if dt == "business" || dt == "documentlibrary" {
+		raw := strings.TrimSpace(driveWebURL)
+		if u, err := url.Parse(raw); err == nil &&
+			strings.EqualFold(u.Scheme, "https") &&
+			u.Host != "" {
+			cleanPath := strings.TrimRight(u.Path, "/")
+			for _, suffix := range []string{"/Documents", "/Shared Documents", "/Shared%20Documents"} {
+				if strings.HasSuffix(strings.ToLower(cleanPath), strings.ToLower(suffix)) {
+					cleanPath = cleanPath[:len(cleanPath)-len(suffix)]
+					break
+				}
+			}
+			u.Path = strings.TrimRight(cleanPath, "/") + "/_layouts/15/AdminRecycleBin.aspx"
+			u.RawQuery = ""
+			u.Fragment = ""
+			return u.String()
+		}
+	}
+	return oneDrivePersonalWebTrashURL
+}
+
+func resolveOneDriveDriveMeta(ctx context.Context, client *http.Client, mem *MemoryStorage, remote string) oneDriveDriveMeta {
+	driveID, _ := mem.GetValue(remote, "drive_id")
+	driveType, _ := mem.GetValue(remote, "drive_type")
+	siteID, _ := mem.GetValue(remote, oneDriveSiteIDKey)
+	webURL, _ := mem.GetValue(remote, oneDriveWebURLKey)
+
+	driveID = strings.TrimSpace(driveID)
+	driveType = strings.ToLower(strings.TrimSpace(driveType))
+	siteID = strings.TrimSpace(siteID)
+	webURL = strings.TrimSpace(webURL)
+
+	needsLookup := driveType == "" ||
+		((driveType == "business" || driveType == "documentlibrary") && (siteID == "" || webURL == ""))
+
+	if needsLookup && client != nil {
+		graphRoot := resolveOneDriveGraphRoot(mem, remote)
+		metaURL := oneDriveDriveEndpointPrefix(graphRoot, driveID) + "?$select=id,driveType,webUrl,sharepointIds"
+		if req, err := http.NewRequestWithContext(ctx, http.MethodGet, metaURL, nil); err == nil {
+			if resp, doErr := client.Do(req); doErr == nil {
+				body, readErr := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+				resp.Body.Close()
+				if readErr == nil && resp.StatusCode >= 200 && resp.StatusCode < 300 {
+					var info struct {
+						ID            string `json:"id"`
+						DriveType     string `json:"driveType"`
+						WebURL        string `json:"webUrl"`
+						SharePointIDs *struct {
+							SiteID string `json:"siteId"`
+						} `json:"sharepointIds"`
+					}
+					if json.Unmarshal(body, &info) == nil {
+						if driveID == "" && strings.TrimSpace(info.ID) != "" {
+							driveID = strings.TrimSpace(info.ID)
+						}
+						if strings.TrimSpace(info.DriveType) != "" {
+							driveType = strings.ToLower(strings.TrimSpace(info.DriveType))
+							mem.SetValue(remote, "drive_type", driveType)
+						}
+						if strings.TrimSpace(info.WebURL) != "" {
+							webURL = strings.TrimSpace(info.WebURL)
+							mem.SetValue(remote, oneDriveWebURLKey, webURL)
+						}
+						if info.SharePointIDs != nil && strings.TrimSpace(info.SharePointIDs.SiteID) != "" {
+							siteID = strings.TrimSpace(info.SharePointIDs.SiteID)
+							mem.SetValue(remote, oneDriveSiteIDKey, siteID)
+						}
+					}
+				}
+			}
+		}
+	}
+
+	return oneDriveDriveMeta{
+		DriveID:     driveID,
+		DriveType:   driveType,
+		SiteID:      siteID,
+		WebURL:      webURL,
+		WebTrashURL: buildOneDriveWebTrashURL(driveType, webURL),
+	}
+}
+
+func loadOneDriveTrashJournal(mem *MemoryStorage, remote string) []TrashItem {
+	if mem == nil {
+		return nil
+	}
+	rawEnc, ok := mem.GetValue(remote, oneDriveTrashJournalKey)
+	if !ok || strings.TrimSpace(rawEnc) == "" {
+		return nil
+	}
+	rawJSON, err := base64.StdEncoding.DecodeString(strings.TrimSpace(rawEnc))
+	if err != nil || len(rawJSON) == 0 {
+		return nil
+	}
+	var entries []TrashItem
+	if err := json.Unmarshal(rawJSON, &entries); err != nil {
+		return nil
+	}
+	cutoff := time.Now().UTC().Add(-oneDriveTrashRetention)
+	pruned := make([]TrashItem, 0, len(entries))
+	for _, e := range entries {
+		if strings.TrimSpace(e.ID) == "" || strings.TrimSpace(e.Name) == "" {
+			continue
+		}
+		if e.TrashedTime != "" {
+			if t, tErr := time.Parse(time.RFC3339, e.TrashedTime); tErr == nil && t.Before(cutoff) {
+				continue
+			}
+		}
+		e.Remote = remote
+		e.RemoteType = "onedrive"
+		e.CanRestore = true
+		e.CanDeletePermanently = false
+		pruned = append(pruned, e)
+	}
+	return pruned
+}
+
+func saveOneDriveTrashJournal(mem *MemoryStorage, remote string, entries []TrashItem) {
+	if mem == nil {
+		return
+	}
+	cutoff := time.Now().UTC().Add(-oneDriveTrashRetention)
+	byID := make(map[string]TrashItem, len(entries))
+	for _, e := range entries {
+		id := strings.TrimSpace(e.ID)
+		if id == "" || strings.TrimSpace(e.Name) == "" {
+			continue
+		}
+		if e.TrashedTime != "" {
+			if t, tErr := time.Parse(time.RFC3339, e.TrashedTime); tErr == nil && t.Before(cutoff) {
+				continue
+			}
+		}
+		e.ID = id
+		e.Remote = remote
+		e.RemoteType = "onedrive"
+		e.CanRestore = true
+		e.CanDeletePermanently = false
+		byID[id] = e
+	}
+	deduped := make([]TrashItem, 0, len(byID))
+	for _, e := range byID {
+		deduped = append(deduped, e)
+	}
+	sort.SliceStable(deduped, func(i, j int) bool {
+		ti := strings.TrimSpace(deduped[i].TrashedTime)
+		if ti == "" {
+			ti = strings.TrimSpace(deduped[i].ModTime)
+		}
+		tj := strings.TrimSpace(deduped[j].TrashedTime)
+		if tj == "" {
+			tj = strings.TrimSpace(deduped[j].ModTime)
+		}
+		if ti != tj {
+			return ti > tj
+		}
+		return strings.ToLower(deduped[i].Name) < strings.ToLower(deduped[j].Name)
+	})
+	if len(deduped) > oneDriveTrashMaxEntries {
+		deduped = deduped[:oneDriveTrashMaxEntries]
+	}
+	if len(deduped) == 0 {
+		mem.DeleteKey(remote, oneDriveTrashJournalKey)
+		return
+	}
+	rawJSON, err := json.Marshal(deduped)
+	if err != nil {
+		return
+	}
+	mem.SetValue(remote, oneDriveTrashJournalKey, base64.StdEncoding.EncodeToString(rawJSON))
+}
+
+func recordOneDriveDeletedItem(mem *MemoryStorage, remote string, item TrashItem) {
+	if mem == nil || strings.TrimSpace(item.ID) == "" {
+		return
+	}
+	if item.TrashedTime == "" {
+		item.TrashedTime = time.Now().UTC().Format(time.RFC3339)
+	}
+	item.Remote = remote
+	item.RemoteType = "onedrive"
+	item.CanRestore = true
+	item.CanDeletePermanently = false
+	entries := loadOneDriveTrashJournal(mem, remote)
+	entries = append(entries, item)
+	saveOneDriveTrashJournal(mem, remote, entries)
+}
+
+func removeOneDriveTrashJournalItem(mem *MemoryStorage, remote, itemID string) {
+	if mem == nil || strings.TrimSpace(itemID) == "" {
+		return
+	}
+	entries := loadOneDriveTrashJournal(mem, remote)
+	filtered := make([]TrashItem, 0, len(entries))
+	for _, e := range entries {
+		if e.ID != itemID {
+			filtered = append(filtered, e)
+		}
+	}
+	saveOneDriveTrashJournal(mem, remote, filtered)
+}
+
+func captureOneDriveItemBeforeDelete(ctx context.Context, mem *MemoryStorage, remote, rawPath string) *TrashItem {
+	if mem == nil {
+		return nil
+	}
+	cleanRel := strings.TrimLeft(sanitizeRelativePath(rawPath), "/")
+	if cleanRel == "" {
+		return nil
+	}
+	lookupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	client, err := buildOAuthRemoteClient(lookupCtx, remote, mem, "onedrive", 5*time.Second)
+	if err != nil {
+		return nil
+	}
+	graphRoot := resolveOneDriveGraphRoot(mem, remote)
+	driveID, _ := mem.GetValue(remote, "drive_id")
+	metaURL := fmt.Sprintf(
+		"%s/root:/%s:?$select=id,name,size,lastModifiedDateTime,webUrl,folder,file",
+		oneDriveDriveEndpointPrefix(graphRoot, driveID),
+		escapeURLPathSegments(cleanRel),
+	)
+	req, err := http.NewRequestWithContext(lookupCtx, http.MethodGet, metaURL, nil)
+	if err != nil {
+		return nil
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return nil
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+	if err != nil {
+		return nil
+	}
+	var item struct {
+		ID                   string `json:"id"`
+		Name                 string `json:"name"`
+		Size                 int64  `json:"size"`
+		LastModifiedDateTime string `json:"lastModifiedDateTime"`
+		WebURL               string `json:"webUrl"`
+		Folder               *struct {
+			ChildCount int `json:"childCount"`
+		} `json:"folder"`
+		File *struct {
+			MimeType string `json:"mimeType"`
+		} `json:"file"`
+	}
+	if err := json.Unmarshal(body, &item); err != nil || strings.TrimSpace(item.ID) == "" {
+		return nil
+	}
+	name := strings.TrimSpace(item.Name)
+	if name == "" {
+		name = path.Base(cleanRel)
+	}
+	mimeType := ""
+	if item.File != nil {
+		mimeType = strings.TrimSpace(item.File.MimeType)
+	}
+	return &TrashItem{
+		Remote:               remote,
+		RemoteType:           "onedrive",
+		ID:                   strings.TrimSpace(item.ID),
+		Name:                 name,
+		OriginalPath:         cleanRel,
+		IsDir:                item.Folder != nil,
+		Size:                 item.Size,
+		ModTime:              strings.TrimSpace(item.LastModifiedDateTime),
+		TrashedTime:          time.Now().UTC().Format(time.RFC3339),
+		MimeType:             mimeType,
+		WebURL:               strings.TrimSpace(item.WebURL),
+		CanRestore:           true,
+		CanDeletePermanently: false,
+	}
+}
+
+func syncOneDriveDeltaDeletions(ctx context.Context, client *http.Client, mem *MemoryStorage, remote, graphRoot, driveID string) {
+	if client == nil || mem == nil {
+		return
+	}
+	drivePrefix := oneDriveDriveEndpointPrefix(graphRoot, driveID)
+	savedDelta, _ := mem.GetValue(remote, oneDriveDeltaLinkKey)
+	savedDelta = strings.TrimSpace(savedDelta)
+
+	if savedDelta == "" {
+		// Initialize lightweight delta baseline without crawling the entire drive.
+		initURL := drivePrefix + "/root/delta?token=latest"
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, initURL, nil)
+		if err != nil {
+			return
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return
+		}
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
+		resp.Body.Close()
+		if readErr != nil || resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return
+		}
+		var page struct {
+			DeltaLink string `json:"@odata.deltaLink"`
+		}
+		if json.Unmarshal(body, &page) == nil && strings.TrimSpace(page.DeltaLink) != "" {
+			if validLink, vErr := validateOneDriveNextLink(graphRoot, page.DeltaLink); vErr == nil {
+				mem.SetValue(remote, oneDriveDeltaLinkKey, validLink)
+			}
+		}
+		return
+	}
+
+	reqURL, err := validateOneDriveNextLink(graphRoot, savedDelta)
+	if err != nil {
+		mem.DeleteKey(remote, oneDriveDeltaLinkKey)
+		return
+	}
+
+	journal := loadOneDriveTrashJournal(mem, remote)
+	byID := make(map[string]TrashItem, len(journal))
+	for _, e := range journal {
+		byID[e.ID] = e
+	}
+	dirty := false
+
+	const maxDeltaPages = 5
+	for pageNum := 0; pageNum < maxDeltaPages && reqURL != ""; pageNum++ {
+		req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
+		if reqErr != nil {
+			break
+		}
+		resp, doErr := client.Do(req)
+		if doErr != nil {
+			break
+		}
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, trashMaxMetadataPayload))
+		resp.Body.Close()
+		if readErr != nil {
+			break
+		}
+		if resp.StatusCode == http.StatusGone {
+			// Delta token expired; reset baseline cleanly for next call.
+			mem.DeleteKey(remote, oneDriveDeltaLinkKey)
+			break
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			break
+		}
+
+		var page struct {
+			Value []struct {
+				ID                   string `json:"id"`
+				Name                 string `json:"name"`
+				Size                 int64  `json:"size"`
+				LastModifiedDateTime string `json:"lastModifiedDateTime"`
+				WebURL               string `json:"webUrl"`
+				Deleted              *struct {
+					State string `json:"state"`
+				} `json:"deleted"`
+				Folder *struct{} `json:"folder"`
+				File   *struct {
+					MimeType string `json:"mimeType"`
+				} `json:"file"`
+				ParentReference *struct {
+					Path string `json:"path"`
+				} `json:"parentReference"`
+			} `json:"value"`
+			NextLink  string `json:"@odata.nextLink"`
+			DeltaLink string `json:"@odata.deltaLink"`
+		}
+		if err := json.Unmarshal(body, &page); err != nil {
+			break
+		}
+
+		for _, item := range page.Value {
+			id := strings.TrimSpace(item.ID)
+			if id == "" {
+				continue
+			}
+			if item.Deleted != nil {
+				existing, exists := byID[id]
+				name := strings.TrimSpace(item.Name)
+				if name == "" && exists {
+					name = existing.Name
+				}
+				if name == "" {
+					continue
+				}
+				origPath := existing.OriginalPath
+				if origPath == "" && item.ParentReference != nil {
+					pRaw := strings.TrimSpace(item.ParentReference.Path)
+					if idx := strings.Index(pRaw, "root:"); idx >= 0 {
+						relDir := strings.Trim(pRaw[idx+len("root:"):], "/")
+						if relDir != "" {
+							origPath = relDir + "/" + name
+						} else {
+							origPath = name
+						}
+					}
+				}
+				size := item.Size
+				if size == 0 && exists {
+					size = existing.Size
+				}
+				mimeType := existing.MimeType
+				if item.File != nil && strings.TrimSpace(item.File.MimeType) != "" {
+					mimeType = strings.TrimSpace(item.File.MimeType)
+				}
+				trashedAt := existing.TrashedTime
+				if trashedAt == "" {
+					trashedAt = strings.TrimSpace(item.LastModifiedDateTime)
+				}
+				if trashedAt == "" {
+					trashedAt = time.Now().UTC().Format(time.RFC3339)
+				}
+				byID[id] = TrashItem{
+					Remote:               remote,
+					RemoteType:           "onedrive",
+					ID:                   id,
+					Name:                 name,
+					OriginalPath:         origPath,
+					IsDir:                item.Folder != nil || existing.IsDir,
+					Size:                 size,
+					ModTime:              strings.TrimSpace(item.LastModifiedDateTime),
+					TrashedTime:          trashedAt,
+					MimeType:             mimeType,
+					WebURL:               strings.TrimSpace(item.WebURL),
+					CanRestore:           true,
+					CanDeletePermanently: false,
+				}
+				dirty = true
+			} else if _, exists := byID[id]; exists {
+				// Item was restored externally; drop from trash journal.
+				delete(byID, id)
+				dirty = true
+			}
+		}
+
+		if strings.TrimSpace(page.DeltaLink) != "" {
+			if validLink, vErr := validateOneDriveNextLink(graphRoot, page.DeltaLink); vErr == nil {
+				mem.SetValue(remote, oneDriveDeltaLinkKey, validLink)
+			}
+			reqURL = ""
+		} else if strings.TrimSpace(page.NextLink) != "" {
+			validNext, vErr := validateOneDriveNextLink(graphRoot, page.NextLink)
+			if vErr != nil {
+				break
+			}
+			reqURL = validNext
+		} else {
+			reqURL = ""
+		}
+	}
+
+	if dirty {
+		merged := make([]TrashItem, 0, len(byID))
+		for _, e := range byID {
+			merged = append(merged, e)
+		}
+		saveOneDriveTrashJournal(mem, remote, merged)
+	}
+}
+
+func listOneDriveBusinessTrash(ctx context.Context, client *http.Client, graphBase, remote, siteID, webTrashURL string) (TrashListResponse, bool, error) {
+	reqURL := fmt.Sprintf(
+		"%s/beta/sites/%s/recycleBin/items?$top=200",
+		strings.TrimRight(graphBase, "/"),
+		url.PathEscape(siteID),
+	)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
+	if err != nil {
+		return TrashListResponse{}, false, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return TrashListResponse{}, false, fmt.Errorf("onedrive business trash list failed: %w", err)
+	}
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, trashMaxMetadataPayload))
+	resp.Body.Close()
+	if readErr != nil {
+		return TrashListResponse{}, false, readErr
+	}
+	if resp.StatusCode == http.StatusUnauthorized ||
+		resp.StatusCode == http.StatusForbidden ||
+		resp.StatusCode == http.StatusNotFound ||
+		resp.StatusCode == http.StatusNotImplemented {
+		// Tenant or token does not permit SharePoint beta recycleBin endpoint; fall back cleanly.
+		return TrashListResponse{}, true, nil
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return TrashListResponse{}, false, fmt.Errorf("onedrive business trash list HTTP %d", resp.StatusCode)
+	}
+
+	var page struct {
+		Value []struct {
+			ID                  string `json:"id"`
+			Name                string `json:"name"`
+			Title               string `json:"title"`
+			Size                int64  `json:"size"`
+			DeletedDateTime     string `json:"deletedDateTime"`
+			DeletedFromLocation string `json:"deletedFromLocation"`
+			ItemType            string `json:"itemType"`
+		} `json:"value"`
+	}
+	if err := json.Unmarshal(body, &page); err != nil {
+		return TrashListResponse{}, false, fmt.Errorf("onedrive business trash parse error: %w", err)
+	}
+
+	items := make([]TrashItem, 0, len(page.Value))
+	for _, f := range page.Value {
+		if len(items) >= trashMaxItems {
+			break
+		}
+		id := strings.TrimSpace(f.ID)
+		name := strings.TrimSpace(f.Name)
+		if name == "" {
+			name = strings.TrimSpace(f.Title)
+		}
+		if id == "" || name == "" {
+			continue
+		}
+		origPath := strings.TrimLeft(strings.TrimSpace(f.DeletedFromLocation), "/")
+		if origPath != "" && !strings.HasSuffix(origPath, "/"+name) && origPath != name {
+			origPath = origPath + "/" + name
+		}
+		isDir := strings.EqualFold(strings.TrimSpace(f.ItemType), "folder")
+		items = append(items, TrashItem{
+			Remote:               remote,
+			RemoteType:           "onedrive",
+			ID:                   id,
+			Name:                 name,
+			OriginalPath:         origPath,
+			IsDir:                isDir,
+			Size:                 f.Size,
+			ModTime:              strings.TrimSpace(f.DeletedDateTime),
+			TrashedTime:          strings.TrimSpace(f.DeletedDateTime),
+			CanRestore:           true,
+			CanDeletePermanently: true,
+		})
+	}
+
+	sort.SliceStable(items, func(i, j int) bool {
+		if items[i].TrashedTime != items[j].TrashedTime {
+			return items[i].TrashedTime > items[j].TrashedTime
+		}
+		return strings.ToLower(items[i].Name) < strings.ToLower(items[j].Name)
+	})
+
+	return TrashListResponse{
+		Items:              items,
+		SupportsEmptyTrash: false,
+		WebTrashURL:        webTrashURL,
+	}, false, nil
+}
+
+func listOneDriveTrashItems(ctx context.Context, mem *MemoryStorage, remote string) (TrashListResponse, error) {
+	client, err := buildOAuthRemoteClient(ctx, remote, mem, "onedrive", trashRequestTimeout)
+	if err != nil {
+		return TrashListResponse{}, fmt.Errorf("onedrive trash auth error: %w", err)
+	}
+
+	meta := resolveOneDriveDriveMeta(ctx, client, mem, remote)
+	graphRoot := resolveOneDriveGraphRoot(mem, remote)
+	graphBase := resolveOneDriveGraphBase(mem, remote)
+
+	if (meta.DriveType == "business" || meta.DriveType == "documentlibrary") && meta.SiteID != "" {
+		res, fallbackNeeded, bErr := listOneDriveBusinessTrash(ctx, client, graphBase, remote, meta.SiteID, meta.WebTrashURL)
+		if bErr != nil {
+			return TrashListResponse{}, bErr
+		}
+		if !fallbackNeeded {
+			return res, nil
+		}
+	}
+
+	// OneDrive Personal (or restricted Business tenant): sync incremental Graph delta + local delete journal.
+	syncOneDriveDeltaDeletions(ctx, client, mem, remote, graphRoot, meta.DriveID)
+	items := loadOneDriveTrashJournal(mem, remote)
+	if items == nil {
+		items = []TrashItem{}
+	}
+
+	return TrashListResponse{
+		Items:              items,
+		SupportsEmptyTrash: false,
+		WebTrashURL:        meta.WebTrashURL,
+	}, nil
+}
+
+func restoreOneDriveTrashItem(ctx context.Context, mem *MemoryStorage, remote, itemID string) error {
+	if !isValidTrashEntryID(itemID) {
+		return fmt.Errorf("invalid onedrive trash item id %q", itemID)
+	}
+	client, err := buildOAuthRemoteClient(ctx, remote, mem, "onedrive", trashRequestTimeout)
+	if err != nil {
+		return fmt.Errorf("onedrive trash restore auth error: %w", err)
+	}
+
+	meta := resolveOneDriveDriveMeta(ctx, client, mem, remote)
+	graphRoot := resolveOneDriveGraphRoot(mem, remote)
+	graphBase := resolveOneDriveGraphBase(mem, remote)
+
+	if (meta.DriveType == "business" || meta.DriveType == "documentlibrary") && meta.SiteID != "" {
+		payload, _ := json.Marshal(map[string][]string{"ids": {itemID}})
+		bizURL := fmt.Sprintf(
+			"%s/beta/sites/%s/recycleBin/items/restore",
+			strings.TrimRight(graphBase, "/"),
+			url.PathEscape(meta.SiteID),
+		)
+		req, reqErr := http.NewRequestWithContext(ctx, http.MethodPost, bizURL, bytes.NewReader(payload))
+		if reqErr == nil {
+			req.Header.Set("Content-Type", "application/json")
+			resp, doErr := client.Do(req)
+			if doErr == nil {
+				_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+				resp.Body.Close()
+				if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+					removeOneDriveTrashJournalItem(mem, remote, itemID)
+					return nil
+				}
+				if resp.StatusCode != http.StatusForbidden &&
+					resp.StatusCode != http.StatusNotFound &&
+					resp.StatusCode != http.StatusNotImplemented {
+					return fmt.Errorf("onedrive business trash restore HTTP %d", resp.StatusCode)
+				}
+			}
+		}
+	}
+
+	restoreURL := fmt.Sprintf(
+		"%s/items/%s/restore",
+		oneDriveDriveEndpointPrefix(graphRoot, meta.DriveID),
+		url.PathEscape(itemID),
+	)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, restoreURL, bytes.NewBufferString(`{}`))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("onedrive trash restore failed: %w", err)
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode == http.StatusNotFound {
+		removeOneDriveTrashJournalItem(mem, remote, itemID)
+		return fmt.Errorf("item is no longer in OneDrive Recycle Bin (it may have been permanently deleted or already restored)")
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("onedrive trash restore HTTP %d", resp.StatusCode)
+	}
+	removeOneDriveTrashJournalItem(mem, remote, itemID)
+	return nil
+}
+
+func deleteOneDriveTrashItem(ctx context.Context, mem *MemoryStorage, remote, itemID string) error {
+	if !isValidTrashEntryID(itemID) {
+		return fmt.Errorf("invalid onedrive trash item id %q", itemID)
+	}
+	client, err := buildOAuthRemoteClient(ctx, remote, mem, "onedrive", trashRequestTimeout)
+	if err != nil {
+		return fmt.Errorf("onedrive trash delete auth error: %w", err)
+	}
+	meta := resolveOneDriveDriveMeta(ctx, client, mem, remote)
+	if (meta.DriveType == "business" || meta.DriveType == "documentlibrary") && meta.SiteID != "" {
+		graphBase := resolveOneDriveGraphBase(mem, remote)
+		payload, _ := json.Marshal(map[string][]string{"ids": {itemID}})
+		delURL := fmt.Sprintf(
+			"%s/beta/sites/%s/recycleBin/items/delete",
+			strings.TrimRight(graphBase, "/"),
+			url.PathEscape(meta.SiteID),
+		)
+		req, reqErr := http.NewRequestWithContext(ctx, http.MethodPost, delURL, bytes.NewReader(payload))
+		if reqErr != nil {
+			return reqErr
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, doErr := client.Do(req)
+		if doErr != nil {
+			return fmt.Errorf("onedrive business trash delete failed: %w", doErr)
+		}
+		defer resp.Body.Close()
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return fmt.Errorf("onedrive business trash delete HTTP %d", resp.StatusCode)
+		}
+		removeOneDriveTrashJournalItem(mem, remote, itemID)
+		return nil
+	}
+	return fmt.Errorf("permanent deletion of individual recycled items is not supported by the OneDrive Personal API; open Recycle Bin in browser instead")
 }
 
 // --- Nextcloud / OwnCloud WebDAV Trashbin ---
