@@ -17,6 +17,8 @@ import '../services/directory_cache_service.dart';
 import '../services/file_opener_service.dart';
 import '../services/notification_service.dart';
 import '../services/rclone_service.dart';
+import '../services/secure_config_service.dart';
+import 'cloud_accounts_provider.dart';
 import 'favorites_provider.dart';
 import 'settings_provider.dart';
 import 'transfer_provider.dart';
@@ -72,6 +74,7 @@ class FileExplorerState {
     this.trashSupportsEmpty = false,
     this.trashWarning,
     this.trashWarningDismissed = false,
+    this.trashWebUrl,
   });
   final String? currentRemote;
   final String currentPath;
@@ -94,6 +97,7 @@ class FileExplorerState {
   final bool trashSupportsEmpty;
   final String? trashWarning;
   final bool trashWarningDismissed;
+  final String? trashWebUrl;
 
   /// Whether this pane is currently browsing a standalone per-cloud "Shared with me" source.
   bool get isSharedMode => SharedRemoteKey.isSharedRemote(currentRemote);
@@ -149,6 +153,7 @@ class FileExplorerState {
     bool? trashSupportsEmpty,
     String? Function()? trashWarning,
     bool? trashWarningDismissed,
+    String? Function()? trashWebUrl,
   }) {
     return FileExplorerState(
       currentRemote: currentRemote ?? this.currentRemote,
@@ -176,6 +181,7 @@ class FileExplorerState {
           trashWarning != null ? trashWarning() : this.trashWarning,
       trashWarningDismissed:
           trashWarningDismissed ?? this.trashWarningDismissed,
+      trashWebUrl: trashWebUrl != null ? trashWebUrl() : this.trashWebUrl,
     );
   }
 
@@ -871,6 +877,7 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
             trashItems: result.items,
             trashSupportsEmpty: result.supportsEmptyTrash,
             trashWarning: () => result.warning,
+            trashWebUrl: () => result.webTrashUrl,
             isLoading: false,
             isRefreshing: false,
           );
@@ -998,6 +1005,7 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
           trashSupportsEmpty: false,
           trashWarning: () => null,
           trashWarningDismissed: false,
+          trashWebUrl: () => null,
           isLoading: false,
           isRefreshing: false,
           searchQuery: resetViewFilters ? '' : state.searchQuery,
@@ -1026,6 +1034,7 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
       trashSupportsEmpty: false,
       trashWarning: () => null,
       trashWarningDismissed: false,
+      trashWebUrl: () => null,
       isLoading: !keepExisting,
       isRefreshing: keepExisting,
       searchQuery: resetViewFilters ? '' : state.searchQuery,
@@ -1091,6 +1100,7 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
           trashSupportsEmpty: cached.supportsEmptyTrash,
           trashWarning: () => cached.warning,
           trashWarningDismissed: false,
+          trashWebUrl: () => cached.webTrashUrl,
           isLoading: false,
           isRefreshing: false,
           searchQuery: resetViewFilters ? '' : state.searchQuery,
@@ -1118,6 +1128,7 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
       trashSupportsEmpty: keepExisting ? state.trashSupportsEmpty : false,
       trashWarning: () => keepExisting ? state.trashWarning : null,
       trashWarningDismissed: false,
+      trashWebUrl: () => keepExisting ? state.trashWebUrl : null,
       isLoading: !keepExisting,
       isRefreshing: keepExisting,
       searchQuery: resetViewFilters ? '' : state.searchQuery,
@@ -1139,9 +1150,11 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
         trashSupportsEmpty: result.supportsEmptyTrash,
         trashWarning: () => result.warning,
         trashWarningDismissed: false,
+        trashWebUrl: () => result.webTrashUrl,
         isLoading: false,
         isRefreshing: false,
       );
+      unawaited(_persistOneDriveTrashStateIfNeeded(baseRemote));
     } catch (e) {
       if (!ref.mounted ||
           requestId != _navRequestId ||
@@ -1181,6 +1194,7 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
           .toList(growable: false);
       state = state.copyWith(trashItems: remaining);
     }
+    unawaited(_persistOneDriveTrashStateIfNeeded(baseRemote));
   }
 
   /// Permanently deletes a single [item] from the current cloud's Trash.
@@ -1204,6 +1218,27 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
           .where((t) => t.id != item.id)
           .toList(growable: false);
       state = state.copyWith(trashItems: remaining);
+    }
+    unawaited(_persistOneDriveTrashStateIfNeeded(baseRemote));
+  }
+
+  /// Persists in-memory encrypted config when OneDrive trash journal / delta
+  /// metadata may have changed so deleted items remain restorable after restart.
+  Future<void> _persistOneDriveTrashStateIfNeeded(String baseRemote) async {
+    if (!ref.mounted || baseRemote.trim().isEmpty) return;
+    try {
+      final remoteType =
+          ref.read(fileOpenerServiceProvider).resolveRemoteType(baseRemote);
+      if (remoteType != 'onedrive') return;
+      final exportedIni = CloudAccountsNotifier.stripTransientMountSections(
+        await _rcloneService.exportConfigInMemory(),
+      );
+      if (!ref.mounted || exportedIni.trim().isEmpty) return;
+      await ref
+          .read(secureConfigServiceProvider)
+          .saveEncryptedConfig(exportedIni);
+    } catch (_) {
+      // Best-effort persistence; never interrupt explorer or trash actions.
     }
   }
 
@@ -1270,6 +1305,7 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
         trashSupportsEmpty: false,
         trashWarning: () => null,
         trashWarningDismissed: false,
+        trashWebUrl: () => null,
         isLoading: false,
         isRefreshing: lookup.isStale,
         searchQuery: resetViewFilters ? '' : state.searchQuery,
@@ -1309,6 +1345,7 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
       trashSupportsEmpty: false,
       trashWarning: () => null,
       trashWarningDismissed: false,
+      trashWebUrl: () => null,
       isLoading: !keepExistingItems,
       isRefreshing: keepExistingItems,
       searchQuery: resetViewFilters ? '' : state.searchQuery,
@@ -1458,6 +1495,7 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
       if (!ref.mounted) return;
       _cache.invalidateDirectory(remote, currentPath);
       invalidateTrashRemote(remote);
+      unawaited(_persistOneDriveTrashStateIfNeeded(remote));
       if (clearSelectionAfter) {
         clearSelection();
       }

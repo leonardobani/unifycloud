@@ -1569,12 +1569,21 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                             (state.trashWarning != null ||
                                 (currentRemoteObj?.type.toLowerCase() ==
                                         'dropbox' &&
-                                    state.trashItems.isNotEmpty)))
+                                    state.trashItems.isNotEmpty) ||
+                                currentRemoteObj?.type.toLowerCase() ==
+                                    'onedrive'))
                           _buildTrashWarningBanner(
                             context,
-                            state.trashWarning ?? l10n.trashDropboxRetentionNote,
+                            state.trashWarning ??
+                                (currentRemoteObj?.type.toLowerCase() ==
+                                        'onedrive'
+                                    ? l10n.trashOneDrivePersonalNote
+                                    : l10n.trashDropboxRetentionNote),
                           ),
-                        if (isTrashMode && state.trashItems.isNotEmpty)
+                        if (isTrashMode &&
+                            (state.trashItems.isNotEmpty ||
+                                (state.trashWebUrl != null &&
+                                    state.trashWebUrl!.isNotEmpty)))
                           _buildTrashActionBar(context, state),
                         if (isLocalBacked && !hasStorageAccess)
                           _buildStoragePermissionBanner(context, ref, l10n),
@@ -1843,10 +1852,18 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
     );
   }
 
+  Future<void> _openTrashWebUrl(String rawUrl) async {
+    final uri = Uri.tryParse(rawUrl.trim());
+    if (uri == null || !UrlUtils.isValidHttpsUrl(uri)) return;
+    await UrlUtils.openWebUrl(uri);
+  }
+
   Widget _buildTrashActionBar(BuildContext context, FileExplorerState state) {
     final l10n = context.l10n;
     final cs = Theme.of(context).colorScheme;
     final count = state.displayTrashItems.length;
+    final hasWebTrashUrl =
+        state.trashWebUrl != null && state.trashWebUrl!.isNotEmpty;
 
     return Container(
       width: double.infinity,
@@ -1873,21 +1890,50 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
               color: cs.onSurfaceVariant,
             ),
           ),
-          if (state.trashSupportsEmpty)
-            TextButton.icon(
-              key: const ValueKey('trash_empty_button'),
-              style: TextButton.styleFrom(
-                foregroundColor: cs.error,
-                visualDensity: VisualDensity.compact,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              ),
-              icon: const Icon(Icons.delete_forever_outlined, size: 17),
-              label: Text(
-                l10n.trashEmptyButton,
-                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-              ),
-              onPressed: () => _handleEmptyTrash(state),
-            ),
+          Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (hasWebTrashUrl)
+                TextButton.icon(
+                  key: const ValueKey('trash_open_web_button'),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  ),
+                  icon: const Icon(Icons.open_in_browser_rounded, size: 17),
+                  label: Text(
+                    l10n.openTrashInBrowser,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  onPressed: () => unawaited(_openTrashWebUrl(state.trashWebUrl!)),
+                ),
+              if (state.trashSupportsEmpty && count > 0)
+                TextButton.icon(
+                  key: const ValueKey('trash_empty_button'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: cs.error,
+                    visualDensity: VisualDensity.compact,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  ),
+                  icon: const Icon(Icons.delete_forever_outlined, size: 17),
+                  label: Text(
+                    l10n.trashEmptyButton,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  onPressed: () => _handleEmptyTrash(state),
+                ),
+            ],
+          ),
         ],
       ),
     );
@@ -2078,11 +2124,22 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
 
     final items = state.displayTrashItems;
     if (items.isEmpty) {
+      final hasWebTrashUrl =
+          state.trashWebUrl != null && state.trashWebUrl!.isNotEmpty;
       return EmptyStateView(
         icon: Icons.delete_outline_rounded,
         title: state.searchQuery.isNotEmpty
             ? l10n.noMatchingResults(state.searchQuery)
             : l10n.trashEmptyMessage,
+        action: state.searchQuery.isEmpty && hasWebTrashUrl
+            ? FilledButton.tonalIcon(
+                key: const ValueKey('trash_empty_open_web_button'),
+                icon: const Icon(Icons.open_in_browser_rounded, size: 18),
+                label: Text(l10n.openTrashInBrowser),
+                onPressed: () =>
+                    unawaited(_openTrashWebUrl(state.trashWebUrl!)),
+              )
+            : null,
         padding: EdgeInsets.fromLTRB(24, 24, 24, 24 + bottomPadding),
       );
     }
