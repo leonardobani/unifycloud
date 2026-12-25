@@ -722,6 +722,15 @@ class FileOpenerService {
     }
   }
 
+  static String _joinMountRelativePath(String mountRoot, String relativePath) {
+    final segments = relativePath
+        .split(RegExp(r'[/\\]+'))
+        .where((segment) => segment.isNotEmpty)
+        .toList();
+    if (segments.isEmpty) return mountRoot;
+    return p.joinAll([mountRoot, ...segments]);
+  }
+
   /// Asynchronous variant of [resolveLocalFilePath] that avoids blocking the UI
   /// thread with synchronous filesystem `stat()` syscalls while scrolling.
   Future<String?> resolveLocalFilePathAsync({
@@ -734,7 +743,7 @@ class FileOpenerService {
     final mountRoot = _resolveLocalMountRoot(remote);
     if (mountRoot != null) {
       final rel = item.path.replaceAll(_leadingSlashRegex, '');
-      final mountedCandidate = p.join(mountRoot, rel);
+      final mountedCandidate = _joinMountRelativePath(mountRoot, rel);
       if (await File(mountedCandidate).exists()) {
         return mountedCandidate;
       }
@@ -774,7 +783,7 @@ class FileOpenerService {
     final mountRoot = _resolveLocalMountRoot(remote);
     if (mountRoot != null) {
       final rel = item.path.replaceAll(_leadingSlashRegex, '');
-      final mountedCandidate = p.join(mountRoot, rel);
+      final mountedCandidate = _joinMountRelativePath(mountRoot, rel);
       if (File(mountedCandidate).existsSync()) {
         localPath = mountedCandidate;
       }

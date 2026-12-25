@@ -432,6 +432,68 @@ func isAndroid() bool {
 	return runtime.GOOS == "android" || os.Getenv("ANDROID_DATA") != "" || os.Getenv("ANDROID_ROOT") != ""
 }
 
+func isWindowsDrivePath(p string) bool {
+	return len(p) >= 2 &&
+		((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) &&
+		p[1] == ':'
+}
+
+func currentUserSuffix() string {
+	if uid := os.Getuid(); uid >= 0 {
+		return fmt.Sprintf("%d", uid)
+	}
+	return "win"
+}
+
+func splitRemoteOrLocalPath(remote, rawPath string) (dir string, name string, hasTrailingSlash bool) {
+	trimmedRemote := strings.TrimSpace(remote)
+	raw := strings.TrimSpace(rawPath)
+	if trimmedRemote == "" && (strings.Contains(raw, `\`) || isWindowsDrivePath(raw)) {
+		norm := strings.ReplaceAll(raw, `\`, "/")
+		hasTrailingSlash = strings.HasSuffix(norm, "/")
+		if isWindowsDrivePath(norm) {
+			drive := norm[:2]
+			rest := strings.TrimRight(norm[2:], "/")
+			if rest == "" {
+				return drive + "/", "", true
+			}
+			if hasTrailingSlash {
+				if strings.HasPrefix(rest, "/") {
+					return drive + rest, "", true
+				}
+				return drive + "/" + rest, "", true
+			}
+			d, f := path.Split(rest)
+			if d == "" {
+				return drive, f, false
+			}
+			return drive + d, f, false
+		}
+		if strings.HasPrefix(norm, "//") {
+			rest := strings.TrimRight(norm[2:], "/")
+			if hasTrailingSlash {
+				return "//" + rest, "", true
+			}
+			d, f := path.Split(rest)
+			return "//" + d, f, false
+		}
+		clean := strings.TrimRight(norm, "/")
+		if hasTrailingSlash {
+			return clean, "", true
+		}
+		d, f := path.Split(clean)
+		return d, f, false
+	}
+
+	hasTrailingSlash = strings.HasSuffix(raw, "/")
+	isAbs := strings.HasPrefix(raw, "/")
+	d, f := path.Split(strings.Trim(raw, "/"))
+	if isAbs {
+		d = "/" + d
+	}
+	return d, f, hasTrailingSlash
+}
+
 func getLocalBaseDir(remote string) string {
 	if mem := getMemStorage(); mem != nil && remote != "" {
 		if customRoot, ok := mem.GetValue(remote, "root"); ok && strings.TrimSpace(customRoot) != "" {
@@ -445,6 +507,13 @@ func getLocalBaseDir(remote string) string {
 			}
 		}
 		return "/storage/emulated/0"
+	}
+	if runtime.GOOS == "windows" {
+		sysDrive := strings.TrimSpace(os.Getenv("SystemDrive"))
+		if isWindowsDrivePath(sysDrive) {
+			return sysDrive[:2] + `\`
+		}
+		return `C:\`
 	}
 	return "/"
 }
@@ -465,12 +534,23 @@ func makeFsTarget(remote, p string) string {
 	if isLocalRemote(remote) {
 		base := getLocalBaseDir(remote)
 		// Normalize Windows drive-letter roots (e.g. "C:\" or "D:/")
-		if len(base) >= 2 && base[1] == ':' {
+		if isWindowsDrivePath(base) {
 			normBase := strings.TrimRight(strings.ReplaceAll(base, `\`, "/"), "/")
-			if cleanPath == "" {
+			normRaw := strings.TrimRight(strings.ReplaceAll(raw, `\`, "/"), "/")
+			if normRaw == "" || strings.EqualFold(normRaw, normBase) {
 				return remote + ":" + normBase + "/"
 			}
-			return remote + ":" + normBase + "/" + cleanPath
+			relRaw := normRaw
+			if len(normRaw) > len(normBase) &&
+				strings.EqualFold(normRaw[:len(normBase)], normBase) &&
+				normRaw[len(normBase)] == '/' {
+				relRaw = normRaw[len(normBase)+1:]
+			}
+			winCleanPath := sanitizeRelativePath(relRaw)
+			if winCleanPath == "" {
+				return remote + ":" + normBase + "/"
+			}
+			return remote + ":" + normBase + "/" + winCleanPath
 		}
 		if cleanPath == "" {
 			if base == "/" {
@@ -716,13 +796,25 @@ func resolveRemoteFsAndRelPath(ctx context.Context, remote, p string) (fs.Fs, st
 		return f, "", target, err
 	}
 
-	relPath := strings.Trim(raw, "/")
+	relPath := strings.Trim(strings.ReplaceAll(raw, `\`, "/"), "/")
 	if isLocalRemote(trimmedRemote) {
 		base := getLocalBaseDir(trimmedRemote)
 		if base != "/" && raw != "" {
 			normBase := strings.TrimRight(strings.ReplaceAll(base, `\`, "/"), "/")
-			normRaw := strings.ReplaceAll(raw, `\`, "/")
-			if normRaw == normBase {
+			normRaw := strings.TrimRight(strings.ReplaceAll(raw, `\`, "/"), "/")
+			if isWindowsDrivePath(base) {
+				if strings.EqualFold(normRaw, normBase) {
+					relPath = ""
+				} else if len(normRaw) > len(normBase) &&
+					strings.EqualFold(normRaw[:len(normBase)], normBase) &&
+					normRaw[len(normBase)] == '/' {
+					relPath = strings.Trim(normRaw[len(normBase)+1:], "/")
+				} else if isWindowsDrivePath(normRaw) {
+					// Absolute path on a different Windows drive than the local remote's base root
+					f, err := fs.NewFs(ctx, target)
+					return f, "", target, err
+				}
+			} else if normRaw == normBase {
 				relPath = ""
 			} else if strings.HasPrefix(normRaw, normBase+"/") {
 				relPath = strings.Trim(strings.TrimPrefix(normRaw, normBase+"/"), "/")
@@ -832,7 +924,7 @@ func ListDirectoryInternal(remote, dirPath string) Response {
 		NoMimeType: false,
 	}
 
-	cleanDir := strings.Trim(dirPath, "/")
+	cleanDir := strings.Trim(strings.ReplaceAll(dirPath, `\`, "/"), "/")
 
 	err = operations.ListJSON(ctx, f, listDir, opt, func(item *operations.ListJSONItem) error {
 		modTime := ""
@@ -874,17 +966,12 @@ func CopyFileInternal(srcRemote, srcPath, dstRemote, dstPath string) Response {
 	defer cancel()
 
 	trimmedSrc := strings.TrimSpace(srcPath)
-	isAbsSrc := strings.HasPrefix(trimmedSrc, "/")
-	srcDir, srcFileName := path.Split(strings.Trim(trimmedSrc, "/"))
-	if isAbsSrc {
-		srcDir = "/" + srcDir
-	}
+	srcDir, srcFileName, _ := splitRemoteOrLocalPath(srcRemote, trimmedSrc)
 	if srcFileName == "" {
 		return ResponseError(fmt.Errorf("invalid srcPath: must specify a file name"))
 	}
 
 	trimmedDst := strings.TrimSpace(dstPath)
-	isAbsDst := strings.HasPrefix(trimmedDst, "/")
 	var dstDir, dstFileName string
 	isLocalDstDir := false
 	if dstRemote == "" && trimmedDst != "" {
@@ -893,19 +980,24 @@ func CopyFileInternal(srcRemote, srcPath, dstRemote, dstPath string) Response {
 		}
 	}
 
-	if isLocalDstDir || strings.HasSuffix(trimmedDst, "/") {
-		dstDir = strings.Trim(trimmedDst, "/")
-		if isAbsDst && !strings.HasPrefix(dstDir, "/") {
-			dstDir = "/" + dstDir
+	dstSplitDir, dstSplitFile, dstHasTrailingSlash := splitRemoteOrLocalPath(dstRemote, trimmedDst)
+	if isLocalDstDir || dstHasTrailingSlash {
+		if dstRemote == "" && (strings.Contains(trimmedDst, `\`) || isWindowsDrivePath(trimmedDst)) {
+			dstDir = strings.TrimRight(strings.ReplaceAll(trimmedDst, `\`, "/"), "/")
+			if isWindowsDrivePath(dstDir) && len(dstDir) == 2 {
+				dstDir += "/"
+			}
+		} else {
+			isAbsDst := strings.HasPrefix(trimmedDst, "/")
+			dstDir = strings.Trim(trimmedDst, "/")
+			if isAbsDst && !strings.HasPrefix(dstDir, "/") {
+				dstDir = "/" + dstDir
+			}
 		}
 		dstFileName = srcFileName
 	} else {
-		dir, file := path.Split(strings.Trim(trimmedDst, "/"))
-		dstDir = dir
-		if isAbsDst && !strings.HasPrefix(dstDir, "/") {
-			dstDir = "/" + dstDir
-		}
-		dstFileName = file
+		dstDir = dstSplitDir
+		dstFileName = dstSplitFile
 		if dstFileName == "" {
 			dstFileName = srcFileName
 		}
@@ -1016,16 +1108,8 @@ func MoveItemInternal(remote, srcPath, dstPath string, isDir bool) Response {
 		}
 	}
 
-	isAbsSrc := strings.HasPrefix(trimmedSrc, "/")
-	srcDir, srcFileName := path.Split(strings.Trim(trimmedSrc, "/"))
-	if isAbsSrc {
-		srcDir = "/" + srcDir
-	}
-	isAbsDst := strings.HasPrefix(trimmedDst, "/")
-	dstDir, dstFileName := path.Split(strings.Trim(trimmedDst, "/"))
-	if isAbsDst {
-		dstDir = "/" + dstDir
-	}
+	srcDir, srcFileName, _ := splitRemoteOrLocalPath(trimmedRemote, trimmedSrc)
+	dstDir, dstFileName, _ := splitRemoteOrLocalPath(trimmedRemote, trimmedDst)
 	if srcFileName == "" || dstFileName == "" {
 		return ResponseError(fmt.Errorf("srcPath and dstPath must specify valid file names"))
 	}
@@ -1144,11 +1228,7 @@ func DeleteFileInternal(remote, filePath string) Response {
 		}
 	}
 
-	isAbs := strings.HasPrefix(trimmed, "/")
-	dir, fileName := path.Split(strings.Trim(trimmed, "/"))
-	if isAbs {
-		dir = "/" + dir
-	}
+	dir, fileName, _ := splitRemoteOrLocalPath(trimmedRemote, trimmed)
 	target := makeFsTarget(remote, dir)
 
 	f, err := fs.NewFs(ctx, target)
@@ -1189,11 +1269,7 @@ func MakeDirInternal(remote, dirPath string) Response {
 		}
 	}
 
-	isAbs := strings.HasPrefix(trimmed, "/")
-	parentDir, newDir := path.Split(strings.Trim(trimmed, "/"))
-	if isAbs {
-		parentDir = "/" + parentDir
-	}
+	parentDir, newDir, _ := splitRemoteOrLocalPath(trimmedRemote, trimmed)
 	target := makeFsTarget(remote, parentDir)
 
 	f, err := fs.NewFs(ctx, target)
@@ -1296,11 +1372,7 @@ func StartTransferInternal(srcRemote, srcPath, dstRemote, dstPath string, isMove
 		return ResponseError(fmt.Errorf("invalid dstPath %q: path traversal is not allowed", dstPath))
 	}
 
-	trimmedSrc := strings.Trim(srcPath, "/")
-	if trimmedSrc == "" {
-		return ResponseError(fmt.Errorf("invalid srcPath: must specify a file path"))
-	}
-	_, srcFileName := path.Split(trimmedSrc)
+	_, srcFileName, _ := splitRemoteOrLocalPath(srcRemote, srcPath)
 	if srcFileName == "" {
 		return ResponseError(fmt.Errorf("invalid srcPath: must specify a file name"))
 	}
@@ -1358,15 +1430,10 @@ func StartTransferInternal(srcRemote, srcPath, dstRemote, dstPath string, isMove
 		job.Status = "running"
 		globalTransferManager.mu.Unlock()
 
-		isAbsSrc := strings.HasPrefix(strings.TrimSpace(srcPath), "/")
-		srcDir, sFileName := path.Split(strings.Trim(srcPath, "/"))
-		if isAbsSrc {
-			srcDir = "/" + srcDir
-		}
+		srcDir, sFileName, _ := splitRemoteOrLocalPath(srcRemote, srcPath)
 
-		isAbsDst := strings.HasPrefix(strings.TrimSpace(dstPath), "/")
 		var dDir, dFileName string
-		trimmedDst := strings.Trim(dstPath, "/")
+		trimmedDst := strings.TrimSpace(dstPath)
 
 		isLocalDstDir := false
 		if dstRemote == "" && trimmedDst != "" {
@@ -1375,25 +1442,27 @@ func StartTransferInternal(srcRemote, srcPath, dstRemote, dstPath string, isMove
 			}
 		}
 
+		dstSplitDir, dstSplitFile, dstHasTrailingSlash := splitRemoteOrLocalPath(dstRemote, trimmedDst)
 		if trimmedDst == "" {
 			dDir = ""
-			if isAbsDst {
-				dDir = "/"
-			}
 			dFileName = sFileName
-		} else if isLocalDstDir || strings.HasSuffix(dstPath, "/") {
-			dDir = trimmedDst
-			if isAbsDst && !strings.HasPrefix(dDir, "/") {
-				dDir = "/" + dDir
+		} else if isLocalDstDir || dstHasTrailingSlash {
+			if dstRemote == "" && (strings.Contains(trimmedDst, `\`) || isWindowsDrivePath(trimmedDst)) {
+				dDir = strings.TrimRight(strings.ReplaceAll(trimmedDst, `\`, "/"), "/")
+				if isWindowsDrivePath(dDir) && len(dDir) == 2 {
+					dDir += "/"
+				}
+			} else {
+				isAbsDst := strings.HasPrefix(trimmedDst, "/")
+				dDir = strings.Trim(trimmedDst, "/")
+				if isAbsDst && !strings.HasPrefix(dDir, "/") {
+					dDir = "/" + dDir
+				}
 			}
 			dFileName = sFileName
 		} else {
-			dir, file := path.Split(trimmedDst)
-			dDir = dir
-			if isAbsDst && !strings.HasPrefix(dDir, "/") {
-				dDir = "/" + dDir
-			}
-			dFileName = file
+			dDir = dstSplitDir
+			dFileName = dstSplitFile
 			if dFileName == "" {
 				dFileName = sFileName
 			}
@@ -1595,7 +1664,7 @@ func resolveBisyncWorkdir(requested string) string {
 		_ = os.Chmod(tmpFallback, 0700)
 		return tmpFallback
 	}
-	fallback := filepath.Join(os.TempDir(), fmt.Sprintf("unifycloud_bisync_%d", os.Getuid()))
+	fallback := filepath.Join(os.TempDir(), fmt.Sprintf("unifycloud_bisync_%s", currentUserSuffix()))
 	_ = os.MkdirAll(fallback, 0700)
 	_ = os.Chmod(fallback, 0700)
 	return fallback
@@ -2490,10 +2559,13 @@ func StartSearchInternal(requestJson string) Response {
 					}
 
 					fullPath := item.Path
-					if rName == "" && strings.HasPrefix(effectiveBase, "/") {
-						trimmedBase := strings.TrimSuffix(effectiveBase, "/")
-						if trimmedBase != "" && !strings.HasPrefix(fullPath, trimmedBase+"/") {
-							fullPath = trimmedBase + "/" + fullPath
+					if rName == "" && (strings.HasPrefix(effectiveBase, "/") || isWindowsDrivePath(effectiveBase)) {
+						normBase := strings.TrimRight(strings.ReplaceAll(effectiveBase, `\`, "/"), "/")
+						normFull := strings.ReplaceAll(fullPath, `\`, "/")
+						if normBase != "" && !strings.HasPrefix(normFull, normBase+"/") && !strings.EqualFold(normFull, normBase) {
+							fullPath = normBase + "/" + strings.TrimLeft(normFull, "/")
+						} else {
+							fullPath = normFull
 						}
 					} else if cleanBase != "" && !strings.HasPrefix(fullPath, cleanBase+"/") && fullPath != cleanBase {
 						fullPath = cleanBase + "/" + fullPath

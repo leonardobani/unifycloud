@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -1319,7 +1320,7 @@ func TestStartSyncInternal_ReliabilityAndStatsIsolation(t *testing.T) {
 	sInfo.ResetCounters()
 
 	// 3. Unreadable source directory inside tree must mark sync as failed (stats.Errored detection)
-	if os.Geteuid() != 0 {
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
 		permSrc := filepath.Join(tmpDir, "perm_src")
 		permSub := filepath.Join(permSrc, "locked_dir")
 		permDst := filepath.Join(tmpDir, "perm_dst")
@@ -1844,7 +1845,7 @@ func TestMemorySafety_ConcurrentConfigStatsDeleteAndIncrementalSearch(t *testing
 	}
 	if fi, err := os.Stat(gotBi); err != nil {
 		t.Fatalf("Stat failed on bisync workdir: %v", err)
-	} else if fi.Mode().Perm() != 0700 {
+	} else if runtime.GOOS != "windows" && fi.Mode().Perm() != 0700 {
 		t.Errorf("Expected bisync workdir permissions 0700, got %04o", fi.Mode().Perm())
 	}
 }
@@ -2017,6 +2018,107 @@ func TestPreserveDriveLinkExtension(t *testing.T) {
 		if got := preserveDriveLinkExtension(tc.src, tc.dst); got != tc.want {
 			t.Errorf("preserveDriveLinkExtension(%q, %q) = %q, want %q", tc.src, tc.dst, got, tc.want)
 		}
+	}
+}
+
+func TestSplitRemoteOrLocalPath(t *testing.T) {
+	tests := []struct {
+		name     string
+		remote   string
+		raw      string
+		wantDir  string
+		wantFile string
+		wantSl   bool
+	}{
+		{"win_file", "", `C:\Users\Leo\photo.jpg`, "C:/Users/Leo/", "photo.jpg", false},
+		{"win_root_file", "", `C:\photo.jpg`, "C:/", "photo.jpg", false},
+		{"win_root_only", "", `C:\`, "C:/", "", true},
+		{"win_dir_trailing", "", `D:\Backup\2026\`, "D:/Backup/2026", "", true},
+		{"win_lowercase_drive", "", `c:\sub\file.txt`, "c:/sub/", "file.txt", false},
+		{"win_drive_rel_file", "", `C:file.txt`, "C:", "file.txt", false},
+		{"win_unc_file", "", `\\server\share\docs\doc.pdf`, "//server/share/docs/", "doc.pdf", false},
+		{"win_unc_dir", "", `\\server\share\docs\`, "//server/share/docs", "", true},
+		{"posix_abs_file", "", "/home/leo/photo.jpg", "/home/leo/", "photo.jpg", false},
+		{"posix_abs_dir", "", "/home/leo/docs/", "/home/leo/", "docs", true},
+		{"remote_rel_file", "gdrive", "Trips/2026/map.pdf", "Trips/2026/", "map.pdf", false},
+		{"remote_root_file", "gdrive", "map.pdf", "", "map.pdf", false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			gotDir, gotFile, gotSl := splitRemoteOrLocalPath(tc.remote, tc.raw)
+			if gotDir != tc.wantDir || gotFile != tc.wantFile || gotSl != tc.wantSl {
+				t.Errorf("splitRemoteOrLocalPath(%q, %q) = (%q, %q, %v), want (%q, %q, %v)",
+					tc.remote, tc.raw, gotDir, gotFile, gotSl, tc.wantDir, tc.wantFile, tc.wantSl)
+			}
+		})
+	}
+}
+
+func TestMakeFsTarget_WindowsDriveLetters(t *testing.T) {
+	InitRcloneInternal("")
+	mem := getMemStorage()
+	mem.SetValue("win_c", "type", "local")
+	mem.SetValue("win_c", "root", `C:\`)
+	mem.SetValue("win_d", "type", "local")
+	mem.SetValue("win_d", "root", `D:\Backup`)
+	defer func() {
+		mem.DeleteSection("win_c")
+		mem.DeleteSection("win_d")
+	}()
+
+	tests := []struct {
+		remote string
+		path   string
+		want   string
+	}{
+		{"win_c", "", "win_c:C:/"},
+		{"win_c", `C:\`, "win_c:C:/"},
+		{"win_c", `c:\Users\Leo\photo.jpg`, "win_c:C:/Users/Leo/photo.jpg"},
+		{"win_c", "Users/Leo/photo.jpg", "win_c:C:/Users/Leo/photo.jpg"},
+		{"win_d", "", "win_d:D:/Backup/"},
+		{"win_d", `D:\Backup`, "win_d:D:/Backup/"},
+		{"win_d", `d:\Backup\sub\file.txt`, "win_d:D:/Backup/sub/file.txt"},
+		{"win_d", `sub\file.txt`, "win_d:D:/Backup/sub/file.txt"},
+	}
+
+	for _, tc := range tests {
+		if got := makeFsTarget(tc.remote, tc.path); got != tc.want {
+			t.Errorf("makeFsTarget(%q, %q) = %q, want %q", tc.remote, tc.path, got, tc.want)
+		}
+	}
+}
+
+func TestResolveRemoteFsAndRelPath_WindowsDriveNormalization(t *testing.T) {
+	InitRcloneInternal("")
+	mem := getMemStorage()
+	mem.SetValue("win_sub", "type", "local")
+	mem.SetValue("win_sub", "root", t.TempDir())
+	defer mem.DeleteSection("win_sub")
+
+	if got := currentUserSuffix(); got == "" {
+		t.Fatalf("expected non-empty currentUserSuffix()")
+	}
+	if !isWindowsDrivePath(`C:\Users`) || !isWindowsDrivePath("d:/data") || isWindowsDrivePath("/home/user") || isWindowsDrivePath("1:/bad") {
+		t.Fatalf("isWindowsDrivePath returned unexpected result")
+	}
+
+	// Verify resolveRemoteFsAndRelPath cleanly resolves case-insensitive Windows drive prefix
+	// without panicking or dropping backslashes.
+	winRoot := `C:\Data`
+	mem.SetValue("win_c_test", "type", "local")
+	mem.SetValue("win_c_test", "root", winRoot)
+	defer mem.DeleteSection("win_c_test")
+
+	// On non-Windows hosts rclone local fs may treat "C:/Data" as relative or valid, so assert
+	// normalized target directly for cross-platform determinism.
+	_, _, target, _ := resolveRemoteFsAndRelPath(context.Background(), "win_c_test", `c:\Data\folder\file.txt`)
+	if target != "win_c_test:C:/Data/folder/file.txt" {
+		t.Errorf("resolveRemoteFsAndRelPath target = %q, want %q", target, "win_c_test:C:/Data/folder/file.txt")
+	}
+	_, _, otherDriveTarget, _ := resolveRemoteFsAndRelPath(context.Background(), "win_c_test", `D:\Other\file.txt`)
+	if !strings.HasPrefix(otherDriveTarget, "win_c_test:C:/Data/") {
+		t.Errorf("unexpected target for other Windows drive: %q", otherDriveTarget)
 	}
 }
 

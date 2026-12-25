@@ -94,7 +94,9 @@ class DeviceMountsService {
   }
 
   String? get _homeDir {
-    final raw = homeDirOverride ?? Platform.environment['HOME'];
+    final raw = homeDirOverride ??
+        Platform.environment['HOME'] ??
+        Platform.environment['USERPROFILE'];
     if (raw == null || raw.trim().isEmpty) return null;
     return raw.trim().replaceAll(_trailingSlashRegex, '');
   }

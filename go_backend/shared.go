@@ -1885,7 +1885,7 @@ func safeSharedFileName(raw string) string {
 }
 
 func sharedStagingDirPath() string {
-	return filepath.Join(os.TempDir(), fmt.Sprintf("unifycloud_shared_stage_%d", os.Getuid()))
+	return filepath.Join(os.TempDir(), fmt.Sprintf("unifycloud_shared_stage_%s", currentUserSuffix()))
 }
 
 func ensureSharedStagingDir() (string, error) {
