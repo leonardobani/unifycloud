@@ -519,6 +519,22 @@ List<SettingsSearchEntry> buildSettingsSearchEntries(
         categoryTitle: desktopCat,
         keywords: const ['tray', 'minimize', 'background', 'close'],
       ),
+      SettingsSearchEntry(
+        id: 'custom_title_bar',
+        section: SettingsSection.desktop,
+        icon: Icons.web_asset_outlined,
+        title: l10n.customTitleBar,
+        subtitle: l10n.customTitleBarSubtitle,
+        categoryTitle: desktopCat,
+        keywords: const [
+          'titlebar',
+          'title bar',
+          'header',
+          'window',
+          'decorations',
+          'frame',
+        ],
+      ),
     ],
 
     // Security & Encryption

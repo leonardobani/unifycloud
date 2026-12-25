@@ -967,5 +967,11 @@
   "trashItemsCount": "{count} elementów w koszu",
   "trashDropboxRetentionNote": "Dropbox automatycznie usuwa skasowane pliki po okresie przechowywania. Możesz tutaj przywrócić pojedyncze elementy.",
   "trashOneDrivePersonalNote": "OneDrive wyświetla pliki usunięte w UnifyCloud lub wykryte od połączenia. Otwórz Kosz w przeglądarce, aby zobaczyć starsze elementy lub opróżnić kosz.",
-  "openTrashInBrowser": "Otwórz Kosz w przeglądarce"
+  "openTrashInBrowser": "Otwórz Kosz w przeglądarce",
+  "windowMinimizeTooltip": "Minimalizuj",
+  "windowMaximizeTooltip": "Maksymalizuj",
+  "windowRestoreTooltip": "Przywróć",
+  "windowCloseTooltip": "Zamknij",
+  "customTitleBar": "Zintegrowany pasek tytułu",
+  "customTitleBarSubtitle": "Dopasuj pasek tytułu okna do motywu UnifyCloud. Wyłącz, aby używać natywnego paska systemu."
 }

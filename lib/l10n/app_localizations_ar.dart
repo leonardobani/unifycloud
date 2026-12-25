@@ -3429,4 +3429,23 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get openTrashInBrowser => 'فتح سلة المحذوفات في المتصفح';
+
+  @override
+  String get windowMinimizeTooltip => 'تصغير';
+
+  @override
+  String get windowMaximizeTooltip => 'تكبير';
+
+  @override
+  String get windowRestoreTooltip => 'استعادة';
+
+  @override
+  String get windowCloseTooltip => 'إغلاق';
+
+  @override
+  String get customTitleBar => 'شريط عنوان مدمج';
+
+  @override
+  String get customTitleBarSubtitle =>
+      'دمج شريط عنوان النافذة مع سمة UnifyCloud. عطّله لاستخدام شريط النظام الأصلي.';
 }

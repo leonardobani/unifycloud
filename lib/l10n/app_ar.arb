@@ -967,5 +967,11 @@
   "trashItemsCount": "{count} عنصر في سلة المهملات",
   "trashDropboxRetentionNote": "يحذف Dropbox الملفات المحذوفة تلقائياً بعد فترة الاحتفاظ. يمكنك استعادة العناصر الفردية من هنا.",
   "trashOneDrivePersonalNote": "يعرض OneDrive العناصر المحذوفة من UnifyCloud أو المكتشفة منذ الاتصال. افتح سلة المحذوفات في المتصفح لعرض العناصر الأقدم أو إفراغها.",
-  "openTrashInBrowser": "فتح سلة المحذوفات في المتصفح"
+  "openTrashInBrowser": "فتح سلة المحذوفات في المتصفح",
+  "windowMinimizeTooltip": "تصغير",
+  "windowMaximizeTooltip": "تكبير",
+  "windowRestoreTooltip": "استعادة",
+  "windowCloseTooltip": "إغلاق",
+  "customTitleBar": "شريط عنوان مدمج",
+  "customTitleBarSubtitle": "دمج شريط عنوان النافذة مع سمة UnifyCloud. عطّله لاستخدام شريط النظام الأصلي."
 }

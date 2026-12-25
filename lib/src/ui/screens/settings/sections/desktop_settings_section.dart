@@ -62,6 +62,18 @@ class DesktopSettingsSection extends ConsumerWidget {
             value: settings.minimizeToTray,
             onChanged: notifier.setMinimizeToTray,
           ),
+          const Divider(height: 1),
+          SwitchListTile(
+            key: const ValueKey('settings_custom_titlebar_switch'),
+            secondary: const Icon(Icons.web_asset_outlined),
+            title: Text(
+              l10n.customTitleBar,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            subtitle: Text(l10n.customTitleBarSubtitle),
+            value: settings.useCustomTitleBar,
+            onChanged: notifier.setUseCustomTitleBar,
+          ),
         ],
       ),
     );

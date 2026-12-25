@@ -967,5 +967,11 @@
   "trashItemsCount": "{count} éléments dans la corbeille",
   "trashDropboxRetentionNote": "Dropbox supprime automatiquement les fichiers effacés après la période de rétention. Vous pouvez restaurer des éléments individuellement ici.",
   "trashOneDrivePersonalNote": "OneDrive affiche les éléments supprimés depuis UnifyCloud ou détectés depuis la connexion. Ouvrez la Corbeille dans le navigateur pour les anciens éléments ou la vider.",
-  "openTrashInBrowser": "Ouvrir la Corbeille dans le navigateur"
+  "openTrashInBrowser": "Ouvrir la Corbeille dans le navigateur",
+  "windowMinimizeTooltip": "Réduire",
+  "windowMaximizeTooltip": "Agrandir",
+  "windowRestoreTooltip": "Restaurer",
+  "windowCloseTooltip": "Fermer",
+  "customTitleBar": "Barre de titre intégrée",
+  "customTitleBarSubtitle": "Harmonise la barre de titre avec le thème d'UnifyCloud. Désactivez pour utiliser la barre système native."
 }

@@ -3449,4 +3449,23 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get openTrashInBrowser => 'Otwórz Kosz w przeglądarce';
+
+  @override
+  String get windowMinimizeTooltip => 'Minimalizuj';
+
+  @override
+  String get windowMaximizeTooltip => 'Maksymalizuj';
+
+  @override
+  String get windowRestoreTooltip => 'Przywróć';
+
+  @override
+  String get windowCloseTooltip => 'Zamknij';
+
+  @override
+  String get customTitleBar => 'Zintegrowany pasek tytułu';
+
+  @override
+  String get customTitleBarSubtitle =>
+      'Dopasuj pasek tytułu okna do motywu UnifyCloud. Wyłącz, aby używać natywnego paska systemu.';
 }

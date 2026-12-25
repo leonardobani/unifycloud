@@ -3428,4 +3428,23 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get openTrashInBrowser => 'Open Recycle Bin in browser';
+
+  @override
+  String get windowMinimizeTooltip => 'Minimize';
+
+  @override
+  String get windowMaximizeTooltip => 'Maximize';
+
+  @override
+  String get windowRestoreTooltip => 'Restore';
+
+  @override
+  String get windowCloseTooltip => 'Close';
+
+  @override
+  String get customTitleBar => 'Custom integrated title bar';
+
+  @override
+  String get customTitleBarSubtitle =>
+      'Blend the window title bar with UnifyCloud\'s theme. Disable to use the native system title bar.';
 }

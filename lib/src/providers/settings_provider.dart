@@ -240,6 +240,11 @@ class SettingsNotifier extends Notifier<AppSettings> {
     await _persist(state.copyWith(minimizeToTray: enabled));
   }
 
+  /// Enables or disables the custom integrated desktop window title bar.
+  Future<void> setUseCustomTitleBar(bool enabled) async {
+    await _persist(state.copyWith(useCustomTitleBar: enabled));
+  }
+
   /// Enables or disables upload/download completion notifications.
   Future<void> setTransferNotificationsEnabled(bool enabled) async {
     await _persist(state.copyWith(transferNotificationsEnabled: enabled));

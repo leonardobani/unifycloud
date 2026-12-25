@@ -3459,4 +3459,23 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get openTrashInBrowser => 'Apri Cestino nel browser';
+
+  @override
+  String get windowMinimizeTooltip => 'Riduci a icona';
+
+  @override
+  String get windowMaximizeTooltip => 'Ingrandisci';
+
+  @override
+  String get windowRestoreTooltip => 'Ripristina';
+
+  @override
+  String get windowCloseTooltip => 'Chiudi';
+
+  @override
+  String get customTitleBar => 'Barra del titolo integrata';
+
+  @override
+  String get customTitleBarSubtitle =>
+      'Integra la barra del titolo con il tema di UnifyCloud. Disattiva per usare la barra di sistema nativa.';
 }

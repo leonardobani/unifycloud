@@ -150,6 +150,7 @@ class AppSettings {
     this.autoLockTimeoutMinutes = 0,
     this.autostartOnBoot = false,
     this.minimizeToTray = true,
+    this.useCustomTitleBar = true,
     this.transferNotificationsEnabled = true,
     this.syncNotificationsEnabled = true,
     this.errorNotificationsEnabled = true,
@@ -355,6 +356,7 @@ class AppSettings {
           json['auto_lock_timeout_minutes'] as int? ?? 0,
       autostartOnBoot: json['autostart_on_boot'] as bool? ?? false,
       minimizeToTray: json['minimize_to_tray'] as bool? ?? true,
+      useCustomTitleBar: json['use_custom_title_bar'] as bool? ?? true,
       transferNotificationsEnabled:
           json['transfer_notifications_enabled'] as bool? ?? true,
       syncNotificationsEnabled:
@@ -398,6 +400,7 @@ class AppSettings {
   final int autoLockTimeoutMinutes;
   final bool autostartOnBoot;
   final bool minimizeToTray;
+  final bool useCustomTitleBar;
   final bool transferNotificationsEnabled;
   final bool syncNotificationsEnabled;
   final bool errorNotificationsEnabled;
@@ -518,6 +521,7 @@ class AppSettings {
     int? autoLockTimeoutMinutes,
     bool? autostartOnBoot,
     bool? minimizeToTray,
+    bool? useCustomTitleBar,
     bool? transferNotificationsEnabled,
     bool? syncNotificationsEnabled,
     bool? errorNotificationsEnabled,
@@ -562,6 +566,7 @@ class AppSettings {
           autoLockTimeoutMinutes ?? this.autoLockTimeoutMinutes,
       autostartOnBoot: autostartOnBoot ?? this.autostartOnBoot,
       minimizeToTray: minimizeToTray ?? this.minimizeToTray,
+      useCustomTitleBar: useCustomTitleBar ?? this.useCustomTitleBar,
       transferNotificationsEnabled:
           transferNotificationsEnabled ?? this.transferNotificationsEnabled,
       syncNotificationsEnabled:
@@ -634,6 +639,7 @@ class AppSettings {
       'auto_lock_timeout_minutes': autoLockTimeoutMinutes,
       'autostart_on_boot': autostartOnBoot,
       'minimize_to_tray': minimizeToTray,
+      'use_custom_title_bar': useCustomTitleBar,
       'transfer_notifications_enabled': transferNotificationsEnabled,
       'sync_notifications_enabled': syncNotificationsEnabled,
       'error_notifications_enabled': errorNotificationsEnabled,
@@ -675,6 +681,7 @@ class AppSettings {
         other.autoLockTimeoutMinutes == autoLockTimeoutMinutes &&
         other.autostartOnBoot == autostartOnBoot &&
         other.minimizeToTray == minimizeToTray &&
+        other.useCustomTitleBar == useCustomTitleBar &&
         other.transferNotificationsEnabled == transferNotificationsEnabled &&
         other.syncNotificationsEnabled == syncNotificationsEnabled &&
         other.errorNotificationsEnabled == errorNotificationsEnabled &&
@@ -713,6 +720,7 @@ class AppSettings {
         autoLockTimeoutMinutes,
         autostartOnBoot,
         minimizeToTray,
+        useCustomTitleBar,
         transferNotificationsEnabled,
         syncNotificationsEnabled,
         errorNotificationsEnabled,

@@ -4674,5 +4674,29 @@
   "openTrashInBrowser": "Open Recycle Bin in browser",
   "@openTrashInBrowser": {
     "description": "Action button to open the cloud provider's web Recycle Bin in the default browser."
+  },
+  "windowMinimizeTooltip": "Minimize",
+  "@windowMinimizeTooltip": {
+    "description": "Tooltip for the minimize button in the custom desktop title bar."
+  },
+  "windowMaximizeTooltip": "Maximize",
+  "@windowMaximizeTooltip": {
+    "description": "Tooltip for the maximize button in the custom desktop title bar."
+  },
+  "windowRestoreTooltip": "Restore",
+  "@windowRestoreTooltip": {
+    "description": "Tooltip for the restore button in the custom desktop title bar when the window is maximized."
+  },
+  "windowCloseTooltip": "Close",
+  "@windowCloseTooltip": {
+    "description": "Tooltip for the close button in the custom desktop title bar."
+  },
+  "customTitleBar": "Custom integrated title bar",
+  "@customTitleBar": {
+    "description": "Toggle label in Desktop settings to use the theme-integrated custom title bar."
+  },
+  "customTitleBarSubtitle": "Blend the window title bar with UnifyCloud's theme. Disable to use the native system title bar.",
+  "@customTitleBarSubtitle": {
+    "description": "Subtitle explaining the custom integrated desktop title bar toggle."
   }
 }

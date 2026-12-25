@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/legacy.dart';
@@ -49,6 +50,7 @@ abstract class TrayBackend {
     required bool isIconTemplate,
     required String tooltip,
     required ContextMenuTrigger menuTrigger,
+    required List<TrayMenuEntry> initialMenu,
     required void Function(TrayEventKind event) onTrayEvent,
     required void Function(String menuItemKey) onMenuItemClick,
   });
@@ -105,6 +107,7 @@ class _NativeTrayBackend implements TrayBackend {
     required bool isIconTemplate,
     required String tooltip,
     required ContextMenuTrigger menuTrigger,
+    required List<TrayMenuEntry> initialMenu,
     required void Function(TrayEventKind event) onTrayEvent,
     required void Function(String menuItemKey) onMenuItemClick,
   }) async {
@@ -134,6 +137,10 @@ class _NativeTrayBackend implements TrayBackend {
 
     trayIcon.setTooltip(tooltip);
     trayIcon.setContextMenuTrigger(menuTrigger);
+    // Attach the initial menu synchronously before yielding to the GLib event
+    // loop so StatusNotifierWatcher / GNOME AppIndicator always sees the real
+    // menu object path and ItemIsMenu=true on initial D-Bus registration.
+    _applyMenuSync(trayIcon, initialMenu);
     trayIcon.setVisible(true);
 
     _trayListenerId = trayIcon.addListener((event) {
@@ -157,7 +164,10 @@ class _NativeTrayBackend implements TrayBackend {
   Future<void> setMenu(List<TrayMenuEntry> entries) async {
     final trayIcon = _trayIcon;
     if (trayIcon == null) return;
+    _applyMenuSync(trayIcon, entries);
+  }
 
+  void _applyMenuSync(TrayIcon trayIcon, List<TrayMenuEntry> entries) {
     final menu = Menu.create();
     if (menu == null) return;
 
@@ -264,6 +274,14 @@ final trayServiceProvider = Provider<TrayService>((ref) {
       service.refreshStatus();
     },
   );
+  ref.listen<bool>(
+    settingsProvider.select((s) => s.useCustomTitleBar),
+    (previous, next) {
+      if (previous != next && service.isInitialized) {
+        unawaited(service.applyTitleBarStyle(useCustomTitleBar: next));
+      }
+    },
+  );
   ref.onDispose(service.dispose);
   return service;
 });
@@ -278,6 +296,7 @@ class TrayService with WindowListener {
         _customWindowManager = windowManager,
         isSupportedOverride = null,
         isLinuxOverride = null,
+        isMacOSOverride = null,
         desktopEnvironmentOverride = null,
         exitHandler = null,
         clock = DateTime.now,
@@ -291,6 +310,7 @@ class TrayService with WindowListener {
     WindowManager? windowManager,
     this.isSupportedOverride,
     this.isLinuxOverride,
+    this.isMacOSOverride,
     this.desktopEnvironmentOverride,
     this.exitHandler,
     DateTime Function()? clock,
@@ -310,6 +330,8 @@ class TrayService with WindowListener {
   @visibleForTesting
   final bool Function()? isLinuxOverride;
   @visibleForTesting
+  final bool Function()? isMacOSOverride;
+  @visibleForTesting
   final String? desktopEnvironmentOverride;
   @visibleForTesting
   final void Function(int code)? exitHandler;
@@ -323,7 +345,7 @@ class TrayService with WindowListener {
   bool _isInitialized = false;
   bool _isTogglingWindow = false;
   bool _isMenuOpen = false;
-  bool _pendingMenuRefresh = false;
+  bool _pendingStatusRefresh = false;
   DateTime? _lastToggleAt;
   Timer? _menuOpenResetTimer;
   int _activeTransfers = 0;
@@ -343,6 +365,11 @@ class TrayService with WindowListener {
   bool get _isLinux {
     if (isLinuxOverride != null) return isLinuxOverride!();
     return !kIsWeb && Platform.isLinux;
+  }
+
+  bool get _isMacOS {
+    if (isMacOSOverride != null) return isMacOSOverride!();
+    return !kIsWeb && Platform.isMacOS;
   }
 
   /// Whether the monochrome tray icon should use native template tinting.
@@ -387,6 +414,19 @@ class TrayService with WindowListener {
   AppLocalizations get _l10n =>
       resolveAppLocalizations(_ref.read(settingsProvider).locale);
 
+  /// Applies the native vs. custom integrated desktop window title bar style.
+  Future<void> applyTitleBarStyle({required bool useCustomTitleBar}) async {
+    if (!isSupported) return;
+    try {
+      await _windowManager.setTitleBarStyle(
+        useCustomTitleBar ? TitleBarStyle.hidden : TitleBarStyle.normal,
+        windowButtonVisibility: !useCustomTitleBar || _isMacOS,
+      );
+    } catch (e) {
+      debugPrint('[TrayService] Title bar style update error: $e');
+    }
+  }
+
   /// Initializes the system tray icon, window listeners, and context menu.
   Future<void> initialize({bool startHidden = false}) async {
     if (!isSupported || _isInitialized) return;
@@ -398,6 +438,11 @@ class TrayService with WindowListener {
       // Prevent default closing when minimize-to-tray is preferred.
       await _windowManager.setPreventClose(true);
 
+      // Hide or show the native OS title bar before first presentation to avoid startup flash.
+      await applyTitleBarStyle(
+        useCustomTitleBar: _ref.read(settingsProvider).useCustomTitleBar,
+      );
+
       // On Linux (GNOME, KDE, COSMIC, Waybar), advertise ItemIsMenu=true via
       // ContextMenuTrigger.clicked so both L-click and R-click cleanly open
       // the native panel menu without Wayland focus/activation glitches.
@@ -406,20 +451,25 @@ class TrayService with WindowListener {
           ? ContextMenuTrigger.clicked
           : ContextMenuTrigger.rightClicked;
 
-      final initialTooltip = _l10n.trayTooltip;
+      final l10n = _l10n;
+      final initialTooltip = l10n.trayTooltip;
+      final initialStatusLabel = _buildCombinedStatusLabel(l10n);
+      final initialMenuSignature = _buildMenuSignature(l10n, initialStatusLabel);
+      final initialMenuEntries = _buildMenuEntries(l10n, initialStatusLabel);
       _lastSentTooltip = initialTooltip;
+      _lastSentMenuSignature = initialMenuSignature;
       await trayBackend.initialize(
         identifier: trayIdentifier,
         iconAssetPath: trayIconAssetPath,
         isIconTemplate: _useTemplateIcon,
         tooltip: initialTooltip,
         menuTrigger: trigger,
+        initialMenu: initialMenuEntries,
         onTrayEvent: handleTrayEvent,
         onMenuItemClick: handleMenuItemClick,
       );
 
       _isInitialized = true;
-      await updateTrayMenu();
 
       if (startHidden) {
         await _windowManager.hide();
@@ -489,12 +539,52 @@ class TrayService with WindowListener {
     return l10n.trayStatusIdle;
   }
 
+  String _buildMenuSignature(AppLocalizations l10n, String statusLabel) {
+    return '${l10n.trayShowWindow}|${l10n.trayHideWindow}|${l10n.trayStatusLine(statusLabel)}|${l10n.trayQuit}';
+  }
+
+  List<TrayMenuEntry> _buildMenuEntries(
+    AppLocalizations l10n,
+    String statusLabel,
+  ) {
+    return <TrayMenuEntry>[
+      TrayMenuEntry(
+        key: 'show_window',
+        label: l10n.trayShowWindow,
+      ),
+      TrayMenuEntry(
+        key: 'hide_window',
+        label: l10n.trayHideWindow,
+      ),
+      const TrayMenuEntry.separator(),
+      TrayMenuEntry(
+        key: 'status',
+        label: l10n.trayStatusLine(statusLabel),
+        disabled: true,
+      ),
+      const TrayMenuEntry.separator(),
+      TrayMenuEntry(
+        key: 'exit_app',
+        label: l10n.trayQuit,
+      ),
+    ];
+  }
+
   /// Refreshes both tooltip and context menu to reflect current transfer & sync state.
   ///
   /// Deduplicates identical payloads and throttles high-frequency progress ticks
-  /// to avoid rebuilding native OS tray menus twice per second.
+  /// to avoid rebuilding native OS tray menus twice per second. Defers both
+  /// tooltip and menu D-Bus signals while the native menu is open so GNOME /
+  /// SNI panels never redraw or dismiss an actively open menu.
   Future<void> refreshStatus({bool forceImmediate = true}) async {
     if (!_isInitialized || !isSupported) return;
+
+    if (_isMenuOpen) {
+      _throttleTimer?.cancel();
+      _throttleTimer = null;
+      _pendingStatusRefresh = true;
+      return;
+    }
 
     final now = clock();
     final isBusy = _activeTransfers > 0 || _activeSyncs > 0;
@@ -513,6 +603,7 @@ class TrayService with WindowListener {
     _throttleTimer?.cancel();
     _throttleTimer = null;
     _lastStatusFlushAt = now;
+    _pendingStatusRefresh = false;
 
     try {
       final l10n = _l10n;
@@ -537,44 +628,21 @@ class TrayService with WindowListener {
     if (!_isInitialized || !isSupported) return;
 
     if (_isMenuOpen) {
-      _pendingMenuRefresh = true;
+      _pendingStatusRefresh = true;
       return;
     }
 
     try {
       final l10n = _l10n;
       final statusLabel = _buildCombinedStatusLabel(l10n);
-      final menuSignature =
-          '${l10n.trayShowWindow}|${l10n.trayHideWindow}|${l10n.trayStatusLine(statusLabel)}|${l10n.trayQuit}';
+      final menuSignature = _buildMenuSignature(l10n, statusLabel);
       if (menuSignature == _lastSentMenuSignature) {
         return;
       }
       _lastSentMenuSignature = menuSignature;
-      _pendingMenuRefresh = false;
+      _pendingStatusRefresh = false;
 
-      final entries = <TrayMenuEntry>[
-        TrayMenuEntry(
-          key: 'show_window',
-          label: l10n.trayShowWindow,
-        ),
-        TrayMenuEntry(
-          key: 'hide_window',
-          label: l10n.trayHideWindow,
-        ),
-        const TrayMenuEntry.separator(),
-        TrayMenuEntry(
-          key: 'status',
-          label: l10n.trayStatusLine(statusLabel),
-          disabled: true,
-        ),
-        const TrayMenuEntry.separator(),
-        TrayMenuEntry(
-          key: 'exit_app',
-          label: l10n.trayQuit,
-        ),
-      ];
-
-      await trayBackend.setMenu(entries);
+      await trayBackend.setMenu(_buildMenuEntries(l10n, statusLabel));
     } catch (e) {
       debugPrint('[TrayService] Error updating context menu: $e');
     }
@@ -592,25 +660,34 @@ class TrayService with WindowListener {
         // Safety fallback in case a Linux SNI panel emits opened without closed.
         _menuOpenResetTimer = Timer(const Duration(seconds: 15), () {
           _isMenuOpen = false;
-          if (_pendingMenuRefresh) {
-            unawaited(updateTrayMenu());
+          if (_pendingStatusRefresh) {
+            _pendingStatusRefresh = false;
+            unawaited(refreshStatus());
           }
         });
       case TrayEventKind.menuClosed:
         _menuOpenResetTimer?.cancel();
         _menuOpenResetTimer = null;
         _isMenuOpen = false;
-        if (_pendingMenuRefresh) {
-          unawaited(updateTrayMenu());
+        if (_pendingStatusRefresh) {
+          _pendingStatusRefresh = false;
+          unawaited(refreshStatus());
         }
       case TrayEventKind.clicked:
-        // On Linux with ItemIsMenu=true, panels open the exported menu directly
-        // on L-click. If a panel ignores ItemIsMenu and sends Activate instead,
-        // or on Windows/macOS, toggle/raise the window cleanly.
-        unawaited(_toggleWindowVisibility());
+        // On Linux we advertise ItemIsMenu=true (ContextMenuTrigger.clicked), so
+        // left-click belongs strictly to the panel's menu. Ignoring Activate here
+        // avoids focus-stealing show()/hide() calls that immediately dismiss the
+        // newly opened GNOME/Wayland tray menu.
+        if (!_isLinux && !_isMenuOpen) {
+          unawaited(_toggleWindowVisibility());
+        }
       case TrayEventKind.doubleClicked:
-        // GNOME AppIndicator sends Activate on double-click -> always raise window.
-        unawaited(_showAndPresentWindow());
+        // GNOME AppIndicator sends Activate on double-click (mapped here by
+        // cnativeapi). Skip raising if a menu is currently open so a stray
+        // Activate never steals focus and dismisses the menu.
+        if (!_isMenuOpen) {
+          unawaited(_showAndPresentWindow());
+        }
       case TrayEventKind.rightClicked:
         // On Linux, the SNI panel host displays the exported dbusmenu itself;
         // calling openContextMenu() fails with a GTK warning on Wayland.
@@ -639,7 +716,13 @@ class TrayService with WindowListener {
         await _windowManager.restore();
       }
       await _windowManager.show();
-      if (!_isLinux) {
+      if (_isLinux) {
+        // Request a fresh Flutter frame after re-mapping the Wayland subsurface
+        // so an idle widget tree repaints immediately once size_allocate fires.
+        try {
+          SchedulerBinding.instance.scheduleForcedFrame();
+        } catch (_) {}
+      } else {
         // On Linux GTK3/cnativeapi, Window::Show() already calls PresentWindow().
         // Calling focus() immediately afterwards triggers a second PresentWindow().
         await _windowManager.focus();

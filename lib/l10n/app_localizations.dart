@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:material_ui/material_ui.dart' show GlobalMaterialLocalizations;
 import 'package:intl/intl.dart' as intl;
 
 import 'app_localizations_ar.dart';
@@ -82,8 +82,7 @@ abstract class AppLocalizations {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
-  /// and GlobalWidgetsLocalizations.delegate.
+  /// GlobalMaterialLocalizations.delegates.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -91,9 +90,7 @@ abstract class AppLocalizations {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
         delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
       ];
 
   /// A list of this localizations delegate's supported locales.
@@ -787,7 +784,7 @@ abstract class AppLocalizations {
   /// Localized message for engine info.
   ///
   /// In en, this message translates to:
-  /// **'Engine: Rclone v1.75.1 CGO (Go 1.26+ / C FFI)'**
+  /// **'Engine: Rclone v1.76.1 CGO (Go 1.26+ / C FFI)'**
   String get engineInfo;
 
   /// Localized message for framework info.
@@ -5901,6 +5898,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Dropbox removes deleted files automatically after the retention period. Individual items can be restored here.'**
   String get trashDropboxRetentionNote;
+
+  /// Informational banner shown in OneDrive Trash explaining tracked deletions and web Recycle Bin access.
+  ///
+  /// In en, this message translates to:
+  /// **'OneDrive tracks items deleted in UnifyCloud or synced since connection. Open Recycle Bin in browser to view older items or empty trash.'**
+  String get trashOneDrivePersonalNote;
+
+  /// Action button to open the cloud provider's web Recycle Bin in the default browser.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Recycle Bin in browser'**
+  String get openTrashInBrowser;
+
+  /// Tooltip for the minimize button in the custom desktop title bar.
+  ///
+  /// In en, this message translates to:
+  /// **'Minimize'**
+  String get windowMinimizeTooltip;
+
+  /// Tooltip for the maximize button in the custom desktop title bar.
+  ///
+  /// In en, this message translates to:
+  /// **'Maximize'**
+  String get windowMaximizeTooltip;
+
+  /// Tooltip for the restore button in the custom desktop title bar when the window is maximized.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore'**
+  String get windowRestoreTooltip;
+
+  /// Tooltip for the close button in the custom desktop title bar.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get windowCloseTooltip;
+
+  /// Toggle label in Desktop settings to use the theme-integrated custom title bar.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom integrated title bar'**
+  String get customTitleBar;
+
+  /// Subtitle explaining the custom integrated desktop title bar toggle.
+  ///
+  /// In en, this message translates to:
+  /// **'Blend the window title bar with UnifyCloud\'s theme. Disable to use the native system title bar.'**
+  String get customTitleBarSubtitle;
 }
 
 class _AppLocalizationsDelegate

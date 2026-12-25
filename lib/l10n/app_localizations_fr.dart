@@ -3483,4 +3483,23 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get openTrashInBrowser => 'Ouvrir la Corbeille dans le navigateur';
+
+  @override
+  String get windowMinimizeTooltip => 'Réduire';
+
+  @override
+  String get windowMaximizeTooltip => 'Agrandir';
+
+  @override
+  String get windowRestoreTooltip => 'Restaurer';
+
+  @override
+  String get windowCloseTooltip => 'Fermer';
+
+  @override
+  String get customTitleBar => 'Barre de titre intégrée';
+
+  @override
+  String get customTitleBarSubtitle =>
+      'Harmonise la barre de titre avec le thème d\'UnifyCloud. Désactivez pour utiliser la barre système native.';
 }

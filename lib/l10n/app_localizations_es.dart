@@ -3469,4 +3469,23 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get openTrashInBrowser => 'Abrir Papelera en el navegador';
+
+  @override
+  String get windowMinimizeTooltip => 'Minimizar';
+
+  @override
+  String get windowMaximizeTooltip => 'Maximizar';
+
+  @override
+  String get windowRestoreTooltip => 'Restaurar';
+
+  @override
+  String get windowCloseTooltip => 'Cerrar';
+
+  @override
+  String get customTitleBar => 'Barra de título integrada';
+
+  @override
+  String get customTitleBarSubtitle =>
+      'Integra la barra de título con el tema de UnifyCloud. Desactívalo para usar la barra nativa del sistema.';
 }

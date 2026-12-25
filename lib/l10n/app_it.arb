@@ -967,5 +967,11 @@
   "trashItemsCount": "{count} elementi nel cestino",
   "trashDropboxRetentionNote": "Dropbox rimuove automaticamente i file eliminati al termine del periodo di conservazione. Da qui puoi ripristinare i singoli elementi.",
   "trashOneDrivePersonalNote": "OneDrive mostra i file eliminati da UnifyCloud o rilevati dal collegamento. Apri il Cestino nel browser per elementi più vecchi o per svuotarlo.",
-  "openTrashInBrowser": "Apri Cestino nel browser"
+  "openTrashInBrowser": "Apri Cestino nel browser",
+  "windowMinimizeTooltip": "Riduci a icona",
+  "windowMaximizeTooltip": "Ingrandisci",
+  "windowRestoreTooltip": "Ripristina",
+  "windowCloseTooltip": "Chiudi",
+  "customTitleBar": "Barra del titolo integrata",
+  "customTitleBarSubtitle": "Integra la barra del titolo con il tema di UnifyCloud. Disattiva per usare la barra di sistema nativa."
 }

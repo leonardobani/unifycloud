@@ -22,6 +22,7 @@ import 'src/services/secure_config_service.dart';
 import 'src/services/tray_service.dart';
 import 'src/ui/theme/app_theme.dart';
 import 'src/ui/widgets/app_lock_gate.dart';
+import 'src/ui/widgets/desktop_window_shell.dart';
 import 'src/ui/widgets/transfer_panel.dart';
 import 'src/utils/token_utils.dart';
 
@@ -260,8 +261,9 @@ class UnifyCloudApp extends ConsumerWidget {
             return const Locale('en');
           },
           routerConfig: appRouter,
-          builder: (context, child) =>
-              AppLockGate(child: child ?? const SizedBox.shrink()),
+          builder: (context, child) => DesktopWindowShell(
+            child: AppLockGate(child: child ?? const SizedBox.shrink()),
+          ),
         );
       },
     );

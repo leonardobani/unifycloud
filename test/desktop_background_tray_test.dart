@@ -65,6 +65,7 @@ class _FakeTrayBackend implements TrayBackend {
   ContextMenuTrigger? menuTrigger;
   List<TrayMenuEntry>? lastMenu;
   int initializeCalls = 0;
+  int setTooltipCalls = 0;
   int setMenuCalls = 0;
   int openContextMenuCalls = 0;
   int disposeCalls = 0;
@@ -78,6 +79,7 @@ class _FakeTrayBackend implements TrayBackend {
     required bool isIconTemplate,
     required String tooltip,
     required ContextMenuTrigger menuTrigger,
+    required List<TrayMenuEntry> initialMenu,
     required void Function(TrayEventKind event) onTrayEvent,
     required void Function(String menuItemKey) onMenuItemClick,
   }) async {
@@ -87,12 +89,14 @@ class _FakeTrayBackend implements TrayBackend {
     this.isIconTemplate = isIconTemplate;
     lastTooltip = tooltip;
     this.menuTrigger = menuTrigger;
+    lastMenu = List<TrayMenuEntry>.unmodifiable(initialMenu);
     this.onTrayEvent = onTrayEvent;
     this.onMenuItemClick = onMenuItemClick;
   }
 
   @override
   Future<void> setTooltip(String tooltip) async {
+    setTooltipCalls++;
     lastTooltip = tooltip;
   }
 
@@ -125,6 +129,21 @@ class _FakeWindowManager extends Fake implements WindowManager {
   int hideCalls = 0;
   int restoreCalls = 0;
   int destroyCalls = 0;
+  TitleBarStyle? lastTitleBarStyle;
+  bool? lastWindowButtonVisibility;
+  int setTitleBarStyleCalls = 0;
+  bool? titleBarStyleAppliedBeforeFirstShow;
+
+  @override
+  Future<void> setTitleBarStyle(
+    TitleBarStyle titleBarStyle, {
+    bool windowButtonVisibility = true,
+  }) async {
+    lastTitleBarStyle = titleBarStyle;
+    lastWindowButtonVisibility = windowButtonVisibility;
+    setTitleBarStyleCalls++;
+    titleBarStyleAppliedBeforeFirstShow ??= showCalls == 0;
+  }
 
   @override
   Future<void> ensureInitialized() async {
@@ -524,6 +543,8 @@ void main() {
       expect(fakeBackend.isIconTemplate, isFalse);
       // Linux uses ContextMenuTrigger.clicked (ItemIsMenu=true) so L-click opens native menu cleanly
       expect(fakeBackend.menuTrigger, equals(ContextMenuTrigger.clicked));
+      // Initial menu is attached synchronously during initialize() (no post-registration D-Bus race)
+      expect(fakeBackend.setMenuCalls, equals(0));
       // Linux show() already calls PresentWindow() -> no redundant focus() double-Present
       expect(fakeWin.showCalls, equals(1));
       expect(fakeWin.focusCalls, equals(0));
@@ -532,32 +553,61 @@ void main() {
         containsAll(['show_window', 'hide_window', 'status', 'exit_app']),
       );
 
+      // Left-click on Linux MUST NOT toggle/show/hide window (belongs to panel menu)
+      tray.handleTrayEvent(TrayEventKind.clicked);
+      await Future<void>.delayed(Duration.zero);
+      expect(fakeWin.showCalls, equals(1));
+      expect(fakeWin.hideCalls, equals(0));
+
       // Right-click on Linux MUST NOT call openContextMenu() (causes Wayland GTK warning)
       tray.handleTrayEvent(TrayEventKind.rightClicked);
       await Future<void>.delayed(Duration.zero);
       expect(fakeBackend.openContextMenuCalls, equals(0));
 
-      // Double-click (GNOME AppIndicator Activate) raises window when hidden
+      // Double-click (GNOME AppIndicator Activate) raises window when hidden & menu closed
       await fakeWin.hide();
+      tray.handleTrayEvent(TrayEventKind.clicked);
+      await Future<void>.delayed(Duration.zero);
+      expect(fakeWin.visible, isFalse);
+      expect(fakeWin.showCalls, equals(1));
+
       tray.handleTrayEvent(TrayEventKind.doubleClicked);
       await Future<void>.delayed(Duration.zero);
       expect(fakeWin.visible, isTrue);
       expect(fakeWin.showCalls, equals(2));
 
-      // While menu is open, status updates MUST defer setMenu() so open menu never glitches/closes
-      final menuCallsBeforeOpen = fakeBackend.setMenuCalls;
+      // While menu is open, stray doubleClicked/Activate MUST NOT call show() or focus()
+      await fakeWin.hide();
       tray.handleTrayEvent(TrayEventKind.menuOpened);
+      tray.handleTrayEvent(TrayEventKind.doubleClicked);
+      await Future<void>.delayed(Duration.zero);
+      expect(fakeWin.visible, isFalse);
+      expect(fakeWin.showCalls, equals(2));
+      expect(fakeWin.focusCalls, equals(0));
+
+      // While menu is open, status updates MUST defer BOTH setTooltip() and setMenu()
+      final tooltipCallsBeforeOpen = fakeBackend.setTooltipCalls;
+      final menuCallsBeforeOpen = fakeBackend.setMenuCalls;
       await tray.updateTransferStatus(activeTransfers: 2, formattedSpeed: '9.4 MB/s');
+      expect(fakeBackend.setTooltipCalls, equals(tooltipCallsBeforeOpen));
       expect(fakeBackend.setMenuCalls, equals(menuCallsBeforeOpen));
 
-      // Closing the menu immediately flushes the pending menu update
+      // Closing the menu immediately flushes both pending tooltip and menu updates
       tray.handleTrayEvent(TrayEventKind.menuClosed);
       await Future<void>.delayed(Duration.zero);
+      expect(fakeBackend.setTooltipCalls, equals(tooltipCallsBeforeOpen + 1));
       expect(fakeBackend.setMenuCalls, equals(menuCallsBeforeOpen + 1));
+      expect(fakeBackend.lastTooltip, contains('9.4 MB/s'));
       expect(
         fakeBackend.lastMenu!.firstWhere((e) => e.key == 'status').label,
         contains('9.4 MB/s'),
       );
+
+      // Once menu is closed, doubleClicked raises the window cleanly again
+      tray.handleTrayEvent(TrayEventKind.doubleClicked);
+      await Future<void>.delayed(Duration.zero);
+      expect(fakeWin.visible, isTrue);
+      expect(fakeWin.showCalls, equals(3));
 
       // Menu item clicks work cleanly
       await tray.handleMenuItemClick('hide_window');
@@ -852,6 +902,132 @@ void main() {
 
       expect(backend.initializeCalls, 1);
       expect(win._listeners.length, 1);
+    });
+
+    test('TrayService.initialize hides native title bar and OS buttons on Linux before presenting window', () async {
+      final backend = _FakeTrayBackend();
+      final win = _FakeWindowManager();
+      final container = ProviderContainer(
+        overrides: [
+          settingsProvider.overrideWith(
+            () => SettingsNotifier(const AppSettings()),
+          ),
+          trayServiceProvider.overrideWith(
+            (ref) => TrayService.forTesting(
+              ref,
+              trayBackend: backend,
+              windowManager: win,
+              isSupportedOverride: () => true,
+              isLinuxOverride: () => true,
+              isMacOSOverride: () => false,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final tray = container.read(trayServiceProvider);
+      await tray.initialize();
+
+      expect(win.lastTitleBarStyle, equals(TitleBarStyle.hidden));
+      expect(win.lastWindowButtonVisibility, isFalse);
+      expect(win.titleBarStyleAppliedBeforeFirstShow, isTrue);
+    });
+
+    test('TrayService.initialize keeps native window buttons visible on macOS with custom title bar', () async {
+      final backend = _FakeTrayBackend();
+      final win = _FakeWindowManager();
+      final container = ProviderContainer(
+        overrides: [
+          settingsProvider.overrideWith(
+            () => SettingsNotifier(const AppSettings()),
+          ),
+          trayServiceProvider.overrideWith(
+            (ref) => TrayService.forTesting(
+              ref,
+              trayBackend: backend,
+              windowManager: win,
+              isSupportedOverride: () => true,
+              isLinuxOverride: () => false,
+              isMacOSOverride: () => true,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final tray = container.read(trayServiceProvider);
+      await tray.initialize();
+
+      expect(win.lastTitleBarStyle, equals(TitleBarStyle.hidden));
+      expect(win.lastWindowButtonVisibility, isTrue);
+      expect(win.titleBarStyleAppliedBeforeFirstShow, isTrue);
+    });
+
+    test('TrayService.initialize restores native title bar when useCustomTitleBar is false', () async {
+      final backend = _FakeTrayBackend();
+      final win = _FakeWindowManager();
+      final container = ProviderContainer(
+        overrides: [
+          settingsProvider.overrideWith(
+            () => SettingsNotifier(const AppSettings(useCustomTitleBar: false)),
+          ),
+          trayServiceProvider.overrideWith(
+            (ref) => TrayService.forTesting(
+              ref,
+              trayBackend: backend,
+              windowManager: win,
+              isSupportedOverride: () => true,
+              isLinuxOverride: () => true,
+              isMacOSOverride: () => false,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final tray = container.read(trayServiceProvider);
+      await tray.initialize();
+
+      expect(win.lastTitleBarStyle, equals(TitleBarStyle.normal));
+      expect(win.lastWindowButtonVisibility, isTrue);
+    });
+
+    test('TrayService.applyTitleBarStyle switches live between custom and native title bar', () async {
+      final backend = _FakeTrayBackend();
+      final win = _FakeWindowManager();
+      final container = ProviderContainer(
+        overrides: [
+          settingsProvider.overrideWith(
+            () => SettingsNotifier(const AppSettings()),
+          ),
+          trayServiceProvider.overrideWith(
+            (ref) => TrayService.forTesting(
+              ref,
+              trayBackend: backend,
+              windowManager: win,
+              isSupportedOverride: () => true,
+              isLinuxOverride: () => true,
+              isMacOSOverride: () => false,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final tray = container.read(trayServiceProvider);
+      await tray.initialize();
+      expect(win.lastTitleBarStyle, equals(TitleBarStyle.hidden));
+      expect(win.lastWindowButtonVisibility, isFalse);
+
+      await tray.applyTitleBarStyle(useCustomTitleBar: false);
+      expect(win.lastTitleBarStyle, equals(TitleBarStyle.normal));
+      expect(win.lastWindowButtonVisibility, isTrue);
+
+      await tray.applyTitleBarStyle(useCustomTitleBar: true);
+      expect(win.lastTitleBarStyle, equals(TitleBarStyle.hidden));
+      expect(win.lastWindowButtonVisibility, isFalse);
+      expect(win.setTitleBarStyleCalls, equals(3));
     });
   });
 }
