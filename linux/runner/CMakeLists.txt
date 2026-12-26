@@ -10,6 +10,7 @@ add_executable(${BINARY_NAME}
   "main.cc"
   "my_application.cc"
   "quick_peek_linux.cc"
+  "linux_vault_fallback.cc"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
 )
 
@@ -24,5 +25,16 @@ add_definitions(-DAPPLICATION_ID="${APPLICATION_ID}")
 target_link_libraries(${BINARY_NAME} PRIVATE flutter)
 target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK)
 target_link_libraries(${BINARY_NAME} PRIVATE ${CMAKE_DL_LIBS})
+
+# Workaround for Flutter 3.50+ Linux engine regression (flutter/flutter#196402 / #197043):
+# libflutter_linux_gtk.so exports unversioned LLVM libunwind symbols
+# (_Unwind_RaiseException, etc.) ahead of libgcc_s.so.1, causing C++ exceptions
+# thrown in plugins (such as LibsecretError in flutter_secure_storage_linux) to
+# abort with "terminate called recursively" instead of being caught.
+target_link_options(${BINARY_NAME} PRIVATE
+  "LINKER:--no-as-needed"
+  "-lgcc_s"
+  "LINKER:--as-needed"
+)
 
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")

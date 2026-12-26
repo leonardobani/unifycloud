@@ -1,12 +1,32 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:unifycloud/src/services/oauth_service.dart';
 import 'package:unifycloud/src/services/rclone_service.dart';
+import 'package:unifycloud/src/services/resilient_secure_storage.dart';
 import 'package:unifycloud/src/services/secure_config_service.dart';
 import 'package:unifycloud/src/utils/url_utils.dart';
 
 class _InMemorySecureStorage extends Fake implements FlutterSecureStorage {
   final Map<String, String> _data = {};
+
+  @override
+  IOSOptions get iOptions => IOSOptions.defaultOptions;
+  @override
+  AndroidOptions get aOptions => AndroidOptions.defaultOptions;
+  @override
+  LinuxOptions get lOptions => LinuxOptions.defaultOptions;
+  @override
+  WindowsOptions get wOptions => WindowsOptions.defaultOptions;
+  @override
+  WebOptions get webOptions => WebOptions.defaultOptions;
+  @override
+  AppleOptions get mOptions => MacOsOptions.defaultOptions;
 
   @override
   Future<void> write({
@@ -50,6 +70,159 @@ class _InMemorySecureStorage extends Fake implements FlutterSecureStorage {
   }) async {
     _data.remove(key);
   }
+
+  @override
+  Future<bool> containsKey({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async =>
+      _data.containsKey(key);
+
+  @override
+  Future<Map<String, String>> readAll({
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async =>
+      Map<String, String>.from(_data);
+
+  @override
+  Future<void> deleteAll({
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async {
+    _data.clear();
+  }
+}
+
+class _ThrowingSecureStorage extends Fake implements FlutterSecureStorage {
+  _ThrowingSecureStorage(this.error);
+  final Object error;
+
+  @override
+  IOSOptions get iOptions => IOSOptions.defaultOptions;
+  @override
+  AndroidOptions get aOptions => AndroidOptions.defaultOptions;
+  @override
+  LinuxOptions get lOptions => LinuxOptions.defaultOptions;
+  @override
+  WindowsOptions get wOptions => WindowsOptions.defaultOptions;
+  @override
+  WebOptions get webOptions => WebOptions.defaultOptions;
+  @override
+  AppleOptions get mOptions => MacOsOptions.defaultOptions;
+
+  @override
+  Future<void> write({
+    required String key,
+    required String? value,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async =>
+      throw error;
+
+  @override
+  Future<String?> read({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async =>
+      throw error;
+
+  @override
+  Future<void> delete({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async =>
+      throw error;
+
+  @override
+  Future<bool> containsKey({
+    required String key,
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async =>
+      throw error;
+
+  @override
+  Future<Map<String, String>> readAll({
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async =>
+      throw error;
+
+  @override
+  Future<void> deleteAll({
+    AppleOptions? iOptions,
+    AndroidOptions? aOptions,
+    LinuxOptions? lOptions,
+    WebOptions? webOptions,
+    AppleOptions? mOptions,
+    WindowsOptions? wOptions,
+  }) async =>
+      throw error;
+}
+
+Future<Uint8List> _testEncrypt(Uint8List plaintext, Uint8List key) async {
+  final mask = sha256.convert(key).bytes;
+  final cipher = Uint8List(plaintext.length);
+  for (var i = 0; i < plaintext.length; i++) {
+    cipher[i] = plaintext[i] ^ mask[i % mask.length];
+  }
+  final tag = Hmac(sha256, key).convert(cipher).bytes;
+  return Uint8List.fromList([...utf8.encode('TST1'), ...tag, ...cipher]);
+}
+
+Future<Uint8List> _testDecrypt(Uint8List blob, Uint8List key) async {
+  final header = utf8.decode(blob.sublist(0, 4));
+  if (header != 'TST1') throw const FormatException('Bad header');
+  final tag = blob.sublist(4, 36);
+  final cipher = blob.sublist(36);
+  final expectedTag = Hmac(sha256, key).convert(cipher).bytes;
+  for (var i = 0; i < tag.length; i++) {
+    if (tag[i] != expectedTag[i]) {
+      throw const FormatException('Auth failed');
+    }
+  }
+  final mask = sha256.convert(key).bytes;
+  final plain = Uint8List(cipher.length);
+  for (var i = 0; i < cipher.length; i++) {
+    plain[i] = cipher[i] ^ mask[i % mask.length];
+  }
+  return plain;
 }
 
 void main() {
@@ -219,6 +392,190 @@ user = testuser
       // Clear
       await service.clearConfig();
       expect(await service.loadEncryptedConfig(), isNull);
+    });
+  });
+
+  group('ResilientLinuxSecureStorage Fallback & Migration Tests', () {
+    late Directory tempDir;
+
+    setUp(() {
+      tempDir = Directory.systemTemp.createTempSync('unifycloud_vault_test_');
+    });
+
+    tearDown(() {
+      if (tempDir.existsSync()) {
+        tempDir.deleteSync(recursive: true);
+      }
+    });
+
+    test('uses primary directly and never creates fallback files when Secret Service works', () async {
+      final vaultDirPath = p.join(tempDir.path, 'vault');
+      final primary = _InMemorySecureStorage();
+      final storage = ResilientLinuxSecureStorage(
+        primary: primary,
+        isLinuxOverride: () => true,
+        fallbackDirPathOverride: vaultDirPath,
+        machineIdOverride: 'machine-123',
+        encryptOverride: _testEncrypt,
+        decryptOverride: _testDecrypt,
+      );
+
+      await storage.write(key: 'k1', value: 'v1');
+      expect(await storage.read(key: 'k1'), 'v1');
+      expect(await storage.containsKey(key: 'k1'), isTrue);
+      expect(await storage.readAll(), {'k1': 'v1'});
+      await storage.delete(key: 'k1');
+      expect(await storage.read(key: 'k1'), isNull);
+
+      expect(storage.isUsingFallback, isFalse);
+      expect(Directory(vaultDirPath).existsSync(), isFalse);
+    });
+
+    test('falls back on LibsecretError, persists encrypted vault with 0700/0600 perms, and handles concurrent writes', () async {
+      final vaultDirPath = p.join(tempDir.path, 'vault');
+      final error = PlatformException(
+        code: 'Libsecret error',
+        message: 'secret_password_lookupv_sync: Failed to communicate with secret portal',
+      );
+
+      final storage1 = ResilientLinuxSecureStorage(
+        primary: _ThrowingSecureStorage(error),
+        isLinuxOverride: () => true,
+        fallbackDirPathOverride: vaultDirPath,
+        machineIdOverride: 'machine-abc',
+        encryptOverride: _testEncrypt,
+        decryptOverride: _testDecrypt,
+      );
+
+      // Concurrent writes must not clobber one another
+      await Future.wait([
+        storage1.write(key: 'token', value: 'super-secret-oauth-token'),
+        storage1.write(key: 'settings', value: '{"theme":"cosmic"}'),
+        storage1.write(key: 'favorites', value: '["Photos"]'),
+      ]);
+
+      expect(storage1.isUsingFallback, isTrue);
+
+      final vaultFile = File(p.join(vaultDirPath, 'vault.enc'));
+      final keyFile = File(p.join(vaultDirPath, 'vault.key'));
+      expect(vaultFile.existsSync(), isTrue);
+      expect(keyFile.existsSync(), isTrue);
+
+      // No plaintext written to disk
+      final rawVaultBytes = await vaultFile.readAsBytes();
+      final rawVaultString = latin1.decode(rawVaultBytes);
+      expect(rawVaultString, isNot(contains('super-secret-oauth-token')));
+      expect(rawVaultString, isNot(contains('cosmic')));
+
+      if (Platform.isLinux) {
+        final dirMode = (await FileStat.stat(vaultDirPath)).mode & 0x1ff;
+        final vaultMode = (await FileStat.stat(vaultFile.path)).mode & 0x1ff;
+        final keyMode = (await FileStat.stat(keyFile.path)).mode & 0x1ff;
+        expect(dirMode, equals(0x1c0)); // 0700
+        expect(vaultMode, equals(0x180)); // 0600
+        expect(keyMode, equals(0x180)); // 0600
+      }
+
+      // Fresh instance pointing at the same dir recovers all keys
+      final storage2 = ResilientLinuxSecureStorage(
+        primary: _ThrowingSecureStorage(error),
+        isLinuxOverride: () => true,
+        fallbackDirPathOverride: vaultDirPath,
+        machineIdOverride: 'machine-abc',
+        encryptOverride: _testEncrypt,
+        decryptOverride: _testDecrypt,
+      );
+
+      expect(await storage2.read(key: 'token'), 'super-secret-oauth-token');
+      expect(await storage2.containsKey(key: 'settings'), isTrue);
+      expect(await storage2.containsKey(key: 'missing'), isFalse);
+      final all = await storage2.readAll();
+      expect(all, {
+        'token': 'super-secret-oauth-token',
+        'settings': '{"theme":"cosmic"}',
+        'favorites': '["Photos"]',
+      });
+
+      await storage2.delete(key: 'favorites');
+      expect(await storage2.containsKey(key: 'favorites'), isFalse);
+      expect(await storage2.read(key: 'token'), 'super-secret-oauth-token');
+
+      await storage2.deleteAll();
+      expect(await storage2.readAll(), isEmpty);
+      expect(vaultFile.existsSync(), isFalse);
+      expect(keyFile.existsSync(), isFalse);
+    });
+
+    test('fails closed on KeyringLocked and never creates fallback vault', () async {
+      final vaultDirPath = p.join(tempDir.path, 'vault');
+      final lockedError = PlatformException(
+        code: 'KeyringLocked',
+        message: 'KeyringLocked',
+      );
+      final storage = ResilientLinuxSecureStorage(
+        primary: _ThrowingSecureStorage(lockedError),
+        isLinuxOverride: () => true,
+        fallbackDirPathOverride: vaultDirPath,
+        machineIdOverride: 'machine-locked',
+        encryptOverride: _testEncrypt,
+        decryptOverride: _testDecrypt,
+      );
+
+      await expectLater(
+        () => storage.read(key: 'token'),
+        throwsA(isA<PlatformException>().having((e) => e.code, 'code', 'KeyringLocked')),
+      );
+      await expectLater(
+        () => storage.write(key: 'token', value: 'new-val'),
+        throwsA(isA<PlatformException>().having((e) => e.code, 'code', 'KeyringLocked')),
+      );
+      expect(storage.isUsingFallback, isFalse);
+      expect(Directory(vaultDirPath).existsSync(), isFalse);
+    });
+
+    test('auto-migrates missing fallback keys back to primary and cleans up vault files when Secret Service recovers', () async {
+      final vaultDirPath = p.join(tempDir.path, 'vault');
+      final unavailable = PlatformException(
+        code: 'Libsecret error',
+        message: 'No Secret Service on bus',
+      );
+
+      // Populate fallback vault while Secret Service is unavailable
+      final fallbackWriter = ResilientLinuxSecureStorage(
+        primary: _ThrowingSecureStorage(unavailable),
+        isLinuxOverride: () => true,
+        fallbackDirPathOverride: vaultDirPath,
+        machineIdOverride: 'machine-mig',
+        encryptOverride: _testEncrypt,
+        decryptOverride: _testDecrypt,
+      );
+      await fallbackWriter.write(key: 'migrated_key', value: 'from_fallback');
+      await fallbackWriter.write(key: 'existing_key', value: 'stale_fallback');
+
+      final vaultFile = File(p.join(vaultDirPath, 'vault.enc'));
+      final keyFile = File(p.join(vaultDirPath, 'vault.key'));
+      expect(vaultFile.existsSync(), isTrue);
+      expect(keyFile.existsSync(), isTrue);
+
+      // Secret Service is now available with a newer value for existing_key
+      final recoveredPrimary = _InMemorySecureStorage();
+      await recoveredPrimary.write(key: 'existing_key', value: 'fresh_primary');
+
+      final recoveredStorage = ResilientLinuxSecureStorage(
+        primary: recoveredPrimary,
+        isLinuxOverride: () => true,
+        fallbackDirPathOverride: vaultDirPath,
+        machineIdOverride: 'machine-mig',
+        encryptOverride: _testEncrypt,
+        decryptOverride: _testDecrypt,
+      );
+
+      expect(await recoveredStorage.read(key: 'migrated_key'), 'from_fallback');
+      expect(await recoveredPrimary.read(key: 'migrated_key'), 'from_fallback');
+      expect(await recoveredPrimary.read(key: 'existing_key'), 'fresh_primary');
+      expect(vaultFile.existsSync(), isFalse);
+      expect(keyFile.existsSync(), isFalse);
+      expect(recoveredStorage.isUsingFallback, isFalse);
     });
   });
 }

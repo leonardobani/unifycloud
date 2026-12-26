@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import 'resilient_secure_storage.dart';
+
 /// Riverpod provider for [SecureConfigService].
 final secureConfigServiceProvider = Provider<SecureConfigService>((ref) {
   return SecureConfigService();
@@ -12,13 +14,18 @@ class SecureConfigService {
 
   SecureConfigService([FlutterSecureStorage? storage])
       : _storage = storage ?? defaultStorage;
-  static const FlutterSecureStorage defaultStorage = FlutterSecureStorage(
+  static const FlutterSecureStorage platformDefaultStorage =
+      FlutterSecureStorage(
     iOptions: IOSOptions(
       accessibility: KeychainAccessibility.first_unlock,
     ),
     mOptions: MacOsOptions(
       accessibility: KeychainAccessibility.first_unlock,
     ),
+  );
+
+  static final FlutterSecureStorage defaultStorage = ResilientLinuxSecureStorage(
+    primary: platformDefaultStorage,
   );
 
   final FlutterSecureStorage _storage;

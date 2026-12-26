@@ -33,7 +33,7 @@ void main([List<String> args = const []]) async {
       args.contains('--background') || args.contains('--minimized');
 
   // Load persisted settings synchronously before building UI so App Lock engages immediately
-  const storage = SecureConfigService.defaultStorage;
+  final storage = SecureConfigService.defaultStorage;
   final autostartService = DesktopAutostartService();
   final initialSettings = await SettingsNotifier.loadPersistedSettings(
     storage,

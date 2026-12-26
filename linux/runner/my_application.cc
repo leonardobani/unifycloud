@@ -12,6 +12,7 @@
 #include <string>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "linux_vault_fallback.h"
 #include "quick_peek_linux.h"
 
 namespace {
@@ -233,6 +234,7 @@ struct _MyApplication {
   FlMethodChannel* autostart_channel;
   FlMethodChannel* deep_links_channel;
   QuickPeekLinuxBridge* quick_peek_bridge;
+  LinuxVaultFallbackBridge* vault_fallback_bridge;
   gchar* pending_deep_link;
   gboolean deep_link_listener_ready;
   GCancellable* portal_cancellable;
@@ -535,6 +537,11 @@ static void my_application_activate(GApplication* application) {
   }
   self->quick_peek_bridge = quick_peek_linux_register(engine);
 
+  if (self->vault_fallback_bridge != nullptr) {
+    linux_vault_fallback_dispose(self->vault_fallback_bridge);
+  }
+  self->vault_fallback_bridge = linux_vault_fallback_register(engine);
+
   if (!self->start_hidden) {
     gtk_widget_grab_focus(GTK_WIDGET(view));
   }
@@ -650,6 +657,10 @@ static void my_application_dispose(GObject* object) {
     quick_peek_linux_dispose(self->quick_peek_bridge);
     self->quick_peek_bridge = nullptr;
   }
+  if (self->vault_fallback_bridge != nullptr) {
+    linux_vault_fallback_dispose(self->vault_fallback_bridge);
+    self->vault_fallback_bridge = nullptr;
+  }
   g_clear_pointer(&self->pending_deep_link, g_free);
   self->deep_link_listener_ready = FALSE;
   g_clear_pointer(&self->dart_entrypoint_arguments, g_strfreev);
@@ -673,6 +684,7 @@ static void my_application_init(MyApplication* self) {
   self->autostart_channel = nullptr;
   self->deep_links_channel = nullptr;
   self->quick_peek_bridge = nullptr;
+  self->vault_fallback_bridge = nullptr;
   self->pending_deep_link = nullptr;
   self->deep_link_listener_ready = FALSE;
   self->portal_cancellable = g_cancellable_new();
