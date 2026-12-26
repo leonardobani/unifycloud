@@ -2,7 +2,7 @@
 
 This folder contains the Inno Setup installer script and PowerShell build/publish automation for creating official **Windows x64** releases of UnifyCloud from a Windows 10/11 PC or virtual machine.
 
-> **Automated CI Releases:** Pushing a version tag (`v*`, e.g. `v2.1.0`) now automatically triggers the `build_windows_release` job on GitLab's Windows SaaS runner in `.gitlab-ci.yml` and attaches the Windows installer, portable ZIP, and `SHA256SUMS.txt` to the GitLab Release. This manual VM guide remains supported as a fallback and for local Windows testing.
+> **Automated CI Releases:** Pushing a version tag (`v*`, e.g. `v2.1.1`) now automatically triggers the `build_windows_release` job on GitLab's Windows SaaS runner in `.gitlab-ci.yml` and attaches the Windows installer, portable ZIP, and `SHA256SUMS.txt` to the GitLab Release. This manual VM guide remains supported as a fallback and for local Windows testing.
 
 ## 1. One-Time Windows VM Setup
 
@@ -67,11 +67,11 @@ Test both the installer and the portable ZIP inside your VM before publishing.
 
 ## 4. Publish to GitLab Releases (Updates Website Downloads Automatically)
 
-1. Push your version tag to GitLab (e.g. `git tag v2.1.0 && git push origin v2.1.0`).
+1. Push your version tag to GitLab (e.g. `git tag v2.1.1 && git push origin v2.1.1`).
 2. Create a GitLab Personal Access Token with the `api` scope (or reuse an existing release token) and run:
    ```powershell
    $env:GITLAB_TOKEN = "glpat-xxxxxxxxxxxxxxxxxxxx"
-   .\packaging\windows\publish_gitlab_release.ps1 -Tag v2.1.0
+   .\packaging\windows\publish_gitlab_release.ps1 -Tag v2.1.1
    ```
 
 The script uploads all three files to your **GitLab Generic Package Registry** and attaches fixed direct-download permalinks (`/UnifyCloud-Setup-x64.exe`, `/unifycloud-windows-x64.zip`, `/SHA256SUMS.txt`) to the GitLab Release. The **Download for Windows** buttons on [unifycloud.leonardobani.dev](https://unifycloud.leonardobani.dev/) automatically resolve to the latest release with no website edits needed.

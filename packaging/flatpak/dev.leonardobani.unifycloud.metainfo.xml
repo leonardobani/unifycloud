@@ -66,6 +66,17 @@
   </branding>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.1.1" date="2026-12-26">
+      <description>
+        <p>Desktop polish, cross-platform fixes, and expanded platform build support:</p>
+        <ul>
+          <li>Theme-integrated custom desktop window title bar.</li>
+          <li>Linux Wayland workaround fixing black screen when re-showing a hidden window from tray.</li>
+          <li>Windows single-instance IPC, deep-link support, drive path handling, and cross-platform mount path fixes.</li>
+          <li>Hardened macOS dylib loading, updated iOS/macOS packaging scripts, Cloud Trash web URL support, and expanded multi-platform CI release pipelines.</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.1.0" date="2026-12-22">
       <description>
         <p>Major feature, UX, and security release:</p>

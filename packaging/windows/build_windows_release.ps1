@@ -12,7 +12,7 @@
     Flutter, Inno Setup) and exits without building.
 
 .PARAMETER Version
-    Override release version (e.g. "2.1.0"). Defaults to the version in pubspec.yaml.
+    Override release version (e.g. "2.1.1"). Defaults to the version in pubspec.yaml.
 
 .PARAMETER BuildNumber
     Override build number (e.g. "5"). Defaults to the +build suffix in pubspec.yaml (or "1").
@@ -29,7 +29,7 @@
 .EXAMPLE
     .\packaging\windows\build_windows_release.ps1 -CheckEnv
     .\packaging\windows\build_windows_release.ps1
-    .\packaging\windows\build_windows_release.ps1 -Version 2.1.0 -BuildNumber 5 -RunGoTests
+    .\packaging\windows\build_windows_release.ps1 -Version 2.1.1 -BuildNumber 6 -RunGoTests
 #>
 [CmdletBinding()]
 param(

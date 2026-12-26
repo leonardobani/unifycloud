@@ -1,0 +1,3 @@
+- File Explorer UI refinements, Cloud Trash web URL support, and updated translations across all 6 languages.
+- Cross-platform mount path and Go backend path handling improvements.
+- Desktop theme-integrated custom title bar, Linux Wayland re-show fix, and Windows single-instance / deep-link support.

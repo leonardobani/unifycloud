@@ -1,0 +1,3 @@
+- Miglioramenti all'interfaccia Esplora File, supporto URL web per il Cestino cloud e traduzioni aggiornate per tutte e 6 le lingue.
+- Miglioramenti alla gestione dei percorsi locali e dei mount nel backend Go.
+- Barra del titolo desktop integrata col tema, fix Wayland su Linux al ripristino da tray e supporto single-instance / deep-link su Windows.
