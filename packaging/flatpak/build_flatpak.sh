@@ -22,32 +22,33 @@ cp -f "$PROJECT_ROOT/go_backend/librclone_wrapper.so" "$PROJECT_ROOT/build/linux
 echo "==> [4/4] Verifying Flatpak tools..."
 cd "$SCRIPT_DIR"
 
-if ! command -v flatpak-builder &> /dev/null; then
+BUILDER_CMD=()
+if command -v flatpak-builder &> /dev/null; then
+    BUILDER_CMD=(flatpak-builder --disable-rofiles-fuse)
+elif command -v flatpak &> /dev/null && flatpak info org.flatpak.Builder &> /dev/null; then
+    BUILDER_CMD=(flatpak run org.flatpak.Builder --disable-rofiles-fuse)
+else
     echo "----------------------------------------------------------------------"
-    echo "AVVISO: 'flatpak-builder' non è installato in questo container."
+    echo "ERRORE: né 'flatpak-builder' né 'org.flatpak.Builder' sono installati."
     echo ""
-    echo "Per installarlo sulla tua macchina host (Fedora/Silverblue/Ubuntu):"
+    echo "Per installare org.flatpak.Builder via Flatpak (consigliato):"
+    echo "  flatpak install --user flathub org.flatpak.Builder"
+    echo ""
+    echo "Oppure installa il pacchetto di sistema:"
     echo "  Fedora: sudo dnf install flatpak-builder"
     echo "  Ubuntu/Debian: sudo apt install flatpak-builder"
-    echo ""
-    echo "Poi esegui direttamente da terminale (nella cartella packaging/flatpak):"
-    echo "  flatpak-builder --user --install --force-clean build-dir dev.leonardobani.unifycloud.yml"
-    echo ""
-    echo "Oppure per generare un pacchetto singolo .flatpak standalone:"
-    echo "  flatpak-builder --force-clean build-dir dev.leonardobani.unifycloud.yml --repo=repo"
-    echo "  flatpak build-bundle repo unifycloud.flatpak dev.leonardobani.unifycloud"
     echo "----------------------------------------------------------------------"
-    exit 0
+    exit 1
 fi
 
-echo "==> Compilazione pacchetto Flatpak con flatpak-builder..."
-flatpak-builder --user --install --force-clean build-dir dev.leonardobani.unifycloud.yml
+echo "==> Compilazione e installazione Flatpak con: ${BUILDER_CMD[*]}"
+"${BUILDER_CMD[@]}" --user --install --force-clean build-dir dev.leonardobani.unifycloud.yml --repo=repo
 
-echo "==> Creazione bundle esportabile standalone (unifycloud.flatpak)..."
-flatpak-builder --force-clean build-dir dev.leonardobani.unifycloud.yml --repo=repo
-flatpak build-bundle repo unifycloud.flatpak dev.leonardobani.unifycloud
+echo "==> Creazione bundle esportabile standalone (unifycloud-x86_64.flatpak)..."
+flatpak build-bundle --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo repo unifycloud-x86_64.flatpak dev.leonardobani.unifycloud
+rm -rf build-dir
 
 echo "==> Successo! Pacchetto Flatpak pronto:"
 echo "    - Installato localmente nell'ambiente Flatpak utente: flatpak run dev.leonardobani.unifycloud"
-echo "    - File bundle autonomo generato: $SCRIPT_DIR/unifycloud.flatpak"
+echo "    - File bundle autonomo generato: $SCRIPT_DIR/unifycloud-x86_64.flatpak"
 
