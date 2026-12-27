@@ -32,8 +32,8 @@ modules:
     build-commands:
       # Install full Flutter Linux bundle so lib/ and data/ sit beside the executable
       - mkdir -p /app/dev.leonardobani.unifycloud /app/bin
-      - cp -r unifycloud lib data /app/dev.leonardobani.unifycloud/
-      - chmod 0755 /app/dev.leonardobani.unifycloud/unifycloud
+      - cp -r unifycloud unifycloud-ui lib data /app/dev.leonardobani.unifycloud/
+      - chmod 0755 /app/dev.leonardobani.unifycloud/unifycloud /app/dev.leonardobani.unifycloud/unifycloud-ui
       - ln -s /app/dev.leonardobani.unifycloud/unifycloud /app/bin/unifycloud
       # Desktop environment integration
       - install -Dm644 dev.leonardobani.unifycloud.desktop -t /app/share/applications

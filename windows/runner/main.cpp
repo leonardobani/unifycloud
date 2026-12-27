@@ -12,7 +12,17 @@ namespace {
 
 bool HasStartHiddenFlag(const std::vector<std::string>& args) {
   for (const auto& arg : args) {
-    if (arg == "--background" || arg == "--minimized") {
+    if (arg == "--background" || arg == "--minimized" || arg == "--sync-once") {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool IsSupervisedLaunch(const std::vector<std::string>& args) {
+  for (const auto& arg : args) {
+    if (arg == "--ipc-port" || arg.rfind("--ipc-port=", 0) == 0 ||
+        arg == "--sync-once") {
       return true;
     }
   }
@@ -65,41 +75,47 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
   const bool start_hidden = HasStartHiddenFlag(command_line_arguments);
+  const bool supervised = IsSupervisedLaunch(command_line_arguments);
   const std::string cli_url = FindFirstHttpUrl(command_line_arguments);
 
   HANDLE single_instance_mutex = nullptr;
 #ifdef NDEBUG
-  // Release builds run as a single instance so relaunching UnifyCloud raises
-  // an already-running tray instance and forwards CLI URLs via WM_COPYDATA.
-  single_instance_mutex = ::CreateMutexW(
-      nullptr, TRUE, L"Local\\dev.leonardobani.unifycloud.single_instance");
-  if (single_instance_mutex != nullptr &&
-      ::GetLastError() == ERROR_ALREADY_EXISTS) {
-    HWND existing =
-        ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"UnifyCloud");
-    if (existing != nullptr) {
-      if (!cli_url.empty()) {
-        COPYDATASTRUCT cds{};
-        cds.dwData = FlutterWindow::kDeepLinkMagic;
-        cds.cbData = static_cast<DWORD>(cli_url.size());
-        cds.lpData = const_cast<char*>(cli_url.data());
-        ::SendMessageTimeoutW(existing, WM_COPYDATA, 0,
-                              reinterpret_cast<LPARAM>(&cds),
-                              SMTO_ABORTIFHUNG, 2000, nullptr);
-      } else if (!start_hidden) {
-        COPYDATASTRUCT cds{};
-        cds.dwData = FlutterWindow::kActivateWindowMagic;
-        cds.cbData = 0;
-        cds.lpData = nullptr;
-        ::SendMessageTimeoutW(existing, WM_COPYDATA, 0,
-                              reinterpret_cast<LPARAM>(&cds),
-                              SMTO_ABORTIFHUNG, 2000, nullptr);
+  // Release builds run as a single instance when launched standalone; when
+  // launched by the tray supervisor (--ipc-port / --sync-once), the supervisor
+  // owns the single-instance mutex instead.
+  if (!supervised) {
+    single_instance_mutex = ::CreateMutexW(
+        nullptr, TRUE, L"Local\\dev.leonardobani.unifycloud.single_instance");
+    if (single_instance_mutex != nullptr &&
+        ::GetLastError() == ERROR_ALREADY_EXISTS) {
+      HWND existing =
+          ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"UnifyCloud");
+      if (existing != nullptr) {
+        if (!cli_url.empty()) {
+          COPYDATASTRUCT cds{};
+          cds.dwData = FlutterWindow::kDeepLinkMagic;
+          cds.cbData = static_cast<DWORD>(cli_url.size());
+          cds.lpData = const_cast<char*>(cli_url.data());
+          ::SendMessageTimeoutW(existing, WM_COPYDATA, 0,
+                                reinterpret_cast<LPARAM>(&cds),
+                                SMTO_ABORTIFHUNG, 2000, nullptr);
+        } else if (!start_hidden) {
+          COPYDATASTRUCT cds{};
+          cds.dwData = FlutterWindow::kActivateWindowMagic;
+          cds.cbData = 0;
+          cds.lpData = nullptr;
+          ::SendMessageTimeoutW(existing, WM_COPYDATA, 0,
+                                reinterpret_cast<LPARAM>(&cds),
+                                SMTO_ABORTIFHUNG, 2000, nullptr);
+        }
       }
+      ::CloseHandle(single_instance_mutex);
+      ::CoUninitialize();
+      return EXIT_SUCCESS;
     }
-    ::CloseHandle(single_instance_mutex);
-    ::CoUninitialize();
-    return EXIT_SUCCESS;
   }
+#else
+  (void)supervised;
 #endif
 
   flutter::DartProject project(L"data");

@@ -283,5 +283,84 @@ void main() {
         expect(status.localizedLabel(en), isNotEmpty);
       }
     });
+
+    test('nextDueAt computes accurate wall-clock schedules for all frequencies', () {
+      final now = DateTime(2026, 12, 28, 10);
+
+      const base = SyncRule(
+        id: 'r1',
+        name: 'Rule',
+        localPath: '/tmp',
+        remote: 'gdrive',
+        remotePath: 'backup',
+      );
+
+      // Disabled or manual -> null
+      expect(base.copyWith(isEnabled: false).nextDueAt(now), isNull);
+      expect(base.copyWith(frequency: SyncFrequency.manual).nextDueAt(now), isNull);
+
+      // Never synced interval rule -> due now
+      expect(base.nextDueAt(now), equals(now));
+
+      // Interval rules add duration to lastSyncTime
+      final last = DateTime(2026, 12, 28, 9, 45);
+      expect(
+        base
+            .copyWith(
+              frequency: SyncFrequency.minutes15,
+              lastSyncTime: () => last,
+            )
+            .nextDueAt(now),
+        equals(DateTime(2026, 12, 28, 10)),
+      );
+      expect(
+        base
+            .copyWith(
+              frequency: SyncFrequency.hourly,
+              lastSyncTime: () => last,
+            )
+            .nextDueAt(now),
+        equals(DateTime(2026, 12, 28, 10, 45)),
+      );
+      expect(
+        base
+            .copyWith(
+              frequency: SyncFrequency.daily,
+              lastSyncTime: () => last,
+            )
+            .nextDueAt(now),
+        equals(DateTime(2026, 12, 29, 9, 45)),
+      );
+
+      // dailyAt before scheduled time -> today
+      final dailyAt = base.copyWith(
+        frequency: SyncFrequency.dailyAt,
+        scheduledHour: () => 22,
+        scheduledMinute: () => 30,
+      );
+      expect(
+        dailyAt.nextDueAt(DateTime(2026, 12, 28, 10)),
+        equals(DateTime(2026, 12, 28, 22, 30)),
+      );
+      // dailyAt after scheduled time, never synced -> today (due now)
+      expect(
+        dailyAt.nextDueAt(DateTime(2026, 12, 28, 23)),
+        equals(DateTime(2026, 12, 28, 22, 30)),
+      );
+      // dailyAt after scheduled time, synced earlier today before slot -> today (due now)
+      expect(
+        dailyAt
+            .copyWith(lastSyncTime: () => DateTime(2026, 12, 28, 8))
+            .nextDueAt(DateTime(2026, 12, 28, 23)),
+        equals(DateTime(2026, 12, 28, 22, 30)),
+      );
+      // dailyAt after scheduled time, already synced today at/after slot -> tomorrow
+      expect(
+        dailyAt
+            .copyWith(lastSyncTime: () => DateTime(2026, 12, 28, 22, 31))
+            .nextDueAt(DateTime(2026, 12, 28, 23)),
+        equals(DateTime(2026, 12, 29, 22, 30)),
+      );
+    });
   });
 }

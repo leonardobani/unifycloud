@@ -5,6 +5,9 @@ project(runner LANGUAGES CXX)
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
 set(BINARY_NAME "unifycloud")
+# Internal Flutter GTK runner executable launched on demand by the lightweight
+# tray supervisor (`unifycloud`).
+set(UI_BINARY_NAME "unifycloud-ui")
 # The unique GTK application identifier for this application. See:
 # https://wiki.gnome.org/HowDoI/ChooseApplicationID
 set(APPLICATION_ID "dev.leonardobani.unifycloud")
@@ -53,12 +56,16 @@ add_subdirectory(${FLUTTER_MANAGED_DIR})
 # System-level dependencies.
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(GTK REQUIRED IMPORTED_TARGET gtk+-3.0)
+pkg_check_modules(GIO_UNIX REQUIRED IMPORTED_TARGET gio-unix-2.0)
+pkg_check_modules(LIBPNG REQUIRED IMPORTED_TARGET libpng)
 
-# Application build; see runner/CMakeLists.txt.
+# Application builds; see runner/CMakeLists.txt and tray_supervisor/CMakeLists.txt.
 add_subdirectory("runner")
+add_subdirectory("tray_supervisor")
 
 # Run the Flutter tool portions of the build. This must not be removed.
-add_dependencies(${BINARY_NAME} flutter_assemble)
+add_dependencies(${UI_BINARY_NAME} flutter_assemble)
+add_dependencies(${BINARY_NAME} ${UI_BINARY_NAME})
 
 # Build Go Rclone shared library if Go is installed
 find_program(GO_EXECUTABLE go)
@@ -76,22 +83,25 @@ if(GO_EXECUTABLE)
     VERBATIM
   )
   add_custom_target(build_go_backend ALL DEPENDS "${GO_LIB_OUTPUT}")
-  add_dependencies(${BINARY_NAME} build_go_backend)
+  add_dependencies(${UI_BINARY_NAME} build_go_backend)
 endif()
 
 # Only the install-generated bundle's copy of the executable will launch
 # correctly, since the resources must in the right relative locations. To avoid
 # people trying to run the unbundled copy, put it in a subdirectory instead of
 # the default top-level location.
-set_target_properties(${BINARY_NAME}
+set_target_properties(${UI_BINARY_NAME}
   PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/intermediates_do_not_run"
 )
 
 
 # Generated plugin build rules, which manage building the plugins and adding
-# them to the application.
+# them to the Flutter UI runner target (NOT the lightweight tray supervisor).
+set(_SUPERVISOR_BINARY_NAME "${BINARY_NAME}")
+set(BINARY_NAME "${UI_BINARY_NAME}")
 include(flutter/generated_plugins.cmake)
+set(BINARY_NAME "${_SUPERVISOR_BINARY_NAME}")
 
 # Ensure all plugins wait for flutter_assemble to generate headers and libraries before compilation
 foreach(plugin ${FLUTTER_PLUGIN_LIST})
@@ -123,7 +133,8 @@ install(CODE "
 set(INSTALL_BUNDLE_DATA_DIR "${CMAKE_INSTALL_PREFIX}/data")
 set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}/lib")
 
-install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
+install(TARGETS ${BINARY_NAME} ${UI_BINARY_NAME}
+  RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
 
 install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"

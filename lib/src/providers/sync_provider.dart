@@ -96,8 +96,45 @@ class SyncNotifier extends Notifier<List<SyncRule>> {
         (r) => r.isEnabled && r.frequency != SyncFrequency.manual,
       );
 
+  /// Earliest wall-clock timestamp when any enabled scheduled rule becomes due.
+  DateTime? computeNextDueAt([DateTime? now]) {
+    DateTime? earliest;
+    for (final rule in state) {
+      final due = rule.nextDueAt(now);
+      if (due == null) continue;
+      if (earliest == null || due.isBefore(earliest)) {
+        earliest = due;
+      }
+    }
+    return earliest;
+  }
+
+  /// Awaits completion of any queued sync-rule persistence writes.
+  Future<void> flushPendingPersistence() => _persistQueue;
+
+  /// Loads persisted rules, runs every currently due rule sequentially, flushes
+  /// updated timestamps, and notifies the Linux tray supervisor of the next due time.
+  Future<void> runDueRulesOnce() async {
+    await _persistQueue;
+    if (!ref.mounted) return;
+    await _checkScheduledRules();
+    if (!ref.mounted) return;
+    await _persistQueue;
+    _notifySupervisorNextSyncDue();
+  }
+
+  void _notifySupervisorNextSyncDue() {
+    if (!ref.mounted) return;
+    try {
+      unawaited(
+        ref.read(trayServiceProvider).updateNextSyncDue(computeNextDueAt()),
+      );
+    } catch (_) {}
+  }
+
   void _syncSchedulerTimer() {
     if (!ref.mounted) return;
+    _notifySupervisorNextSyncDue();
     if (_hasScheduledEnabledRules) {
       if (_scheduleTimer == null || !_scheduleTimer!.isActive) {
         // Checks every 30 seconds for scheduled rules that are due

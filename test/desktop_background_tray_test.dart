@@ -1,5 +1,7 @@
 // ignore_for_file: deprecated_member_use
 
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui';
 
@@ -12,6 +14,7 @@ import 'package:unifycloud/src/providers/settings_provider.dart';
 import 'package:unifycloud/src/providers/transfer_provider.dart';
 import 'package:unifycloud/src/services/background_service.dart';
 import 'package:unifycloud/src/services/desktop_autostart_service.dart';
+import 'package:unifycloud/src/services/linux_tray_ipc_client.dart';
 import 'package:unifycloud/src/services/rclone_service.dart';
 import 'package:unifycloud/src/services/tray_service.dart';
 import 'package:window_manager/legacy.dart';
@@ -1030,4 +1033,467 @@ void main() {
       expect(win.setTitleBarStyleCalls, equals(3));
     });
   });
+
+  group('Linux Tray Supervisor IPC & Hibernation', () {
+    test('parseIpcSocketArg supports both separate and equals forms', () {
+      expect(parseIpcSocketArg(['--ipc-socket', '/tmp/a.sock']), '/tmp/a.sock');
+      expect(parseIpcSocketArg(['--ipc-socket=/tmp/b.sock']), '/tmp/b.sock');
+      expect(parseIpcSocketArg(['--background']), isNull);
+    });
+
+    test('UnixSocketTraySupervisorClient round-trips NDJSON over a real Unix socket', () async {
+      final tmpDir = Directory.systemTemp.createTempSync('uc_ipc_test_');
+      addTearDown(() {
+        if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
+      });
+      final sockPath = '${tmpDir.path}/tray.sock';
+      final server = await ServerSocket.bind(
+        InternetAddress(sockPath, type: InternetAddressType.unix),
+        0,
+      );
+      addTearDown(server.close);
+
+      final received = <Map<String, dynamic>>[];
+      Socket? serverConn;
+      final serverReady = Completer<void>();
+      server.listen((conn) {
+        serverConn = conn;
+        utf8.decoder
+            .bind(conn)
+            .transform(const LineSplitter())
+            .listen((line) {
+          received.add(jsonDecode(line) as Map<String, dynamic>);
+        });
+        serverReady.complete();
+      });
+
+      final client = UnixSocketTraySupervisorClient(sockPath);
+      var showCount = 0;
+      var hideCount = 0;
+      String? openedUrl;
+      var quitCount = 0;
+
+      await client.connect(
+        onShow: () => showCount++,
+        onHide: () => hideCount++,
+        onOpenUrl: (url) => openedUrl = url,
+        onQuit: () => quitCount++,
+      );
+      await serverReady.future;
+
+      final due = DateTime.utc(2026, 12, 28, 22, 30);
+      await client.sendState(
+        tooltip: 'UnifyCloud',
+        menu: const [
+          TrayMenuEntry(key: 'show_window', label: 'Show'),
+          TrayMenuEntry.separator(),
+        ],
+        windowVisible: true,
+        minimizeToTray: true,
+        idleLabels: const SupervisorIdleLabels(
+          tooltip: 'UnifyCloud',
+          showLabel: 'Show',
+          hideLabel: 'Hide',
+          statusIdleLine: 'Status: Idle',
+          quitLabel: 'Quit',
+        ),
+        nextSyncDueAt: due,
+      );
+
+      serverConn!.write('{"type":"show"}\n');
+      serverConn!.write('{"type":"hide"}\n');
+      serverConn!.write('{"type":"open_url","url":"https://example.com/share"}\n');
+      serverConn!.write('{"type":"quit"}\n');
+      await serverConn!.flush();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(showCount, equals(1));
+      expect(hideCount, equals(1));
+      expect(openedUrl, equals('https://example.com/share'));
+      expect(quitCount, equals(1));
+      expect(received, isNotEmpty);
+      expect(received.first['type'], equals('state'));
+      expect(
+        received.first['next_sync_due_ms'],
+        equals(due.millisecondsSinceEpoch),
+      );
+
+      await client.sendHibernateReady();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(received.last['type'], equals('hibernate_ready'));
+      await serverConn!.close();
+    });
+
+    test('supervised close hibernates immediately when idle without tray_manager init', () async {
+      final nativeBackend = _FakeTrayBackend();
+      final sup = _FakeSupervisorClient();
+      final win = _FakeWindowManager();
+      final exitCodes = <int>[];
+      var beforeHibernateCalls = 0;
+
+      final container = ProviderContainer(
+        overrides: [
+          settingsProvider.overrideWith(
+            () => SettingsNotifier(const AppSettings()),
+          ),
+          trayServiceProvider.overrideWith(
+            (ref) => TrayService.forTesting(
+              ref,
+              trayBackend: nativeBackend,
+              supervisorClient: sup,
+              windowManager: win,
+              isSupportedOverride: () => true,
+              isLinuxOverride: () => true,
+              exitHandler: exitCodes.add,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final tray = container.read(trayServiceProvider);
+      tray.onBeforeHibernate = () async => beforeHibernateCalls++;
+      await tray.initialize();
+
+      expect(sup.connected, isTrue);
+      expect(nativeBackend.initializeCalls, equals(0));
+
+      tray.onWindowClose();
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+
+      expect(sup.hibernateReadyCalls, equals(1));
+      expect(beforeHibernateCalls, equals(1));
+      expect(exitCodes, equals([0]));
+    });
+
+    test('supervised close defers hibernate while busy and cancels on show', () async {
+      final sup = _FakeSupervisorClient();
+      final win = _FakeWindowManager();
+      final exitCodes = <int>[];
+      var showCallbackCalls = 0;
+
+      final container = ProviderContainer(
+        overrides: [
+          settingsProvider.overrideWith(
+            () => SettingsNotifier(const AppSettings()),
+          ),
+          trayServiceProvider.overrideWith(
+            (ref) => TrayService.forTesting(
+              ref,
+              trayBackend: _FakeTrayBackend(),
+              supervisorClient: sup,
+              windowManager: win,
+              hibernateGraceDuration: const Duration(milliseconds: 60),
+              isSupportedOverride: () => true,
+              isLinuxOverride: () => true,
+              exitHandler: exitCodes.add,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final tray = container.read(trayServiceProvider);
+      tray.onShowWindowRequested = () => showCallbackCalls++;
+      await tray.initialize();
+      await tray.updateTransferStatus(activeTransfers: 1, formattedSpeed: '5 MB/s');
+
+      tray.onWindowClose();
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+
+      expect(win.hideCalls, equals(1));
+      expect(tray.isPendingHibernate, isTrue);
+      expect(sup.hibernateReadyCalls, equals(0));
+      expect(exitCodes, isEmpty);
+
+      // Show cancels deferred hibernate.
+      sup.onShow!();
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(tray.isPendingHibernate, isFalse);
+      expect(showCallbackCalls, equals(1));
+
+      // Closing again while busy and letting transfer finish triggers hibernate after grace.
+      tray.onWindowClose();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(tray.isPendingHibernate, isTrue);
+      await tray.updateTransferStatus(activeTransfers: 0, formattedSpeed: '');
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+
+      expect(sup.hibernateReadyCalls, equals(1));
+      expect(exitCodes, equals([0]));
+    });
+
+    test('supervised quit_all runs when minimizeToTray is false, and supervisor quit skips redundant quit_all', () async {
+      final sup1 = _FakeSupervisorClient();
+      final exits1 = <int>[];
+      final c1 = ProviderContainer(
+        overrides: [
+          settingsProvider.overrideWith(
+            () => SettingsNotifier(const AppSettings(minimizeToTray: false)),
+          ),
+          trayServiceProvider.overrideWith(
+            (ref) => TrayService.forTesting(
+              ref,
+              trayBackend: _FakeTrayBackend(),
+              supervisorClient: sup1,
+              windowManager: _FakeWindowManager(),
+              isSupportedOverride: () => true,
+              isLinuxOverride: () => true,
+              exitHandler: exits1.add,
+            ),
+          ),
+        ],
+      );
+      addTearDown(c1.dispose);
+      final t1 = c1.read(trayServiceProvider);
+      await t1.initialize();
+      t1.onWindowClose();
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(sup1.quitAllCalls, equals(1));
+      expect(exits1, equals([0]));
+
+      final sup2 = _FakeSupervisorClient();
+      final exits2 = <int>[];
+      final c2 = ProviderContainer(
+        overrides: [
+          settingsProvider.overrideWith(
+            () => SettingsNotifier(const AppSettings()),
+          ),
+          trayServiceProvider.overrideWith(
+            (ref) => TrayService.forTesting(
+              ref,
+              trayBackend: _FakeTrayBackend(),
+              supervisorClient: sup2,
+              windowManager: _FakeWindowManager(),
+              isSupportedOverride: () => true,
+              isLinuxOverride: () => true,
+              exitHandler: exits2.add,
+            ),
+          ),
+        ],
+      );
+      addTearDown(c2.dispose);
+      final t2 = c2.read(trayServiceProvider);
+      await t2.initialize();
+      sup2.onQuit!();
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(sup2.quitAllCalls, equals(0));
+      expect(exits2, equals([0]));
+    });
+
+    test('updateNextSyncDue forwards next scheduled sync timestamp to supervisor', () async {
+      final sup = _FakeSupervisorClient();
+      final container = ProviderContainer(
+        overrides: [
+          trayServiceProvider.overrideWith(
+            (ref) => TrayService.forTesting(
+              ref,
+              trayBackend: _FakeTrayBackend(),
+              supervisorClient: sup,
+              windowManager: _FakeWindowManager(),
+              isSupportedOverride: () => true,
+              isLinuxOverride: () => true,
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final tray = container.read(trayServiceProvider);
+      await tray.initialize();
+      final due = DateTime.utc(2026, 12, 28, 22);
+      await tray.updateNextSyncDue(due);
+      expect(sup.lastNextSyncDueAt, equals(due));
+    });
+
+    test('DesktopAutostartService prefers UNIFYCLOUD_SUPERVISOR_BIN on native Linux', () {
+      final service = DesktopAutostartService(
+        platformOverride: DesktopAutostartPlatform.linux,
+        flatpakOverride: false,
+        environmentOverride: const {
+          'UNIFYCLOUD_SUPERVISOR_BIN': '/opt/unifycloud/unifycloud',
+        },
+      );
+      expect(service.executablePath, equals('/opt/unifycloud/unifycloud'));
+    });
+
+    test('parseIpcPortArg and createTraySupervisorClient handle Windows/macOS TCP IPC', () {
+      expect(parseIpcPortArg(['--ipc-port', '41234']), equals(41234));
+      expect(parseIpcPortArg(['--ipc-port=55555']), equals(55555));
+      expect(parseIpcPortArg(['--ipc-port', '0']), isNull);
+      expect(parseIpcPortArg(['--ipc-port', '70000']), isNull);
+      expect(parseIpcPortArg(['--ipc-port', 'abc']), isNull);
+      expect(parseIpcPortArg(['--background']), isNull);
+
+      expect(
+        createTraySupervisorClient(
+          args: ['--ipc-port', '41234'],
+          environment: const {},
+        ),
+        isNull,
+      );
+      final client = createTraySupervisorClient(
+        args: ['--ipc-port=41234'],
+        environment: const {kIpcTokenEnvVar: 'secret-token'},
+      );
+      expect(client, isA<TcpTraySupervisorClient>());
+      final tcpClient = client! as TcpTraySupervisorClient;
+      expect(tcpClient.port, equals(41234));
+      expect(tcpClient.authToken, equals('secret-token'));
+    });
+
+    test('TcpTraySupervisorClient authenticates and round-trips NDJSON over loopback TCP', () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+
+      final received = <Map<String, dynamic>>[];
+      Socket? serverConn;
+      final serverReady = Completer<void>();
+      server.listen((conn) {
+        serverConn = conn;
+        utf8.decoder
+            .bind(conn)
+            .transform(const LineSplitter())
+            .listen((line) {
+          received.add(jsonDecode(line) as Map<String, dynamic>);
+        });
+        serverReady.complete();
+      });
+
+      final client = TcpTraySupervisorClient(
+        port: server.port,
+        authToken: 'test-token-123',
+      );
+      var showCount = 0;
+      var hideCount = 0;
+      String? openedUrl;
+      var quitCount = 0;
+
+      await client.connect(
+        onShow: () => showCount++,
+        onHide: () => hideCount++,
+        onOpenUrl: (url) => openedUrl = url,
+        onQuit: () => quitCount++,
+      );
+      await serverReady.future;
+
+      final due = DateTime.utc(2026, 12, 28, 22, 30);
+      await client.sendState(
+        tooltip: 'UnifyCloud',
+        menu: const [
+          TrayMenuEntry(key: 'show_window', label: 'Show'),
+        ],
+        windowVisible: true,
+        minimizeToTray: true,
+        idleLabels: const SupervisorIdleLabels(
+          tooltip: 'UnifyCloud',
+          showLabel: 'Show',
+          hideLabel: 'Hide',
+          statusIdleLine: 'Status: Idle',
+          quitLabel: 'Quit',
+        ),
+        nextSyncDueAt: due,
+      );
+
+      serverConn!.write('{"type":"show"}\n');
+      serverConn!.write('{"type":"hide"}\n');
+      serverConn!.write('{"type":"open_url","url":"https://example.com/win"}\n');
+      serverConn!.write('{"type":"quit"}\n');
+      await serverConn!.flush();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(received.length, greaterThanOrEqualTo(2));
+      expect(received.first['type'], equals('auth'));
+      expect(received.first['token'], equals('test-token-123'));
+      expect(received[1]['type'], equals('state'));
+      expect(
+        received[1]['next_sync_due_ms'],
+        equals(due.millisecondsSinceEpoch),
+      );
+      expect(showCount, equals(1));
+      expect(hideCount, equals(1));
+      expect(openedUrl, equals('https://example.com/win'));
+      expect(quitCount, equals(1));
+
+      await client.sendQuitAll();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(received.last['type'], equals('quit_all'));
+      await serverConn!.close();
+    });
+
+    test('DesktopAutostartService prefers UNIFYCLOUD_SUPERVISOR_BIN on Windows and macOS', () {
+      final win = DesktopAutostartService(
+        platformOverride: DesktopAutostartPlatform.windows,
+        environmentOverride: const {
+          'UNIFYCLOUD_SUPERVISOR_BIN': r'C:\Program Files\UnifyCloud\unifycloud.exe',
+        },
+      );
+      expect(
+        win.executablePath,
+        equals(r'C:\Program Files\UnifyCloud\unifycloud.exe'),
+      );
+
+      final mac = DesktopAutostartService(
+        platformOverride: DesktopAutostartPlatform.macos,
+        environmentOverride: const {
+          'UNIFYCLOUD_SUPERVISOR_BIN':
+              '/Applications/unifycloud.app/Contents/MacOS/unifycloud',
+        },
+      );
+      expect(
+        mac.executablePath,
+        equals('/Applications/unifycloud.app/Contents/MacOS/unifycloud'),
+      );
+    });
+  });
+}
+
+class _FakeSupervisorClient implements LinuxTraySupervisorClient {
+  bool connected = false;
+  int hibernateReadyCalls = 0;
+  int quitAllCalls = 0;
+  DateTime? lastNextSyncDueAt;
+  VoidCallback? onShow;
+  VoidCallback? onHide;
+  void Function(String url)? onOpenUrl;
+  VoidCallback? onQuit;
+
+  @override
+  Future<void> connect({
+    required VoidCallback onShow,
+    required VoidCallback onHide,
+    required void Function(String url) onOpenUrl,
+    required VoidCallback onQuit,
+  }) async {
+    connected = true;
+    this.onShow = onShow;
+    this.onHide = onHide;
+    this.onOpenUrl = onOpenUrl;
+    this.onQuit = onQuit;
+  }
+
+  @override
+  Future<void> sendState({
+    required String tooltip,
+    required List<TrayMenuEntry> menu,
+    required bool windowVisible,
+    required bool minimizeToTray,
+    required SupervisorIdleLabels idleLabels,
+    DateTime? nextSyncDueAt,
+  }) async {
+    lastNextSyncDueAt = nextSyncDueAt;
+  }
+
+  @override
+  Future<void> sendHibernateReady() async {
+    hibernateReadyCalls++;
+  }
+
+  @override
+  Future<void> sendQuitAll() async {
+    quitAllCalls++;
+  }
+
+  @override
+  Future<void> dispose() async {}
 }

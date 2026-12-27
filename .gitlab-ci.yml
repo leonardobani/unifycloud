@@ -417,6 +417,11 @@ build_linux_release:
       bundle_src = "build/linux/x64/release/bundle"
       shutil.copy2(os.path.join(bundle_src, command), os.path.join(app_dir, command))
       os.chmod(os.path.join(app_dir, command), 0o755)
+      ui_bin = "unifycloud-ui"
+      ui_src = os.path.join(bundle_src, ui_bin)
+      if os.path.exists(ui_src):
+          shutil.copy2(ui_src, os.path.join(app_dir, ui_bin))
+          os.chmod(os.path.join(app_dir, ui_bin), 0o755)
       shutil.copytree(os.path.join(bundle_src, "lib"), os.path.join(app_dir, "lib"))
       shutil.copytree(os.path.join(bundle_src, "data"), os.path.join(app_dir, "data"))
       os.symlink(f"/app/{app_id}/{command}", os.path.join(bin_dir, command))

@@ -5,12 +5,14 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/legacy.dart';
 
 import '../../l10n/l10n_extension.dart';
 import '../providers/settings_provider.dart';
+import 'linux_tray_ipc_client.dart';
 
 /// Descriptor for a single entry in the desktop system tray menu.
 class TrayMenuEntry {
@@ -282,6 +284,14 @@ final trayServiceProvider = Provider<TrayService>((ref) {
       }
     },
   );
+  ref.listen<bool>(
+    settingsProvider.select((s) => s.minimizeToTray),
+    (previous, next) {
+      if (previous != next && service.isInitialized && service.isSupervised) {
+        unawaited(service.refreshStatus(forcePush: true));
+      }
+    },
+  );
   ref.onDispose(service.dispose);
   return service;
 });
@@ -292,7 +302,12 @@ class TrayService with WindowListener {
     this._ref, {
     TrayBackend? trayBackend,
     WindowManager? windowManager,
-  })  : trayBackend = trayBackend ?? _NativeTrayBackend(),
+    this.supervisorClient,
+    this.hibernateGraceDuration = const Duration(seconds: 3),
+  })  : trayBackend = trayBackend ??
+            (supervisorClient != null
+                ? SupervisorTrayBackend()
+                : _NativeTrayBackend()),
         _customWindowManager = windowManager,
         isSupportedOverride = null,
         isLinuxOverride = null,
@@ -308,6 +323,8 @@ class TrayService with WindowListener {
     this._ref, {
     required this.trayBackend,
     WindowManager? windowManager,
+    this.supervisorClient,
+    this.hibernateGraceDuration = const Duration(seconds: 3),
     this.isSupportedOverride,
     this.isLinuxOverride,
     this.isMacOSOverride,
@@ -325,6 +342,8 @@ class TrayService with WindowListener {
   final Ref _ref;
   final TrayBackend trayBackend;
   final WindowManager? _customWindowManager;
+  final LinuxTraySupervisorClient? supervisorClient;
+  final Duration hibernateGraceDuration;
   @visibleForTesting
   final bool Function()? isSupportedOverride;
   @visibleForTesting
@@ -342,10 +361,26 @@ class TrayService with WindowListener {
   /// Optional cleanup hook invoked before `exit(0)` (e.g. wipe vault previews & dispose container).
   Future<void> Function()? onBeforeQuit;
 
+  /// Optional cleanup hook invoked before exiting to hibernate in the tray supervisor.
+  Future<void> Function()? onBeforeHibernate;
+
+  /// Optional callback invoked when the tray supervisor asks to show/open the window
+  /// (used by `--sync-once` mode to mount the UI lazily).
+  VoidCallback? onShowWindowRequested;
+
+  /// Optional callback invoked when the tray supervisor forwards a deep-link URL.
+  void Function(String url)? onOpenUrlRequested;
+
   bool _isInitialized = false;
   bool _isTogglingWindow = false;
   bool _isMenuOpen = false;
   bool _pendingStatusRefresh = false;
+  bool _windowVisible = false;
+  bool _pendingHibernate = false;
+  bool _isHibernating = false;
+  bool _isQuitting = false;
+  DateTime? _nextSyncDueAt;
+  Timer? _hibernateGraceTimer;
   DateTime? _lastToggleAt;
   Timer? _menuOpenResetTimer;
   int _activeTransfers = 0;
@@ -406,6 +441,16 @@ class TrayService with WindowListener {
   /// Whether the tray service has completed initialization.
   bool get isInitialized => _isInitialized;
 
+  /// Whether a lightweight native Linux tray supervisor owns the SNI icon via IPC.
+  bool get isSupervised => supervisorClient != null;
+
+  /// Whether the window is hidden and waiting for active transfers/syncs to finish
+  /// before exiting back to the supervisor.
+  bool get isPendingHibernate => _pendingHibernate;
+
+  /// Next scheduled sync wall-clock time synced with the Linux tray supervisor.
+  DateTime? get nextSyncDueAt => _nextSyncDueAt;
+
   int get activeTransfers => _activeTransfers;
   String get formattedSpeed => _formattedSpeed;
   int get activeSyncs => _activeSyncs;
@@ -458,18 +503,34 @@ class TrayService with WindowListener {
       final initialMenuEntries = _buildMenuEntries(l10n, initialStatusLabel);
       _lastSentTooltip = initialTooltip;
       _lastSentMenuSignature = initialMenuSignature;
-      await trayBackend.initialize(
-        identifier: trayIdentifier,
-        iconAssetPath: trayIconAssetPath,
-        isIconTemplate: _useTemplateIcon,
-        tooltip: initialTooltip,
-        menuTrigger: trigger,
-        initialMenu: initialMenuEntries,
-        onTrayEvent: handleTrayEvent,
-        onMenuItemClick: handleMenuItemClick,
-      );
+      _windowVisible = !startHidden;
 
-      _isInitialized = true;
+      if (isSupervised) {
+        await supervisorClient!.connect(
+          onShow: () => unawaited(_handleSupervisorShow()),
+          onHide: () => unawaited(requestHideOrHibernate()),
+          onOpenUrl: (url) => unawaited(_handleSupervisorOpenUrl(url)),
+          onQuit: () => unawaited(quitApp(notifySupervisor: false)),
+        );
+        _isInitialized = true;
+        await _pushSupervisorState(
+          tooltip: initialTooltip,
+          menu: initialMenuEntries,
+          l10n: l10n,
+        );
+      } else {
+        await trayBackend.initialize(
+          identifier: trayIdentifier,
+          iconAssetPath: trayIconAssetPath,
+          isIconTemplate: _useTemplateIcon,
+          tooltip: initialTooltip,
+          menuTrigger: trigger,
+          initialMenu: initialMenuEntries,
+          onTrayEvent: handleTrayEvent,
+          onMenuItemClick: handleMenuItemClick,
+        );
+        _isInitialized = true;
+      }
 
       if (startHidden) {
         await _windowManager.hide();
@@ -481,6 +542,29 @@ class TrayService with WindowListener {
     }
   }
 
+  /// Updates the earliest next scheduled sync timestamp sent to the Linux supervisor.
+  Future<void> updateNextSyncDue(DateTime? nextDueAt) async {
+    _nextSyncDueAt = nextDueAt;
+    if (!isSupervised || !_isInitialized || !isSupported || _isHibernating || _isQuitting) {
+      return;
+    }
+    try {
+      final l10n = _l10n;
+      final isBusy = _activeTransfers > 0 || _activeSyncs > 0;
+      final statusLabel = _buildCombinedStatusLabel(l10n);
+      final tooltip = isBusy
+          ? '${l10n.appTitle}: $statusLabel'
+          : l10n.trayTooltip;
+      await _pushSupervisorState(
+        tooltip: tooltip,
+        menu: _buildMenuEntries(l10n, statusLabel),
+        l10n: l10n,
+      );
+    } catch (e) {
+      debugPrint('[TrayService] Error pushing nextSyncDueAt: $e');
+    }
+  }
+
   /// Updates transfer metrics in the system tray menu and tooltip.
   Future<void> updateTransferStatus({
     required int activeTransfers,
@@ -489,6 +573,7 @@ class TrayService with WindowListener {
     final countChanged = _activeTransfers != activeTransfers;
     _activeTransfers = activeTransfers;
     _formattedSpeed = formattedSpeed ?? '';
+    _evaluatePendingHibernate();
     await refreshStatus(forceImmediate: countChanged);
   }
 
@@ -510,7 +595,29 @@ class TrayService with WindowListener {
       _syncFormattedSpeed = '';
       _syncPercentage = 0;
     }
+    _evaluatePendingHibernate();
     await refreshStatus(forceImmediate: countChanged);
+  }
+
+  void _evaluatePendingHibernate() {
+    if (!isSupervised || !_pendingHibernate || _isHibernating || _isQuitting) {
+      return;
+    }
+    if (_activeTransfers == 0 && _activeSyncs == 0) {
+      _hibernateGraceTimer ??= Timer(hibernateGraceDuration, () {
+        _hibernateGraceTimer = null;
+        if (_pendingHibernate &&
+            _activeTransfers == 0 &&
+            _activeSyncs == 0 &&
+            !_isHibernating &&
+            !_isQuitting) {
+          unawaited(hibernateToTray());
+        }
+      });
+    } else {
+      _hibernateGraceTimer?.cancel();
+      _hibernateGraceTimer = null;
+    }
   }
 
   String _buildSyncStatusLabel(AppLocalizations l10n) {
@@ -540,7 +647,8 @@ class TrayService with WindowListener {
   }
 
   String _buildMenuSignature(AppLocalizations l10n, String statusLabel) {
-    return '${l10n.trayShowWindow}|${l10n.trayHideWindow}|${l10n.trayStatusLine(statusLabel)}|${l10n.trayQuit}';
+    final hideDisabled = isSupervised && !_windowVisible;
+    return '${l10n.trayShowWindow}|${l10n.trayHideWindow}:$hideDisabled|${l10n.trayStatusLine(statusLabel)}|${l10n.trayQuit}';
   }
 
   List<TrayMenuEntry> _buildMenuEntries(
@@ -555,6 +663,7 @@ class TrayService with WindowListener {
       TrayMenuEntry(
         key: 'hide_window',
         label: l10n.trayHideWindow,
+        disabled: isSupervised && !_windowVisible,
       ),
       const TrayMenuEntry.separator(),
       TrayMenuEntry(
@@ -570,16 +679,43 @@ class TrayService with WindowListener {
     ];
   }
 
+  Future<void> _pushSupervisorState({
+    required String tooltip,
+    required List<TrayMenuEntry> menu,
+    required AppLocalizations l10n,
+  }) async {
+    final client = supervisorClient;
+    if (client == null) return;
+    final minimizeToTray = _ref.read(settingsProvider).minimizeToTray;
+    await client.sendState(
+      tooltip: tooltip,
+      menu: menu,
+      windowVisible: _windowVisible,
+      minimizeToTray: minimizeToTray,
+      idleLabels: SupervisorIdleLabels(
+        tooltip: l10n.trayTooltip,
+        showLabel: l10n.trayShowWindow,
+        hideLabel: l10n.trayHideWindow,
+        statusIdleLine: l10n.trayStatusLine(l10n.trayStatusIdle),
+        quitLabel: l10n.trayQuit,
+      ),
+      nextSyncDueAt: _nextSyncDueAt,
+    );
+  }
+
   /// Refreshes both tooltip and context menu to reflect current transfer & sync state.
   ///
   /// Deduplicates identical payloads and throttles high-frequency progress ticks
   /// to avoid rebuilding native OS tray menus twice per second. Defers both
   /// tooltip and menu D-Bus signals while the native menu is open so GNOME /
   /// SNI panels never redraw or dismiss an actively open menu.
-  Future<void> refreshStatus({bool forceImmediate = true}) async {
-    if (!_isInitialized || !isSupported) return;
+  Future<void> refreshStatus({
+    bool forceImmediate = true,
+    bool forcePush = false,
+  }) async {
+    if (!_isInitialized || !isSupported || _isHibernating || _isQuitting) return;
 
-    if (_isMenuOpen) {
+    if (!isSupervised && _isMenuOpen) {
       _throttleTimer?.cancel();
       _throttleTimer = null;
       _pendingStatusRefresh = true;
@@ -589,6 +725,7 @@ class TrayService with WindowListener {
     final now = clock();
     final isBusy = _activeTransfers > 0 || _activeSyncs > 0;
     if (!forceImmediate &&
+        !forcePush &&
         isBusy &&
         _lastStatusFlushAt != null &&
         now.difference(_lastStatusFlushAt!) < throttleInterval) {
@@ -607,9 +744,25 @@ class TrayService with WindowListener {
 
     try {
       final l10n = _l10n;
+      final statusLabel = _buildCombinedStatusLabel(l10n);
       final tooltip = isBusy
-          ? '${l10n.appTitle}: ${_buildCombinedStatusLabel(l10n)}'
+          ? '${l10n.appTitle}: $statusLabel'
           : l10n.trayTooltip;
+      final menuSignature = _buildMenuSignature(l10n, statusLabel);
+      if (isSupervised) {
+        if (forcePush ||
+            tooltip != _lastSentTooltip ||
+            menuSignature != _lastSentMenuSignature) {
+          _lastSentTooltip = tooltip;
+          _lastSentMenuSignature = menuSignature;
+          await _pushSupervisorState(
+            tooltip: tooltip,
+            menu: _buildMenuEntries(l10n, statusLabel),
+            l10n: l10n,
+          );
+        }
+        return;
+      }
       if (tooltip != _lastSentTooltip) {
         _lastSentTooltip = tooltip;
         await trayBackend.setTooltip(tooltip);
@@ -702,12 +855,102 @@ class TrayService with WindowListener {
   Future<void> handleMenuItemClick(String key) async {
     switch (key) {
       case 'show_window':
-        await _showAndPresentWindow();
+        await _handleSupervisorShow();
       case 'hide_window':
-        await _windowManager.hide();
+        await requestHideOrHibernate();
       case 'exit_app':
         await quitApp();
     }
+  }
+
+  Future<void> _handleSupervisorShow() async {
+    _pendingHibernate = false;
+    _hibernateGraceTimer?.cancel();
+    _hibernateGraceTimer = null;
+    onShowWindowRequested?.call();
+    _windowVisible = true;
+    if (_isMacOS && isSupervised) {
+      try {
+        await const MethodChannel('dev.leonardobani.unifycloud/macos_window')
+            .invokeMethod<void>('showAndActivate');
+      } catch (_) {}
+    }
+    await _showAndPresentWindow();
+    if (isSupervised) {
+      await refreshStatus(forcePush: true);
+    }
+  }
+
+  Future<void> _handleSupervisorOpenUrl(String url) async {
+    await _handleSupervisorShow();
+    onOpenUrlRequested?.call(url);
+  }
+
+  /// Hides the window to tray; when supervised on Linux, exits the UI process
+  /// immediately if idle, or defers exit until active transfers/syncs finish.
+  Future<void> requestHideOrHibernate() async {
+    if (!isSupervised) {
+      _windowVisible = false;
+      await _windowManager.hide();
+      return;
+    }
+    if (_activeTransfers == 0 && _activeSyncs == 0) {
+      await hibernateToTray();
+      return;
+    }
+    _pendingHibernate = true;
+    _windowVisible = false;
+    try {
+      await _windowManager.hide();
+    } catch (_) {}
+    await refreshStatus(forcePush: true);
+  }
+
+  /// Exits the Flutter UI child cleanly while leaving the lightweight Linux
+  /// tray supervisor resident (~6-10 MB RSS).
+  Future<void> hibernateToTray() async {
+    if (_isHibernating || _isQuitting) return;
+    _isHibernating = true;
+    _pendingHibernate = false;
+    _windowVisible = false;
+    _throttleTimer?.cancel();
+    _throttleTimer = null;
+    _menuOpenResetTimer?.cancel();
+    _menuOpenResetTimer = null;
+    _hibernateGraceTimer?.cancel();
+    _hibernateGraceTimer = null;
+
+    if (isSupervised) {
+      try {
+        final l10n = _l10n;
+        final statusLabel = l10n.trayStatusIdle;
+        await _pushSupervisorState(
+          tooltip: l10n.trayTooltip,
+          menu: _buildMenuEntries(l10n, statusLabel),
+          l10n: l10n,
+        );
+      } catch (_) {}
+      try {
+        await supervisorClient!.sendHibernateReady();
+      } catch (_) {}
+    }
+
+    final cleanup = onBeforeHibernate ?? onBeforeQuit;
+    if (cleanup != null) {
+      try {
+        await cleanup();
+      } catch (_) {}
+    }
+    try {
+      if (isSupported) {
+        await _windowManager.destroy();
+      }
+    } catch (_) {}
+    if (exitHandler != null) {
+      exitHandler!(0);
+      return;
+    }
+    exit(0);
   }
 
   Future<void> _showAndPresentWindow() async {
@@ -760,7 +1003,7 @@ class TrayService with WindowListener {
     try {
       final settings = _ref.read(settingsProvider);
       if (settings.minimizeToTray) {
-        await _windowManager.hide();
+        await requestHideOrHibernate();
       } else {
         await quitApp();
       }
@@ -770,18 +1013,28 @@ class TrayService with WindowListener {
   }
 
   /// Closes the application completely and cleans up native resources.
-  Future<void> quitApp() async {
+  Future<void> quitApp({bool notifySupervisor = true}) async {
+    if (_isQuitting || _isHibernating) return;
+    _isQuitting = true;
+    _pendingHibernate = false;
     _throttleTimer?.cancel();
     _throttleTimer = null;
     _menuOpenResetTimer?.cancel();
     _menuOpenResetTimer = null;
+    _hibernateGraceTimer?.cancel();
+    _hibernateGraceTimer = null;
+    if (isSupervised && notifySupervisor) {
+      try {
+        await supervisorClient!.sendQuitAll();
+      } catch (_) {}
+    }
     if (onBeforeQuit != null) {
       try {
         await onBeforeQuit!();
       } catch (_) {}
     }
     try {
-      if (isSupported) {
+      if (isSupported && !isSupervised) {
         await trayBackend.dispose();
       }
     } catch (_) {}
@@ -803,8 +1056,16 @@ class TrayService with WindowListener {
     _throttleTimer = null;
     _menuOpenResetTimer?.cancel();
     _menuOpenResetTimer = null;
+    _hibernateGraceTimer?.cancel();
+    _hibernateGraceTimer = null;
     if (!isSupported) return;
     _windowManager.removeListener(this);
+    if (isSupervised) {
+      if (!_isHibernating && !_isQuitting) {
+        unawaited(supervisorClient!.dispose());
+      }
+      return;
+    }
     unawaited(trayBackend.dispose());
   }
 }

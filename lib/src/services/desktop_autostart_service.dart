@@ -189,7 +189,8 @@ class DesktopAutostartService {
     return File(p.join(autostartDirectoryPath, macOsPlistFileName));
   }
 
-  /// Resolves the persistent executable path (handling Linux AppImages properly).
+  /// Resolves the persistent executable path (handling Linux AppImages and the
+  /// split-process tray supervisor binary across Linux, Windows, and macOS).
   String get executablePath {
     final custom = customExecutablePath;
     if (custom != null) return custom;
@@ -198,6 +199,28 @@ class DesktopAutostartService {
       if (appImage.isNotEmpty) {
         return appImage;
       }
+    }
+    if (platform != DesktopAutostartPlatform.unsupported) {
+      final supervisorBin = _env['UNIFYCLOUD_SUPERVISOR_BIN']?.trim() ?? '';
+      if (supervisorBin.isNotEmpty) {
+        return supervisorBin;
+      }
+      final resolved = Platform.resolvedExecutable;
+      final base = p.basename(resolved);
+      final targetSibling =
+          platform == DesktopAutostartPlatform.windows &&
+                  base.toLowerCase() == 'unifycloud-ui.exe'
+              ? 'unifycloud.exe'
+              : (base == 'unifycloud-ui' ? 'unifycloud' : null);
+      if (targetSibling != null) {
+        final sibling = p.join(p.dirname(resolved), targetSibling);
+        try {
+          if (File(sibling).existsSync()) {
+            return sibling;
+          }
+        } catch (_) {}
+      }
+      return resolved;
     }
     return Platform.resolvedExecutable;
   }

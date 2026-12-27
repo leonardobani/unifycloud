@@ -33,7 +33,8 @@ bool HasStartHiddenFlag(char* const* args) {
   if (!args) return false;
   for (int i = 0; args[i] != nullptr; ++i) {
     if (g_strcmp0(args[i], "--background") == 0 ||
-        g_strcmp0(args[i], "--minimized") == 0) {
+        g_strcmp0(args[i], "--minimized") == 0 ||
+        g_strcmp0(args[i], "--sync-once") == 0) {
       return true;
     }
   }
@@ -692,7 +693,7 @@ static void my_application_init(MyApplication* self) {
   self->start_hidden = FALSE;
 }
 
-MyApplication* my_application_new() {
+MyApplication* my_application_new(gboolean non_unique) {
   // Set the program name to the application ID, which helps various systems
   // like GTK and desktop environments map this running application to its
   // corresponding .desktop file. This ensures better integration by allowing
@@ -700,12 +701,17 @@ MyApplication* my_application_new() {
   g_set_prgname(APPLICATION_ID);
 
 #ifdef NDEBUG
-  // Release builds run as a single instance so relaunching UnifyCloud raises
-  // an already-running tray instance and forwards CLI URLs via GApplication::open.
-  const GApplicationFlags app_flags = G_APPLICATION_HANDLES_OPEN;
+  // Release builds run as a single instance when launched standalone; when
+  // launched as a supervised child (--ipc-socket / --sync-once), the tray
+  // supervisor owns the well-known application ID bus name instead.
+  const GApplicationFlags app_flags =
+      non_unique ? static_cast<GApplicationFlags>(G_APPLICATION_NON_UNIQUE |
+                                                  G_APPLICATION_HANDLES_OPEN)
+                 : G_APPLICATION_HANDLES_OPEN;
 #else
   // Keep debug builds non-unique so `flutter run -d linux` works smoothly even
   // while a Flatpak release instance is already running in the tray.
+  (void)non_unique;
   const GApplicationFlags app_flags = static_cast<GApplicationFlags>(
       G_APPLICATION_NON_UNIQUE | G_APPLICATION_HANDLES_OPEN);
 #endif

@@ -5,6 +5,9 @@ project(unifycloud LANGUAGES CXX)
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
 set(BINARY_NAME "unifycloud")
+# Internal Flutter Win32 runner executable launched on demand by the lightweight
+# tray supervisor (`unifycloud.exe`).
+set(UI_BINARY_NAME "unifycloud-ui")
 
 # Explicitly opt in to modern CMake behaviors to avoid warnings with recent
 # versions of CMake.
@@ -49,13 +52,17 @@ endfunction()
 set(FLUTTER_MANAGED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/flutter")
 add_subdirectory(${FLUTTER_MANAGED_DIR})
 
-# Application build; see runner/CMakeLists.txt.
+# Application builds; see runner/CMakeLists.txt and tray_supervisor/CMakeLists.txt.
 add_subdirectory("runner")
-
+add_subdirectory("tray_supervisor")
+add_dependencies(${BINARY_NAME} ${UI_BINARY_NAME})
 
 # Generated plugin build rules, which manage building the plugins and adding
-# them to the application.
+# them to the Flutter UI runner target (NOT the lightweight tray supervisor).
+set(_SUPERVISOR_BINARY_NAME "${BINARY_NAME}")
+set(BINARY_NAME "${UI_BINARY_NAME}")
 include(flutter/generated_plugins.cmake)
+set(BINARY_NAME "${_SUPERVISOR_BINARY_NAME}")
 
 # Build Go Rclone shared library if Go is installed (unless pre-built by release script)
 set(GO_BACKEND_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../go_backend")
@@ -74,7 +81,7 @@ if(NOT "$ENV{SKIP_GO_BACKEND_BUILD}" STREQUAL "1")
       VERBATIM
     )
     add_custom_target(build_go_backend ALL DEPENDS "${GO_LIB_OUTPUT}")
-    add_dependencies(${BINARY_NAME} build_go_backend)
+    add_dependencies(${UI_BINARY_NAME} build_go_backend)
   endif()
 endif()
 
@@ -93,7 +100,8 @@ endif()
 set(INSTALL_BUNDLE_DATA_DIR "${CMAKE_INSTALL_PREFIX}/data")
 set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}")
 
-install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
+install(TARGETS ${BINARY_NAME} ${UI_BINARY_NAME}
+  RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
 
 install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"

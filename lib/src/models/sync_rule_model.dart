@@ -382,6 +382,32 @@ class SyncRule {
     return now.difference(lastSyncTime!) >= interval;
   }
 
+  /// Next wall-clock timestamp when this rule becomes due, or `null` if disabled/manual.
+  DateTime? nextDueAt([DateTime? nowTime]) {
+    if (!isEnabled || frequency == SyncFrequency.manual) {
+      return null;
+    }
+    final now = nowTime ?? DateTime.now();
+    if (frequency == SyncFrequency.dailyAt) {
+      final h = (scheduledHour ?? 22).clamp(0, 23);
+      final m = (scheduledMinute ?? 0).clamp(0, 59);
+      final scheduledToday = DateTime(now.year, now.month, now.day, h, m);
+      if (now.isBefore(scheduledToday)) {
+        return scheduledToday;
+      }
+      if (lastSyncTime == null || lastSyncTime!.isBefore(scheduledToday)) {
+        return scheduledToday;
+      }
+      return DateTime(now.year, now.month, now.day + 1, h, m);
+    }
+    final interval = frequency.duration;
+    if (interval == null) return null;
+    if (lastSyncTime == null) {
+      return now;
+    }
+    return lastSyncTime!.add(interval);
+  }
+
   SyncRule copyWith({
     String? id,
     String? name,

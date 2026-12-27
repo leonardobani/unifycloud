@@ -889,5 +889,90 @@ void main() {
       expect(File('${localBi.path}/phone.txt').readAsStringSync(), equals('phone-v2'));
       expect(File('${cloudShared.path}/pc.txt').readAsStringSync(), equals('pc-v2'));
     });
+
+    test('runDueRulesOnce executes due rules, skips manual/not-due rules, and updates nextDueAt', () async {
+      final tempDir = Directory.systemTemp.createTempSync('uc_sync_once_test_');
+      addTearDown(() {
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+
+      final storage = _InMemorySecureStorage();
+      final fakeRclone = _FakeSyncRcloneService();
+      final now = DateTime.now();
+
+      final dueRule = SyncRule(
+        id: 'due_1',
+        name: 'Due Hourly',
+        localPath: tempDir.path,
+        remote: 'gdrive',
+        remotePath: 'Due',
+        lastSyncTime: now.subtract(const Duration(hours: 2)),
+      );
+      final notDueRule = SyncRule(
+        id: 'not_due_1',
+        name: 'Recent Hourly',
+        localPath: tempDir.path,
+        remote: 'gdrive',
+        remotePath: 'Recent',
+        lastSyncTime: now.subtract(const Duration(minutes: 5)),
+      );
+      final manualRule = SyncRule(
+        id: 'manual_1',
+        name: 'Manual Only',
+        localPath: tempDir.path,
+        remote: 'gdrive',
+        remotePath: 'Manual',
+        frequency: SyncFrequency.manual,
+      );
+
+      storage.store[SyncNotifier.syncRulesStorageKey] = jsonEncode([
+        dueRule.toJson(),
+        notDueRule.toJson(),
+        manualRule.toJson(),
+      ]);
+
+      final container = ProviderContainer(
+        overrides: [
+          settingsStorageProvider.overrideWithValue(storage),
+          rcloneServiceProvider.overrideWithValue(fakeRclone),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      // Prepare immediate completion for the expected sync job.
+      fakeRclone.progressSequences['sync_job_1'] = [
+        TransferJob(
+          id: 'sync_job_1',
+          srcRemote: '',
+          srcPath: tempDir.path,
+          dstRemote: 'gdrive',
+          dstPath: 'Due',
+          status: TransferStatus.completed,
+        ),
+      ];
+
+      final notifier = container.read(syncProvider.notifier);
+      await notifier.runDueRulesOnce();
+
+      expect(fakeRclone.startSyncCalls.length, equals(1));
+      expect(fakeRclone.startSyncCalls.first['dstPath'], equals('Due'));
+
+      final nextDue = notifier.computeNextDueAt(now);
+      expect(nextDue, isNotNull);
+      // Earliest next due is notDueRule (~55 min from now)
+      expect(nextDue!.isAfter(now), isTrue);
+      expect(
+        nextDue.difference(now),
+        lessThanOrEqualTo(const Duration(minutes: 56)),
+      );
+
+      final persisted = jsonDecode(
+        storage.store[SyncNotifier.syncRulesStorageKey]!,
+      ) as List<dynamic>;
+      final persistedDue = persisted
+          .cast<Map<String, dynamic>>()
+          .firstWhere((e) => e['id'] == 'due_1');
+      expect(persistedDue['last_status'], equals('completed'));
+    });
   });
 }

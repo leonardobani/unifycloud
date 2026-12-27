@@ -15,6 +15,7 @@ import 'src/services/bug_report_service.dart';
 import 'src/services/cloud_link_service.dart';
 import 'src/services/desktop_autostart_service.dart';
 import 'src/services/file_opener_service.dart';
+import 'src/services/linux_tray_ipc_client.dart';
 import 'src/services/notification_service.dart';
 import 'src/services/quick_guide_service.dart';
 import 'src/services/rclone_service.dart';
@@ -29,8 +30,10 @@ import 'src/utils/token_utils.dart';
 void main([List<String> args = const []]) async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  final syncOnce = args.contains('--sync-once');
   final startHidden =
-      args.contains('--background') || args.contains('--minimized');
+      syncOnce || args.contains('--background') || args.contains('--minimized');
+  final supervisorClient = createTraySupervisorClient(args: args);
 
   // Load persisted settings synchronously before building UI so App Lock engages immediately
   final storage = SecureConfigService.defaultStorage;
@@ -101,6 +104,32 @@ void main([List<String> args = const []]) async {
       }),
       secureConfigServiceProvider.overrideWithValue(secureConfig),
       appBackgroundServiceProvider.overrideWithValue(backgroundService),
+      if (supervisorClient != null)
+        trayServiceProvider.overrideWith((ref) {
+          final service = TrayService(ref, supervisorClient: supervisorClient);
+          ref.listen<String>(
+            settingsProvider.select((s) => s.language),
+            (previous, next) => service.refreshStatus(),
+          );
+          ref.listen<bool>(
+            settingsProvider.select((s) => s.useCustomTitleBar),
+            (previous, next) {
+              if (previous != next && service.isInitialized) {
+                unawaited(service.applyTitleBarStyle(useCustomTitleBar: next));
+              }
+            },
+          );
+          ref.listen<bool>(
+            settingsProvider.select((s) => s.minimizeToTray),
+            (previous, next) {
+              if (previous != next && service.isInitialized) {
+                unawaited(service.refreshStatus(forcePush: true));
+              }
+            },
+          );
+          ref.onDispose(service.dispose);
+          return service;
+        }),
     ],
   );
 
@@ -201,9 +230,23 @@ void main([List<String> args = const []]) async {
 
   // Initialize desktop system tray and window lifecycle
   final trayService = container.read(trayServiceProvider);
-  trayService.onBeforeQuit = () async {
+  final uiActive = ValueNotifier<bool>(!syncOnce);
+  Future<void> cleanupBeforeExit() async {
+    try {
+      await container.read(syncProvider.notifier).flushPendingPersistence();
+    } catch (_) {}
     await fileOpener.clearVaultPreviews();
     container.dispose();
+  }
+
+  trayService.onBeforeQuit = cleanupBeforeExit;
+  trayService.onBeforeHibernate = cleanupBeforeExit;
+  trayService.onShowWindowRequested = () {
+    uiActive.value = true;
+  };
+  trayService.onOpenUrlRequested = (url) {
+    uiActive.value = true;
+    container.read(pendingCloudLinkProvider.notifier).enqueue(url);
   };
   if (trayService.isSupported) {
     await trayService.initialize(startHidden: startHidden);
@@ -219,10 +262,30 @@ void main([List<String> args = const []]) async {
     },
   );
 
+  if (syncOnce && trayService.isSupervised) {
+    unawaited(() async {
+      try {
+        await container.read(syncProvider.notifier).runDueRulesOnce();
+      } catch (e) {
+        debugPrint('[Main] sync-once execution failed: $e');
+      }
+      await Future<void>.delayed(const Duration(seconds: 3));
+      if (!uiActive.value &&
+          trayService.activeTransfers == 0 &&
+          trayService.activeSyncs == 0) {
+        await trayService.hibernateToTray();
+      }
+    }());
+  }
+
   runApp(
     UncontrolledProviderScope(
       container: container,
-      child: const UnifyCloudApp(),
+      child: ValueListenableBuilder<bool>(
+        valueListenable: uiActive,
+        builder: (context, active, _) =>
+            active ? const UnifyCloudApp() : const SizedBox.shrink(),
+      ),
     ),
   );
 }

@@ -341,7 +341,7 @@ try {
 }
 
 # Verify critical bundle outputs
-foreach ($requiredFile in @("unifycloud.exe", "librclone_wrapper.dll", "flutter_windows.dll")) {
+foreach ($requiredFile in @("unifycloud.exe", "unifycloud-ui.exe", "librclone_wrapper.dll", "flutter_windows.dll")) {
     $fullPath = Join-Path $ReleaseDir $requiredFile
     if (-not (Test-Path $fullPath)) {
         throw "Release bundle is missing required file: $fullPath"

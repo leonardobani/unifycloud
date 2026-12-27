@@ -15,6 +15,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
@@ -622,6 +623,9 @@ var accountingStartOnce sync.Once
 
 func InitRcloneInternal(configPath string) Response {
 	accountingStartOnce.Do(func() {
+		if strings.TrimSpace(os.Getenv("GOGC")) == "" {
+			debug.SetGCPercent(50)
+		}
 		accounting.Start(context.Background())
 	})
 

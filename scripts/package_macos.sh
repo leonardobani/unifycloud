@@ -160,6 +160,44 @@ echo "==> Embedding librclone_wrapper.dylib into ${FRAMEWORKS_DIR}..."
 cp -f "$DYLIB_PATH" "${FRAMEWORKS_DIR}/librclone_wrapper.dylib"
 chmod 755 "${FRAMEWORKS_DIR}/librclone_wrapper.dylib"
 
+# Build and embed lightweight Swift tray supervisor as Contents/MacOS/unifycloud,
+# moving the Flutter GUI runner to Contents/MacOS/unifycloud-ui.
+MACOS_BIN_DIR="${APP_PATH}/Contents/MacOS"
+SUPERVISOR_SRC="${PROJECT_ROOT}/macos/TraySupervisor/main.swift"
+if [ -f "$SUPERVISOR_SRC" ]; then
+    if [ ! -f "${MACOS_BIN_DIR}/unifycloud-ui" ] && [ -f "${MACOS_BIN_DIR}/unifycloud" ]; then
+        mv "${MACOS_BIN_DIR}/unifycloud" "${MACOS_BIN_DIR}/unifycloud-ui"
+    fi
+    chmod 755 "${MACOS_BIN_DIR}/unifycloud-ui"
+
+    UI_ARCHS="$(lipo -archs "${MACOS_BIN_DIR}/unifycloud-ui" 2>/dev/null || uname -m)"
+    echo "==> Building lightweight macOS tray supervisor for arch(s): ${UI_ARCHS}"
+    SUP_PARTS=""
+    SUP_COUNT=0
+    for arch in $UI_ARCHS; do
+        part="${TMP_DIR}/unifycloud-supervisor-${arch}"
+        xcrun --sdk macosx swiftc -swift-version 5 -O \
+            -target "${arch}-apple-macos12.0" \
+            -framework Cocoa \
+            "$SUPERVISOR_SRC" \
+            -o "$part"
+        if [ -z "$SUP_PARTS" ]; then
+            SUP_PARTS="$part"
+        else
+            SUP_PARTS="$SUP_PARTS $part"
+        fi
+        SUP_COUNT=$((SUP_COUNT + 1))
+    done
+    if [ "$SUP_COUNT" -gt 1 ]; then
+        # shellcheck disable=SC2086
+        lipo -create $SUP_PARTS -output "${MACOS_BIN_DIR}/unifycloud"
+    else
+        # shellcheck disable=SC2086
+        cp -f $SUP_PARTS "${MACOS_BIN_DIR}/unifycloud"
+    fi
+    chmod 755 "${MACOS_BIN_DIR}/unifycloud"
+fi
+
 SIGNED_MODE=false
 SIGN_IDENTITY=""
 
@@ -209,6 +247,14 @@ if [ -n "${MACOS_CERT_BASE64:-}" ] && [ -n "${MACOS_CERT_PASSWORD:-}" ]; then
 $(find "$FRAMEWORKS_DIR" -maxdepth 1 \( -name "*.dylib" -o -name "*.so" -o -name "*.framework" \) | sort)
 EOF
 
+    if [ -f "${MACOS_BIN_DIR}/unifycloud-ui" ]; then
+        echo "--> Signing nested GUI runner: unifycloud-ui"
+        codesign --force --timestamp --options runtime --keychain "$KEYCHAIN" \
+            --entitlements "$ENTITLEMENTS" \
+            --sign "$SIGN_IDENTITY" \
+            "${MACOS_BIN_DIR}/unifycloud-ui"
+    fi
+
     echo "--> Signing app bundle: ${APP_PATH}"
     codesign --force --timestamp --options runtime --keychain "$KEYCHAIN" \
         --entitlements "$ENTITLEMENTS" \
@@ -217,6 +263,9 @@ EOF
 else
     echo "==> Developer ID signing secrets not configured; using ad-hoc signing mode."
     codesign --force --sign - "${FRAMEWORKS_DIR}/librclone_wrapper.dylib"
+    if [ -f "${MACOS_BIN_DIR}/unifycloud-ui" ]; then
+        codesign --force --sign - --entitlements "$ENTITLEMENTS" "${MACOS_BIN_DIR}/unifycloud-ui"
+    fi
     codesign --force --sign - --entitlements "$ENTITLEMENTS" "$APP_PATH"
 fi
 
