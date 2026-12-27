@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/device_mount.dart';
+import '../../models/provider_catalog.dart';
 import '../../models/settings_models.dart';
 
 class _ThemePalette {
@@ -505,25 +506,22 @@ class AppTheme {
 
   /// Color associated with each cloud provider.
   static Color getProviderColor(String type) {
-    switch (type.toLowerCase()) {
+    final normalized = type.toLowerCase();
+    switch (normalized) {
       case 'drive':
-        return const Color(0xFF4285F4);
       case 'dropbox':
-        return const Color(0xFF0061FF);
       case 'onedrive':
-        return const Color(0xFF0078D4);
       case 's3':
-        return const Color(0xFFFF9900);
       case 'sftp':
-        return const Color(0xFF4CAF50);
       case 'webdav':
-        return const Color(0xFF9C27B0);
       case 'local':
-        return const Color(0xFF607D8B);
       case 'crypt':
-        return const Color(0xFF00BFA5); // Emerald / Teal security accent
+        return CloudProviderCatalog.resolve(normalized).color;
       default:
-        return primaryColor;
+        final resolved = CloudProviderCatalog.resolve(normalized);
+        return resolved.color != const Color(0xFF5C6BC0)
+            ? resolved.color
+            : primaryColor;
     }
   }
 
@@ -563,30 +561,15 @@ class AppTheme {
     TargetPlatform? platform,
     bool? isTablet,
   }) {
-    switch (type.toLowerCase()) {
-      case 'drive':
-        return Icons.add_to_drive;
-      case 'dropbox':
-        return Icons.inventory_2_outlined;
-      case 'onedrive':
-        return Icons.cloud_circle_outlined;
-      case 's3':
-        return Icons.storage_outlined;
-      case 'sftp':
-        return Icons.terminal_outlined;
-      case 'webdav':
-        return Icons.dns_outlined;
-      case 'local':
-        return getDeviceIcon(
-          context: context,
-          platform: platform,
-          isTablet: isTablet,
-        );
-      case 'crypt':
-        return Icons.lock_outline_rounded;
-      default:
-        return Icons.cloud_outlined;
+    final normalized = type.toLowerCase();
+    if (normalized == 'local') {
+      return getDeviceIcon(
+        context: context,
+        platform: platform,
+        isTablet: isTablet,
+      );
     }
+    return CloudProviderCatalog.resolve(normalized).icon;
   }
 
   /// Icon associated with each [DeviceMountKind].

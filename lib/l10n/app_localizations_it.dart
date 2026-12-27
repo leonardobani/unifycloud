@@ -3478,4 +3478,105 @@ class AppLocalizationsIt extends AppLocalizations {
   @override
   String get customTitleBarSubtitle =>
       'Integra la barra del titolo con il tema di UnifyCloud. Disattiva per usare la barra di sistema nativa.';
+
+  @override
+  String get providerSearchHint =>
+      'Cerca tra 65+ provider (es. MEGA, R2, Proton, SMB)...';
+
+  @override
+  String get providerCategoryAll => 'Tutti';
+
+  @override
+  String get providerCategoryPopular => 'Popolari';
+
+  @override
+  String get providerCategoryCloudStorage => 'Cloud Storage';
+
+  @override
+  String get providerCategoryPrivacy => 'Privacy & E2E';
+
+  @override
+  String get providerCategoryObjectStorage => 'Object Storage';
+
+  @override
+  String get providerCategoryProtocols => 'NAS e protocolli';
+
+  @override
+  String get providerCategoryLocalVirtual => 'Locale e virtuale';
+
+  @override
+  String get popularProviders => 'Provider popolari';
+
+  @override
+  String get allSupportedProviders => 'Tutti i provider supportati';
+
+  @override
+  String get noProvidersMatchSearch =>
+      'Nessun provider corrisponde alla ricerca';
+
+  @override
+  String get changeProvider => 'Cambia';
+
+  @override
+  String get stepAccountName => 'Nome account';
+
+  @override
+  String stepSignInTitle(String provider) {
+    return 'Accedi con $provider';
+  }
+
+  @override
+  String get stepConnectionDetails => 'Dettagli di connessione';
+
+  @override
+  String get stepRequiredBadge => 'Richiesto';
+
+  @override
+  String get stepConnectedBadge => 'Connesso';
+
+  @override
+  String get oauthReauthenticate => 'Riautentica';
+
+  @override
+  String get oauthCompleteStepHint =>
+      'Completa il passaggio 2 (Accesso) per continuare.';
+
+  @override
+  String get manualTokenJsonToggle =>
+      'Avanzato: incolla il token JSON manualmente';
+
+  @override
+  String get advancedOptions => 'Opzioni avanzate';
+
+  @override
+  String get twoFactorCodeOptional => 'Codice 2FA (opzionale)';
+
+  @override
+  String get twoFactorCodeHelper =>
+      'Lascia vuoto se la 2FA non è attiva sul tuo account.';
+
+  @override
+  String get emailAddressLabel => 'Indirizzo email';
+
+  @override
+  String get mailboxPasswordOptional => 'Password mailbox (opzionale)';
+
+  @override
+  String get vendorLabel => 'Fornitore / Preset';
+
+  @override
+  String get portOptionalLabel => 'Porta (opzionale)';
+
+  @override
+  String get regionOptionalLabel => 'Regione (opzionale)';
+
+  @override
+  String get domainOptionalLabel => 'Dominio (opzionale)';
+
+  @override
+  String get managedTrashTitle => 'Cestino gestito per cloud non supportati';
+
+  @override
+  String get managedTrashSubtitle =>
+      'Sposta gli elementi eliminati su SFTP, FTP, SMB, S3, B2, WebDAV generico, Koofr e vault Crypt in una cartella nascosta .unifycloud_trash/ invece di eliminarli subito';
 }

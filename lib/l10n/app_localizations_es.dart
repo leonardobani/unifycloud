@@ -3488,4 +3488,105 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get customTitleBarSubtitle =>
       'Integra la barra de título con el tema de UnifyCloud. Desactívalo para usar la barra nativa del sistema.';
+
+  @override
+  String get providerSearchHint =>
+      'Buscar entre 65+ proveedores (ej. MEGA, R2, Proton, SMB)...';
+
+  @override
+  String get providerCategoryAll => 'Todos';
+
+  @override
+  String get providerCategoryPopular => 'Populares';
+
+  @override
+  String get providerCategoryCloudStorage => 'Nube';
+
+  @override
+  String get providerCategoryPrivacy => 'Privacidad y E2E';
+
+  @override
+  String get providerCategoryObjectStorage => 'Almacenamiento de objetos';
+
+  @override
+  String get providerCategoryProtocols => 'NAS y protocolos';
+
+  @override
+  String get providerCategoryLocalVirtual => 'Local y virtual';
+
+  @override
+  String get popularProviders => 'Proveedores populares';
+
+  @override
+  String get allSupportedProviders => 'Todos los proveedores compatibles';
+
+  @override
+  String get noProvidersMatchSearch =>
+      'Ningún proveedor coincide con tu búsqueda';
+
+  @override
+  String get changeProvider => 'Cambiar';
+
+  @override
+  String get stepAccountName => 'Nombre de la cuenta';
+
+  @override
+  String stepSignInTitle(String provider) {
+    return 'Iniciar sesión con $provider';
+  }
+
+  @override
+  String get stepConnectionDetails => 'Detalles de conexión';
+
+  @override
+  String get stepRequiredBadge => 'Requerido';
+
+  @override
+  String get stepConnectedBadge => 'Conectado';
+
+  @override
+  String get oauthReauthenticate => 'Reautenticar';
+
+  @override
+  String get oauthCompleteStepHint =>
+      'Completa el paso 2 (Iniciar sesión) para continuar.';
+
+  @override
+  String get manualTokenJsonToggle => 'Avanzado: pegar token JSON manualmente';
+
+  @override
+  String get advancedOptions => 'Opciones avanzadas';
+
+  @override
+  String get twoFactorCodeOptional => 'Código 2FA (opcional)';
+
+  @override
+  String get twoFactorCodeHelper =>
+      'Déjalo en blanco si no tienes 2FA activada.';
+
+  @override
+  String get emailAddressLabel => 'Correo electrónico';
+
+  @override
+  String get mailboxPasswordOptional => 'Contraseña de buzón (opcional)';
+
+  @override
+  String get vendorLabel => 'Proveedor / Preajuste';
+
+  @override
+  String get portOptionalLabel => 'Puerto (opcional)';
+
+  @override
+  String get regionOptionalLabel => 'Región (opcional)';
+
+  @override
+  String get domainOptionalLabel => 'Dominio (opcional)';
+
+  @override
+  String get managedTrashTitle =>
+      'Papelera gestionada para servidores sin papelera nativa';
+
+  @override
+  String get managedTrashSubtitle =>
+      'Mueve los elementos eliminados en SFTP, FTP, SMB, S3, B2, WebDAV genérico, Koofr y bóvedas Crypt a una carpeta oculta .unifycloud_trash/ en lugar de borrarlos al instante';
 }

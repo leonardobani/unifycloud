@@ -4698,5 +4698,134 @@
   "customTitleBarSubtitle": "Blend the window title bar with UnifyCloud's theme. Disable to use the native system title bar.",
   "@customTitleBarSubtitle": {
     "description": "Subtitle explaining the custom integrated desktop title bar toggle."
+  },
+  "providerSearchHint": "Search 65+ providers (e.g. MEGA, R2, Proton, SMB)...",
+  "@providerSearchHint": {
+    "description": "Placeholder text inside the cloud provider search input."
+  },
+  "providerCategoryAll": "All",
+  "@providerCategoryAll": {
+    "description": "Filter chip showing all cloud providers."
+  },
+  "providerCategoryPopular": "Popular",
+  "@providerCategoryPopular": {
+    "description": "Filter chip showing popular cloud providers."
+  },
+  "providerCategoryCloudStorage": "Cloud Storage",
+  "@providerCategoryCloudStorage": {
+    "description": "Filter chip showing general cloud storage providers."
+  },
+  "providerCategoryPrivacy": "Privacy & E2E",
+  "@providerCategoryPrivacy": {
+    "description": "Filter chip showing encrypted and privacy-focused providers."
+  },
+  "providerCategoryObjectStorage": "Object Storage",
+  "@providerCategoryObjectStorage": {
+    "description": "Filter chip showing S3/B2/Azure/GCS object storage providers."
+  },
+  "providerCategoryProtocols": "NAS & Protocols",
+  "@providerCategoryProtocols": {
+    "description": "Filter chip showing WebDAV, SFTP, FTP, SMB, Seafile protocols."
+  },
+  "providerCategoryLocalVirtual": "Local & Virtual",
+  "@providerCategoryLocalVirtual": {
+    "description": "Filter chip showing local disk and virtual/meta rclone backends."
+  },
+  "popularProviders": "Popular providers",
+  "@popularProviders": {
+    "description": "Section header above the popular cloud providers quick-pick grid."
+  },
+  "allSupportedProviders": "All supported providers",
+  "@allSupportedProviders": {
+    "description": "Section header above the full list of rclone providers."
+  },
+  "noProvidersMatchSearch": "No providers match your search",
+  "@noProvidersMatchSearch": {
+    "description": "Empty state shown when provider search yields no matches."
+  },
+  "changeProvider": "Change",
+  "@changeProvider": {
+    "description": "Button to return from Step 2 configuration to Step 1 provider picker."
+  },
+  "stepAccountName": "Account name",
+  "@stepAccountName": {
+    "description": "Heading for Step 1 of connecting a cloud account."
+  },
+  "stepSignInTitle": "Sign in with {provider}",
+  "@stepSignInTitle": {
+    "description": "Heading and primary filled button label for OAuth2 sign-in step.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "stepConnectionDetails": "Connection details",
+  "@stepConnectionDetails": {
+    "description": "Heading for Step 2 non-OAuth credentials/connection fields."
+  },
+  "stepRequiredBadge": "Required",
+  "@stepRequiredBadge": {
+    "description": "Status pill indicating an authorization step is still required."
+  },
+  "stepConnectedBadge": "Connected",
+  "@stepConnectedBadge": {
+    "description": "Status pill indicating OAuth2 authorization succeeded."
+  },
+  "oauthReauthenticate": "Re-authenticate",
+  "@oauthReauthenticate": {
+    "description": "Button label to re-run OAuth2 login after already signed in."
+  },
+  "oauthCompleteStepHint": "Complete Step 2 (Sign in) to continue.",
+  "@oauthCompleteStepHint": {
+    "description": "Helper hint explaining why Connect Cloud is disabled before OAuth completes."
+  },
+  "manualTokenJsonToggle": "Advanced: Paste token JSON manually",
+  "@manualTokenJsonToggle": {
+    "description": "Expandable section title for manually pasting an OAuth token JSON."
+  },
+  "advancedOptions": "Advanced options",
+  "@advancedOptions": {
+    "description": "Expandable section title for advanced rclone backend options."
+  },
+  "twoFactorCodeOptional": "2FA code (optional)",
+  "@twoFactorCodeOptional": {
+    "description": "Label for optional two-factor authentication code input."
+  },
+  "twoFactorCodeHelper": "Leave blank if 2FA is not enabled on your account.",
+  "@twoFactorCodeHelper": {
+    "description": "Helper text under optional 2FA input."
+  },
+  "emailAddressLabel": "Email address",
+  "@emailAddressLabel": {
+    "description": "Label for email input field."
+  },
+  "mailboxPasswordOptional": "Mailbox password (optional)",
+  "@mailboxPasswordOptional": {
+    "description": "Label for Proton Drive two-password mode mailbox password."
+  },
+  "vendorLabel": "Vendor / Preset",
+  "@vendorLabel": {
+    "description": "Label for WebDAV vendor or S3 provider preset dropdown."
+  },
+  "portOptionalLabel": "Port (optional)",
+  "@portOptionalLabel": {
+    "description": "Label for optional server port input."
+  },
+  "regionOptionalLabel": "Region (optional)",
+  "@regionOptionalLabel": {
+    "description": "Label for optional S3 region input."
+  },
+  "domainOptionalLabel": "Domain (optional)",
+  "@domainOptionalLabel": {
+    "description": "Label for optional SMB domain input."
+  },
+  "managedTrashTitle": "Managed Trash for unsupported remotes",
+  "@managedTrashTitle": {
+    "description": "Title for the opt-in managed Trash toggle."
+  },
+  "managedTrashSubtitle": "Move deleted items on SFTP, FTP, SMB, S3, B2, Generic WebDAV, Koofr, and Crypt vaults into a hidden .unifycloud_trash/ folder instead of deleting immediately",
+  "@managedTrashSubtitle": {
+    "description": "Subtitle explaining the opt-in managed Trash toggle."
   }
 }

@@ -5946,6 +5946,192 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Blend the window title bar with UnifyCloud\'s theme. Disable to use the native system title bar.'**
   String get customTitleBarSubtitle;
+
+  /// Placeholder text inside the cloud provider search input.
+  ///
+  /// In en, this message translates to:
+  /// **'Search 65+ providers (e.g. MEGA, R2, Proton, SMB)...'**
+  String get providerSearchHint;
+
+  /// Filter chip showing all cloud providers.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get providerCategoryAll;
+
+  /// Filter chip showing popular cloud providers.
+  ///
+  /// In en, this message translates to:
+  /// **'Popular'**
+  String get providerCategoryPopular;
+
+  /// Filter chip showing general cloud storage providers.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloud Storage'**
+  String get providerCategoryCloudStorage;
+
+  /// Filter chip showing encrypted and privacy-focused providers.
+  ///
+  /// In en, this message translates to:
+  /// **'Privacy & E2E'**
+  String get providerCategoryPrivacy;
+
+  /// Filter chip showing S3/B2/Azure/GCS object storage providers.
+  ///
+  /// In en, this message translates to:
+  /// **'Object Storage'**
+  String get providerCategoryObjectStorage;
+
+  /// Filter chip showing WebDAV, SFTP, FTP, SMB, Seafile protocols.
+  ///
+  /// In en, this message translates to:
+  /// **'NAS & Protocols'**
+  String get providerCategoryProtocols;
+
+  /// Filter chip showing local disk and virtual/meta rclone backends.
+  ///
+  /// In en, this message translates to:
+  /// **'Local & Virtual'**
+  String get providerCategoryLocalVirtual;
+
+  /// Section header above the popular cloud providers quick-pick grid.
+  ///
+  /// In en, this message translates to:
+  /// **'Popular providers'**
+  String get popularProviders;
+
+  /// Section header above the full list of rclone providers.
+  ///
+  /// In en, this message translates to:
+  /// **'All supported providers'**
+  String get allSupportedProviders;
+
+  /// Empty state shown when provider search yields no matches.
+  ///
+  /// In en, this message translates to:
+  /// **'No providers match your search'**
+  String get noProvidersMatchSearch;
+
+  /// Button to return from Step 2 configuration to Step 1 provider picker.
+  ///
+  /// In en, this message translates to:
+  /// **'Change'**
+  String get changeProvider;
+
+  /// Heading for Step 1 of connecting a cloud account.
+  ///
+  /// In en, this message translates to:
+  /// **'Account name'**
+  String get stepAccountName;
+
+  /// Heading and primary filled button label for OAuth2 sign-in step.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in with {provider}'**
+  String stepSignInTitle(String provider);
+
+  /// Heading for Step 2 non-OAuth credentials/connection fields.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection details'**
+  String get stepConnectionDetails;
+
+  /// Status pill indicating an authorization step is still required.
+  ///
+  /// In en, this message translates to:
+  /// **'Required'**
+  String get stepRequiredBadge;
+
+  /// Status pill indicating OAuth2 authorization succeeded.
+  ///
+  /// In en, this message translates to:
+  /// **'Connected'**
+  String get stepConnectedBadge;
+
+  /// Button label to re-run OAuth2 login after already signed in.
+  ///
+  /// In en, this message translates to:
+  /// **'Re-authenticate'**
+  String get oauthReauthenticate;
+
+  /// Helper hint explaining why Connect Cloud is disabled before OAuth completes.
+  ///
+  /// In en, this message translates to:
+  /// **'Complete Step 2 (Sign in) to continue.'**
+  String get oauthCompleteStepHint;
+
+  /// Expandable section title for manually pasting an OAuth token JSON.
+  ///
+  /// In en, this message translates to:
+  /// **'Advanced: Paste token JSON manually'**
+  String get manualTokenJsonToggle;
+
+  /// Expandable section title for advanced rclone backend options.
+  ///
+  /// In en, this message translates to:
+  /// **'Advanced options'**
+  String get advancedOptions;
+
+  /// Label for optional two-factor authentication code input.
+  ///
+  /// In en, this message translates to:
+  /// **'2FA code (optional)'**
+  String get twoFactorCodeOptional;
+
+  /// Helper text under optional 2FA input.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave blank if 2FA is not enabled on your account.'**
+  String get twoFactorCodeHelper;
+
+  /// Label for email input field.
+  ///
+  /// In en, this message translates to:
+  /// **'Email address'**
+  String get emailAddressLabel;
+
+  /// Label for Proton Drive two-password mode mailbox password.
+  ///
+  /// In en, this message translates to:
+  /// **'Mailbox password (optional)'**
+  String get mailboxPasswordOptional;
+
+  /// Label for WebDAV vendor or S3 provider preset dropdown.
+  ///
+  /// In en, this message translates to:
+  /// **'Vendor / Preset'**
+  String get vendorLabel;
+
+  /// Label for optional server port input.
+  ///
+  /// In en, this message translates to:
+  /// **'Port (optional)'**
+  String get portOptionalLabel;
+
+  /// Label for optional S3 region input.
+  ///
+  /// In en, this message translates to:
+  /// **'Region (optional)'**
+  String get regionOptionalLabel;
+
+  /// Label for optional SMB domain input.
+  ///
+  /// In en, this message translates to:
+  /// **'Domain (optional)'**
+  String get domainOptionalLabel;
+
+  /// Title for the opt-in managed Trash toggle.
+  ///
+  /// In en, this message translates to:
+  /// **'Managed Trash for unsupported remotes'**
+  String get managedTrashTitle;
+
+  /// Subtitle explaining the opt-in managed Trash toggle.
+  ///
+  /// In en, this message translates to:
+  /// **'Move deleted items on SFTP, FTP, SMB, S3, B2, Generic WebDAV, Koofr, and Crypt vaults into a hidden .unifycloud_trash/ folder instead of deleting immediately'**
+  String get managedTrashSubtitle;
 }
 
 class _AppLocalizationsDelegate

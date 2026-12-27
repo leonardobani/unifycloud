@@ -313,7 +313,7 @@ void main() {
 
       // Unsupported provider
       await expectLater(
-        () => service.authenticate(providerType: 'box', clientId: 'id'),
+        () => service.authenticate(providerType: 'unsupported_provider', clientId: 'id'),
         throwsUnsupportedError,
       );
 

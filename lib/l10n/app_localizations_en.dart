@@ -3447,4 +3447,102 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get customTitleBarSubtitle =>
       'Blend the window title bar with UnifyCloud\'s theme. Disable to use the native system title bar.';
+
+  @override
+  String get providerSearchHint =>
+      'Search 65+ providers (e.g. MEGA, R2, Proton, SMB)...';
+
+  @override
+  String get providerCategoryAll => 'All';
+
+  @override
+  String get providerCategoryPopular => 'Popular';
+
+  @override
+  String get providerCategoryCloudStorage => 'Cloud Storage';
+
+  @override
+  String get providerCategoryPrivacy => 'Privacy & E2E';
+
+  @override
+  String get providerCategoryObjectStorage => 'Object Storage';
+
+  @override
+  String get providerCategoryProtocols => 'NAS & Protocols';
+
+  @override
+  String get providerCategoryLocalVirtual => 'Local & Virtual';
+
+  @override
+  String get popularProviders => 'Popular providers';
+
+  @override
+  String get allSupportedProviders => 'All supported providers';
+
+  @override
+  String get noProvidersMatchSearch => 'No providers match your search';
+
+  @override
+  String get changeProvider => 'Change';
+
+  @override
+  String get stepAccountName => 'Account name';
+
+  @override
+  String stepSignInTitle(String provider) {
+    return 'Sign in with $provider';
+  }
+
+  @override
+  String get stepConnectionDetails => 'Connection details';
+
+  @override
+  String get stepRequiredBadge => 'Required';
+
+  @override
+  String get stepConnectedBadge => 'Connected';
+
+  @override
+  String get oauthReauthenticate => 'Re-authenticate';
+
+  @override
+  String get oauthCompleteStepHint => 'Complete Step 2 (Sign in) to continue.';
+
+  @override
+  String get manualTokenJsonToggle => 'Advanced: Paste token JSON manually';
+
+  @override
+  String get advancedOptions => 'Advanced options';
+
+  @override
+  String get twoFactorCodeOptional => '2FA code (optional)';
+
+  @override
+  String get twoFactorCodeHelper =>
+      'Leave blank if 2FA is not enabled on your account.';
+
+  @override
+  String get emailAddressLabel => 'Email address';
+
+  @override
+  String get mailboxPasswordOptional => 'Mailbox password (optional)';
+
+  @override
+  String get vendorLabel => 'Vendor / Preset';
+
+  @override
+  String get portOptionalLabel => 'Port (optional)';
+
+  @override
+  String get regionOptionalLabel => 'Region (optional)';
+
+  @override
+  String get domainOptionalLabel => 'Domain (optional)';
+
+  @override
+  String get managedTrashTitle => 'Managed Trash for unsupported remotes';
+
+  @override
+  String get managedTrashSubtitle =>
+      'Move deleted items on SFTP, FTP, SMB, S3, B2, Generic WebDAV, Koofr, and Crypt vaults into a hidden .unifycloud_trash/ folder instead of deleting immediately';
 }

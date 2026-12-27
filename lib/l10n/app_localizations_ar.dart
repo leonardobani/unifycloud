@@ -3448,4 +3448,102 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get customTitleBarSubtitle =>
       'دمج شريط عنوان النافذة مع سمة UnifyCloud. عطّله لاستخدام شريط النظام الأصلي.';
+
+  @override
+  String get providerSearchHint =>
+      'ابحث بين أكثر من 65 موفّرًا (مثل MEGA وR2 وProton وSMB)...';
+
+  @override
+  String get providerCategoryAll => 'الكل';
+
+  @override
+  String get providerCategoryPopular => 'الأكثر شيوعًا';
+
+  @override
+  String get providerCategoryCloudStorage => 'التخزين السحابي';
+
+  @override
+  String get providerCategoryPrivacy => 'الخصوصية والتشفير';
+
+  @override
+  String get providerCategoryObjectStorage => 'تخزين الكائنات';
+
+  @override
+  String get providerCategoryProtocols => 'NAS والبروتوكولات';
+
+  @override
+  String get providerCategoryLocalVirtual => 'محلي وافتراضي';
+
+  @override
+  String get popularProviders => 'الموفّرون الشائعون';
+
+  @override
+  String get allSupportedProviders => 'جميع الموفّرين المدعومين';
+
+  @override
+  String get noProvidersMatchSearch => 'لا توجد نتائج تطابق بحثك';
+
+  @override
+  String get changeProvider => 'تغيير';
+
+  @override
+  String get stepAccountName => 'اسم الحساب';
+
+  @override
+  String stepSignInTitle(String provider) {
+    return 'تسجيل الدخول عبر $provider';
+  }
+
+  @override
+  String get stepConnectionDetails => 'تفاصيل الاتصال';
+
+  @override
+  String get stepRequiredBadge => 'مطلوب';
+
+  @override
+  String get stepConnectedBadge => 'متصل';
+
+  @override
+  String get oauthReauthenticate => 'إعادة المصادقة';
+
+  @override
+  String get oauthCompleteStepHint => 'أكمل الخطوة 2 (تسجيل الدخول) للمتابعة.';
+
+  @override
+  String get manualTokenJsonToggle => 'متقدم: لصق رمز JSON يدويًا';
+
+  @override
+  String get advancedOptions => 'خيارات متقدمة';
+
+  @override
+  String get twoFactorCodeOptional => 'رمز 2FA (اختياري)';
+
+  @override
+  String get twoFactorCodeHelper =>
+      'اتركه فارغًا إذا لم تكن المصادقة الثنائية مفعّلة.';
+
+  @override
+  String get emailAddressLabel => 'البريد الإلكتروني';
+
+  @override
+  String get mailboxPasswordOptional => 'كلمة مرور البريد (اختياري)';
+
+  @override
+  String get vendorLabel => 'الموفّر / الإعداد المسبق';
+
+  @override
+  String get portOptionalLabel => 'المنفذ (اختياري)';
+
+  @override
+  String get regionOptionalLabel => 'المنطقة (اختياري)';
+
+  @override
+  String get domainOptionalLabel => 'النطاق (اختياري)';
+
+  @override
+  String get managedTrashTitle => 'سلة مهملات مُدارة للخدمات غير المدعومة';
+
+  @override
+  String get managedTrashSubtitle =>
+      'نقل العناصر المحذوفة على SFTP وFTP وSMB وS3 وB2 وWebDAV العام وKoofr وخزائن Crypt إلى مجلد مخفي .unifycloud_trash/ بدلاً من حذفها فوراً';
 }

@@ -27,6 +27,10 @@ class OAuthProviderConfig {
     this.defaultClientSecret,
     required this.scopes,
     this.defaultRedirectUri = 'http://localhost:53682/',
+    this.useOfflineAccessType = false,
+    this.includePromptConsent = true,
+    this.sendSecretInBody = true,
+    this.capturePcloudHostname = false,
   });
   final String providerType;
   final String authorizationEndpoint;
@@ -35,6 +39,10 @@ class OAuthProviderConfig {
   final String? defaultClientSecret;
   final List<String> scopes;
   final String defaultRedirectUri;
+  final bool useOfflineAccessType;
+  final bool includePromptConsent;
+  final bool sendSecretInBody;
+  final bool capturePcloudHostname;
 }
 
 /// Service that handles OAuth2 authorization flows for Cloud Storage providers.
@@ -98,6 +106,45 @@ class OAuthService {
   static const String rcloneOneDriveClientSecret =
       'qtyfaBBYA403=unZUP40~_#';
 
+  /// Official built-in Rclone OAuth2 credentials from rclone v1.76.1 for
+  /// additional cloud providers.
+  static const String rclonePcloudClientId = 'DnONSzyJXpm';
+  static const String rclonePcloudClientSecret =
+      'RUqH9GooHqkC4IFkifsD1haRu9fy';
+
+  static const String rcloneBoxClientId = 'd0374ba6pgmaguie02ge15sv1mllndho';
+  static const String rcloneBoxClientSecret =
+      'grWXGU7zW6034GI54GuswaDQdE30QOfn';
+
+  static const String rcloneYandexClientId = 'ac39b43b9eba4cae8ffb788c06d816a8';
+  static const String rcloneYandexClientSecret =
+      '9cbd7c4b4d8a4ddd848007c86a3bd67e';
+
+  static const String rcloneGooglePhotosClientId =
+      '202264815644-rt1o1c9evjaotbpbab10m83i8cnjk077.apps.googleusercontent.com';
+  static const String rcloneGooglePhotosClientSecret =
+      'G2ogzy-dbSDSZi2Cx-Eo9G6J';
+
+  static const String rcloneGcsClientId =
+      '202264815644.apps.googleusercontent.com';
+  static const String rcloneGcsClientSecret = 'X4Z3ca8xfWDb1Voo-F9a7ZxJ';
+
+  static const String rcloneKdriveClientId =
+      'EB9BE55E-C6EA-43BB-8719-262EE2BAED0E';
+
+  static const String rclonePutioClientId = '4131';
+  static const String rclonePutioClientSecret = 'PJLM6UDIDRU47HU6YJ6K';
+
+  static const String rclonePremiumizeClientId = '658922194';
+  static const String rclonePremiumizeClientSecret = 'bnusejuh6mucfe5fkn';
+
+  static const String rcloneZohoClientId = '1000.46MXF275FM2XV7QCHX5A7K3LGME66B';
+  static const String rcloneZohoClientSecret =
+      '4746d0a49e72cfbe2d70d7441f6faf1cdc66d33b1b';
+
+  static final RegExp _pcloudHostnameRe =
+      RegExp(r'^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+pcloud\.com$');
+
   static const Map<String, OAuthProviderConfig> supportedProviders = {
     'drive': OAuthProviderConfig(
       providerType: 'drive',
@@ -106,6 +153,7 @@ class OAuthService {
       defaultClientId: rcloneDriveClientId,
       defaultClientSecret: rcloneDriveClientSecret,
       defaultRedirectUri: rcloneRedirect127,
+      useOfflineAccessType: true,
       scopes: [
         'https://www.googleapis.com/auth/drive',
       ],
@@ -135,7 +183,112 @@ class OAuthService {
         'offline_access',
       ],
     ),
+    'pcloud': OAuthProviderConfig(
+      providerType: 'pcloud',
+      authorizationEndpoint: 'https://my.pcloud.com/oauth2/authorize',
+      tokenEndpoint: 'https://api.pcloud.com/oauth2_token',
+      defaultClientId: rclonePcloudClientId,
+      defaultClientSecret: rclonePcloudClientSecret,
+      includePromptConsent: false,
+      capturePcloudHostname: true,
+      scopes: [],
+    ),
+    'box': OAuthProviderConfig(
+      providerType: 'box',
+      authorizationEndpoint: 'https://app.box.com/api/oauth2/authorize',
+      tokenEndpoint: 'https://app.box.com/api/oauth2/token',
+      defaultClientId: rcloneBoxClientId,
+      defaultClientSecret: rcloneBoxClientSecret,
+      defaultRedirectUri: rcloneRedirect127,
+      includePromptConsent: false,
+      scopes: [],
+    ),
+    'yandex': OAuthProviderConfig(
+      providerType: 'yandex',
+      authorizationEndpoint: 'https://oauth.yandex.com/authorize',
+      tokenEndpoint: 'https://oauth.yandex.com/token',
+      defaultClientId: rcloneYandexClientId,
+      defaultClientSecret: rcloneYandexClientSecret,
+      defaultRedirectUri: rcloneRedirect127,
+      includePromptConsent: false,
+      scopes: [],
+    ),
+    'google photos': OAuthProviderConfig(
+      providerType: 'google photos',
+      authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
+      tokenEndpoint: 'https://oauth2.googleapis.com/token',
+      defaultClientId: rcloneGooglePhotosClientId,
+      defaultClientSecret: rcloneGooglePhotosClientSecret,
+      defaultRedirectUri: rcloneRedirect127,
+      useOfflineAccessType: true,
+      scopes: [
+        'openid',
+        'profile',
+        'https://www.googleapis.com/auth/photoslibrary.appendonly',
+        'https://www.googleapis.com/auth/photoslibrary.readonly.appcreateddata',
+        'https://www.googleapis.com/auth/photoslibrary',
+      ],
+    ),
+    'google cloud storage': OAuthProviderConfig(
+      providerType: 'google cloud storage',
+      authorizationEndpoint: 'https://accounts.google.com/o/oauth2/v2/auth',
+      tokenEndpoint: 'https://oauth2.googleapis.com/token',
+      defaultClientId: rcloneGcsClientId,
+      defaultClientSecret: rcloneGcsClientSecret,
+      defaultRedirectUri: rcloneRedirect127,
+      useOfflineAccessType: true,
+      scopes: [
+        'https://www.googleapis.com/auth/devstorage.read_write',
+      ],
+    ),
+    'kdrive': OAuthProviderConfig(
+      providerType: 'kdrive',
+      authorizationEndpoint: 'https://login.infomaniak.com/authorize',
+      tokenEndpoint: 'https://login.infomaniak.com/token',
+      defaultClientId: rcloneKdriveClientId,
+      sendSecretInBody: false,
+      includePromptConsent: false,
+      scopes: ['drive'],
+    ),
+    'putio': OAuthProviderConfig(
+      providerType: 'putio',
+      authorizationEndpoint: 'https://api.put.io/v2/oauth2/authenticate',
+      tokenEndpoint: 'https://api.put.io/v2/oauth2/access_token',
+      defaultClientId: rclonePutioClientId,
+      defaultClientSecret: rclonePutioClientSecret,
+      includePromptConsent: false,
+      scopes: [],
+    ),
+    'premiumizeme': OAuthProviderConfig(
+      providerType: 'premiumizeme',
+      authorizationEndpoint: 'https://www.premiumize.me/authorize',
+      tokenEndpoint: 'https://www.premiumize.me/token',
+      defaultClientId: rclonePremiumizeClientId,
+      defaultClientSecret: rclonePremiumizeClientSecret,
+      defaultRedirectUri: rcloneRedirect127,
+      includePromptConsent: false,
+      scopes: [],
+    ),
+    'zoho': OAuthProviderConfig(
+      providerType: 'zoho',
+      authorizationEndpoint: 'https://accounts.zoho.eu/oauth/v2/auth',
+      tokenEndpoint: 'https://accounts.zoho.eu/oauth/v2/token',
+      defaultClientId: rcloneZohoClientId,
+      defaultClientSecret: rcloneZohoClientSecret,
+      includePromptConsent: false,
+      scopes: [
+        'aaaserver.profile.read',
+        'WorkDrive.team.READ',
+        'WorkDrive.workspace.READ',
+        'WorkDrive.files.ALL',
+        'ZohoFiles.files.ALL',
+      ],
+    ),
   };
+
+  /// Whether UnifyCloud supports 1-click browser OAuth2 for [providerType].
+  static bool supportsBrowserOAuth(String providerType) =>
+      supportedProviders.containsKey(providerType);
 
   /// Returns the default Rclone client ID for [providerType], if available.
   static String? getRcloneClientId(String providerType) {
@@ -337,8 +490,9 @@ class OAuthService {
         'code_challenge': codeChallenge,
         'code_challenge_method': 'S256',
       },
-      if (config.providerType == 'drive') 'access_type': 'offline',
-      'prompt': 'consent',
+      if (config.useOfflineAccessType || config.providerType == 'drive')
+        'access_type': 'offline',
+      if (config.includePromptConsent) 'prompt': 'consent',
     };
 
     return Uri.parse(config.authorizationEndpoint).replace(
@@ -536,7 +690,9 @@ class OAuthService {
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     }
 
-    final fallbackHost = providerType == 'drive' ? '127.0.0.1' : 'localhost';
+    final fallbackHost = config.defaultRedirectUri.contains('127.0.0.1')
+        ? '127.0.0.1'
+        : 'localhost';
     final redirectUri = server.port == rcloneOAuthPort
         ? config.defaultRedirectUri
         : 'http://$fallbackHost:${server.port}/';
@@ -559,7 +715,7 @@ class OAuthService {
     onAuthUrlReady?.call(authUrl, launched);
 
     // 3. Wait for HTTP redirect callback
-    final completer = Completer<String>();
+    final completer = Completer<({String code, String? pcloudHostname})>();
 
     final sub = server.listen(
       (HttpRequest request) async {
@@ -600,6 +756,13 @@ class OAuthService {
 
         final stateMatches = state.isNotEmpty && returnedState == state;
         if (code != null && stateMatches) {
+          String? pcloudHostname;
+          if (config.capturePcloudHostname) {
+            final rawHost = uri.queryParameters['hostname']?.trim().toLowerCase();
+            if (rawHost != null && _pcloudHostnameRe.hasMatch(rawHost)) {
+              pcloudHostname = rawHost;
+            }
+          }
           final safeTitle = const HtmlEscape().convert(strings.oauthHtmlSuccessTitle);
           final safeHeading = const HtmlEscape().convert(strings.oauthHtmlSuccessHeading);
           final safeBody = const HtmlEscape().convert(strings.oauthHtmlSuccessBody);
@@ -614,7 +777,7 @@ class OAuthService {
 </html>
 ''');
           if (!completer.isCompleted) {
-            completer.complete(code);
+            completer.complete((code: code, pcloudHostname: pcloudHostname));
           }
           return;
         }
@@ -653,7 +816,9 @@ class OAuthService {
     );
 
     try {
-      final code = await completer.future.timeout(timeout);
+      final callbackResult = await completer.future.timeout(timeout);
+      final code = callbackResult.code;
+      final pcloudHostname = callbackResult.pcloudHostname;
       await sub.cancel();
       await server.close(force: true);
 
@@ -661,20 +826,30 @@ class OAuthService {
           ? clientSecret
           : (clientId == config.defaultClientId ? config.defaultClientSecret : null);
 
+      final tokenEndpointOverride =
+          (config.capturePcloudHostname && pcloudHostname != null)
+              ? 'https://$pcloudHostname/oauth2_token'
+              : null;
+
       // 4. Exchange authorization code for token (recovering if OS blocked
       // background network/DNS while the browser was still on screen).
       final tokens = await _executeWithNetworkRecovery(
         (client) => exchangeCodeForTokens(
           config: config,
           clientId: clientId,
-          clientSecret: effectiveSecret,
+          clientSecret: config.sendSecretInBody ? effectiveSecret : null,
           code: code,
           redirectUri: redirectUri,
           codeVerifier: codeVerifier,
+          tokenEndpointOverride: tokenEndpointOverride,
           client: client,
         ),
         timeout: timeout,
       );
+
+      if (config.capturePcloudHostname && pcloudHostname != null) {
+        tokens['hostname'] = pcloudHostname;
+      }
 
       // 5. Automatic discovery of drive_id and drive_type for OneDrive
       if (providerType == 'onedrive') {
@@ -777,12 +952,13 @@ class OAuthService {
     required String code,
     required String redirectUri,
     String? codeVerifier,
+    String? tokenEndpointOverride,
     http.Client? client,
   }) async {
     final activeClient = client ?? _injectedHttpClient ?? http.Client();
     try {
       final response = await activeClient.post(
-        Uri.parse(config.tokenEndpoint),
+        Uri.parse(tokenEndpointOverride ?? config.tokenEndpoint),
         headers: {'Accept': 'application/json'},
         body: {
           'client_id': clientId,

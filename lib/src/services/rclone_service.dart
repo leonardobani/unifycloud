@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../ffi/rclone_bindings.dart';
 import '../models/cloud_link_models.dart';
 import '../models/cloud_models.dart';
+import '../models/provider_catalog.dart';
 import '../models/search_models.dart';
 import '../models/shared_models.dart';
 import '../models/transfer_models.dart';
@@ -47,6 +48,7 @@ const String _opListTrash = 'listTrash';
 const String _opRestoreTrashItem = 'restoreTrashItem';
 const String _opDeleteTrashItem = 'deleteTrashItem';
 const String _opEmptyTrash = 'emptyTrash';
+const String _opSetManagedTrashEnabled = 'setManagedTrashEnabled';
 
 void _ffiWorkerMain(SendPort mainPort) {
   final receivePort = ReceivePort();
@@ -174,6 +176,12 @@ void _ffiWorkerMain(SendPort mainPort) {
         _opEmptyTrash => () {
             worker._emptyTrashInternal(
               remote: args[0]! as String,
+            );
+            return null;
+          }(),
+        _opSetManagedTrashEnabled => () {
+            worker._setManagedTrashEnabledInternal(
+              enabled: args[0]! as bool,
             );
             return null;
           }(),
@@ -492,6 +500,20 @@ final rcloneServiceProvider = Provider<RcloneService>((ref) {
   return service;
 });
 
+/// Cached metadata and configurator schemas for every compiled-in rclone backend.
+///
+/// Falls back to an empty list if native FFI is unavailable (e.g. widget tests),
+/// allowing [CloudProviderCatalog] to display the built-in curated catalog.
+final supportedBackendsProvider = FutureProvider<List<RcloneBackendInfo>>(
+  (ref) async {
+    try {
+      return await ref.read(rcloneServiceProvider).listSupportedBackends();
+    } catch (_) {
+      return const [];
+    }
+  },
+);
+
 /// Service providing typed Dart APIs over the Go Rclone CGO native shared library.
 class RcloneService {
 
@@ -503,6 +525,7 @@ class RcloneService {
   late final RcloneBindings _bindings;
   final bool _isCustomDylib;
   _FfiWorkerPool? _workerPool;
+  List<RcloneBackendInfo>? _cachedBackends;
 
   _FfiWorkerPool get _pool => _workerPool ??= _FfiWorkerPool();
 
@@ -721,6 +744,29 @@ class RcloneService {
       throw Exception('ListRemotes failed: ${response.error}');
     }
     return response.data ?? [];
+  }
+
+  /// Lists metadata and visible configurator options for every compiled-in
+  /// rclone backend. Cached in memory after the first call.
+  Future<List<RcloneBackendInfo>> listSupportedBackends() async {
+    final cached = _cachedBackends;
+    if (cached != null) return cached;
+
+    final raw = _invokeAndFree(() => _bindings.ListSupportedBackends());
+    final response = RcloneResponse.fromJson(raw, (data) {
+      final list = data as List<dynamic>;
+      return list
+          .whereType<Map<String, dynamic>>()
+          .map(RcloneBackendInfo.fromJson)
+          .toList(growable: false);
+    });
+
+    if (!response.success) {
+      throw Exception('ListSupportedBackends failed: ${response.error}');
+    }
+    final result = response.data ?? const <RcloneBackendInfo>[];
+    _cachedBackends = result;
+    return result;
   }
 
   /// Gets storage quota and usage information for [remote].
@@ -1769,6 +1815,29 @@ class RcloneService {
         throw Exception('EmptyTrash failed: ${response.error}');
       }
     });
+  }
+
+  /// Toggles UnifyCloud's opt-in `.unifycloud_trash/` managed trash folder
+  /// for writable remotes that lack a native cloud Trash API.
+  Future<void> setManagedTrashEnabled(bool enabled) async {
+    if (_isCustomDylib) {
+      _setManagedTrashEnabledInternal(enabled: enabled);
+      return;
+    }
+    await _pool.enqueue<void>(
+      op: _opSetManagedTrashEnabled,
+      args: [enabled],
+    );
+  }
+
+  void _setManagedTrashEnabledInternal({required bool enabled}) {
+    final raw = _invokeAndFree(
+      () => _bindings.SetManagedTrashEnabled(enabled ? 1 : 0),
+    );
+    final response = RcloneResponse.fromJson(raw, (data) => data);
+    if (!response.success) {
+      throw Exception('SetManagedTrashEnabled failed: ${response.error}');
+    }
   }
 }
 
