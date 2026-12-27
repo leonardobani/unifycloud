@@ -274,7 +274,8 @@ void main() {
         tester.element(find.byType(HomeScreen)),
       )!;
 
-      expect(find.byType(UnifyCloudLogo), findsOneWidget);
+      expect(find.byType(UnifyCloudLogo), findsNothing);
+      expect(find.text(l10n.appTitle), findsOneWidget);
       expect(find.text('E2E'), findsOneWidget);
       expect(find.text(l10n.vaultOnRemote('MYDRIVE:VAULT')), findsOneWidget);
 
