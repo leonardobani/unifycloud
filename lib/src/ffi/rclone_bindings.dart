@@ -177,6 +177,45 @@ class RcloneBindings {
         ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)
       >();
 
+  ffi.Pointer<ffi.Char> DeleteTrashItem(
+    ffi.Pointer<ffi.Char> remote,
+    ffi.Pointer<ffi.Char> itemID,
+  ) {
+    return _DeleteTrashItem(remote, itemID);
+  }
+
+  late final _DeleteTrashItemPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+          )
+        >
+      >('DeleteTrashItem');
+  late final _DeleteTrashItem =
+      _DeleteTrashItemPtr.asFunction<
+        ffi.Pointer<ffi.Char> Function(
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+        )
+      >();
+
+  ffi.Pointer<ffi.Char> EmptyTrash(ffi.Pointer<ffi.Char> remote) {
+    return _EmptyTrash(remote);
+  }
+
+  late final _EmptyTrashPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)
+        >
+      >('EmptyTrash');
+  late final _EmptyTrash =
+      _EmptyTrashPtr.asFunction<
+        ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)
+      >();
+
   ffi.Pointer<ffi.Char> ExportConfigInMemory() {
     return _ExportConfigInMemory();
   }
@@ -247,6 +286,39 @@ class RcloneBindings {
         ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>, int)
       >();
 
+  ffi.Pointer<ffi.Char> GetThumbnail(
+    ffi.Pointer<ffi.Char> remote,
+    ffi.Pointer<ffi.Char> filePath,
+    ffi.Pointer<ffi.Char> fileID,
+    int maxSize,
+    int allowRangeFallback,
+  ) {
+    return _GetThumbnail(remote, filePath, fileID, maxSize, allowRangeFallback);
+  }
+
+  late final _GetThumbnailPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Int,
+            ffi.Int,
+          )
+        >
+      >('GetThumbnail');
+  late final _GetThumbnail =
+      _GetThumbnailPtr.asFunction<
+        ffi.Pointer<ffi.Char> Function(
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          int,
+          int,
+        )
+      >();
+
   ffi.Pointer<ffi.Char> GetTransferProgress(ffi.Pointer<ffi.Char> jobId) {
     return _GetTransferProgress(jobId);
   }
@@ -260,6 +332,36 @@ class RcloneBindings {
   late final _GetTransferProgress =
       _GetTransferProgressPtr.asFunction<
         ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)
+      >();
+
+  ffi.Pointer<ffi.Char> GetWebOpenURL(
+    ffi.Pointer<ffi.Char> remote,
+    ffi.Pointer<ffi.Char> filePath,
+    ffi.Pointer<ffi.Char> fileID,
+    ffi.Pointer<ffi.Char> remoteDriveID,
+  ) {
+    return _GetWebOpenURL(remote, filePath, fileID, remoteDriveID);
+  }
+
+  late final _GetWebOpenURLPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+          )
+        >
+      >('GetWebOpenURL');
+  late final _GetWebOpenURL =
+      _GetWebOpenURLPtr.asFunction<
+        ffi.Pointer<ffi.Char> Function(
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+        )
       >();
 
   ffi.Pointer<ffi.Char> InitRclone(ffi.Pointer<ffi.Char> configPath) {
@@ -311,6 +413,62 @@ class RcloneBindings {
       );
   late final _ListRemotes =
       _ListRemotesPtr.asFunction<ffi.Pointer<ffi.Char> Function()>();
+
+  ffi.Pointer<ffi.Char> ListSharedWithMe(
+    ffi.Pointer<ffi.Char> remote,
+    ffi.Pointer<ffi.Char> folderID,
+    ffi.Pointer<ffi.Char> remoteDriveID,
+    ffi.Pointer<ffi.Char> folderPath,
+  ) {
+    return _ListSharedWithMe(remote, folderID, remoteDriveID, folderPath);
+  }
+
+  late final _ListSharedWithMePtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+          )
+        >
+      >('ListSharedWithMe');
+  late final _ListSharedWithMe =
+      _ListSharedWithMePtr.asFunction<
+        ffi.Pointer<ffi.Char> Function(
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+        )
+      >();
+
+  ffi.Pointer<ffi.Char> ListSupportedBackends() {
+    return _ListSupportedBackends();
+  }
+
+  late final _ListSupportedBackendsPtr =
+      _lookup<ffi.NativeFunction<ffi.Pointer<ffi.Char> Function()>>(
+        'ListSupportedBackends',
+      );
+  late final _ListSupportedBackends =
+      _ListSupportedBackendsPtr.asFunction<ffi.Pointer<ffi.Char> Function()>();
+
+  ffi.Pointer<ffi.Char> ListTrash(ffi.Pointer<ffi.Char> remote) {
+    return _ListTrash(remote);
+  }
+
+  late final _ListTrashPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)
+        >
+      >('ListTrash');
+  late final _ListTrash =
+      _ListTrashPtr.asFunction<
+        ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)
+      >();
 
   ffi.Pointer<ffi.Char> LoadConfigInMemory(
     ffi.Pointer<ffi.Char> configContent,
@@ -383,6 +541,70 @@ class RcloneBindings {
         )
       >();
 
+  ffi.Pointer<ffi.Char> ResolveCloudLink(
+    ffi.Pointer<ffi.Char> rawUrl,
+    ffi.Pointer<ffi.Char> preferredRemote,
+  ) {
+    return _ResolveCloudLink(rawUrl, preferredRemote);
+  }
+
+  late final _ResolveCloudLinkPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+          )
+        >
+      >('ResolveCloudLink');
+  late final _ResolveCloudLink =
+      _ResolveCloudLinkPtr.asFunction<
+        ffi.Pointer<ffi.Char> Function(
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+        )
+      >();
+
+  ffi.Pointer<ffi.Char> RestoreTrashItem(
+    ffi.Pointer<ffi.Char> remote,
+    ffi.Pointer<ffi.Char> itemID,
+    ffi.Pointer<ffi.Char> originalPath,
+  ) {
+    return _RestoreTrashItem(remote, itemID, originalPath);
+  }
+
+  late final _RestoreTrashItemPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+            ffi.Pointer<ffi.Char>,
+          )
+        >
+      >('RestoreTrashItem');
+  late final _RestoreTrashItem =
+      _RestoreTrashItemPtr.asFunction<
+        ffi.Pointer<ffi.Char> Function(
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+          ffi.Pointer<ffi.Char>,
+        )
+      >();
+
+  ffi.Pointer<ffi.Char> SetManagedTrashEnabled(int enabled) {
+    return _SetManagedTrashEnabled(enabled);
+  }
+
+  late final _SetManagedTrashEnabledPtr =
+      _lookup<ffi.NativeFunction<ffi.Pointer<ffi.Char> Function(ffi.Int)>>(
+        'SetManagedTrashEnabled',
+      );
+  late final _SetManagedTrashEnabled =
+      _SetManagedTrashEnabledPtr.asFunction<
+        ffi.Pointer<ffi.Char> Function(int)
+      >();
+
   ffi.Pointer<ffi.Char> SetRemoteConfig(
     ffi.Pointer<ffi.Char> remoteName,
     ffi.Pointer<ffi.Char> remoteType,
@@ -410,10 +632,6 @@ class RcloneBindings {
         )
       >();
 
-  ffi.Pointer<ffi.Char> StartSearch(ffi.Pointer<ffi.Char> requestJson) {
-    return _StartSearch(requestJson);
-  }
-
   ffi.Pointer<ffi.Char> StartMediaStream(ffi.Pointer<ffi.Char> requestJson) {
     return _StartMediaStream(requestJson);
   }
@@ -429,20 +647,9 @@ class RcloneBindings {
         ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)
       >();
 
-  ffi.Pointer<ffi.Char> StopMediaStream(ffi.Pointer<ffi.Char> streamId) {
-    return _StopMediaStream(streamId);
+  ffi.Pointer<ffi.Char> StartSearch(ffi.Pointer<ffi.Char> requestJson) {
+    return _StartSearch(requestJson);
   }
-
-  late final _StopMediaStreamPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)
-        >
-      >('StopMediaStream');
-  late final _StopMediaStream =
-      _StopMediaStreamPtr.asFunction<
-        ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)
-      >();
 
   late final _StartSearchPtr =
       _lookup<
@@ -452,6 +659,21 @@ class RcloneBindings {
       >('StartSearch');
   late final _StartSearch =
       _StartSearchPtr.asFunction<
+        ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)
+      >();
+
+  ffi.Pointer<ffi.Char> StartSharedTransfer(ffi.Pointer<ffi.Char> requestJson) {
+    return _StartSharedTransfer(requestJson);
+  }
+
+  late final _StartSharedTransferPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)
+        >
+      >('StartSharedTransfer');
+  late final _StartSharedTransfer =
+      _StartSharedTransferPtr.asFunction<
         ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)
       >();
 
@@ -521,217 +743,6 @@ class RcloneBindings {
         )
       >();
 
-  ffi.Pointer<ffi.Char> GetThumbnail(
-    ffi.Pointer<ffi.Char> remote,
-    ffi.Pointer<ffi.Char> filePath,
-    ffi.Pointer<ffi.Char> fileID,
-    int maxSize,
-    int allowRangeFallback,
-  ) {
-    return _GetThumbnail(remote, filePath, fileID, maxSize, allowRangeFallback);
-  }
-
-  late final _GetThumbnailPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Pointer<ffi.Char> Function(
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Int,
-            ffi.Int,
-          )
-        >
-      >('GetThumbnail');
-  late final _GetThumbnail =
-      _GetThumbnailPtr.asFunction<
-        ffi.Pointer<ffi.Char> Function(
-          ffi.Pointer<ffi.Char>,
-          ffi.Pointer<ffi.Char>,
-          ffi.Pointer<ffi.Char>,
-          int,
-          int,
-        )
-      >();
-
-  ffi.Pointer<ffi.Char> ListSharedWithMe(
-    ffi.Pointer<ffi.Char> remote,
-    ffi.Pointer<ffi.Char> folderID,
-    ffi.Pointer<ffi.Char> remoteDriveID,
-    ffi.Pointer<ffi.Char> folderPath,
-  ) {
-    return _ListSharedWithMe(remote, folderID, remoteDriveID, folderPath);
-  }
-
-  late final _ListSharedWithMePtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Pointer<ffi.Char> Function(
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Char>,
-          )
-        >
-      >('ListSharedWithMe');
-  late final _ListSharedWithMe =
-      _ListSharedWithMePtr.asFunction<
-        ffi.Pointer<ffi.Char> Function(
-          ffi.Pointer<ffi.Char>,
-          ffi.Pointer<ffi.Char>,
-          ffi.Pointer<ffi.Char>,
-          ffi.Pointer<ffi.Char>,
-        )
-      >();
-
-  ffi.Pointer<ffi.Char> StartSharedTransfer(
-    ffi.Pointer<ffi.Char> requestJson,
-  ) {
-    return _StartSharedTransfer(requestJson);
-  }
-
-  late final _StartSharedTransferPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)
-        >
-      >('StartSharedTransfer');
-  late final _StartSharedTransfer =
-      _StartSharedTransferPtr.asFunction<
-        ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)
-      >();
-
-  ffi.Pointer<ffi.Char> GetWebOpenURL(
-    ffi.Pointer<ffi.Char> remote,
-    ffi.Pointer<ffi.Char> filePath,
-    ffi.Pointer<ffi.Char> fileID,
-    ffi.Pointer<ffi.Char> remoteDriveID,
-  ) {
-    return _GetWebOpenURL(remote, filePath, fileID, remoteDriveID);
-  }
-
-  late final _GetWebOpenURLPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Pointer<ffi.Char> Function(
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Char>,
-          )
-        >
-      >('GetWebOpenURL');
-  late final _GetWebOpenURL =
-      _GetWebOpenURLPtr.asFunction<
-        ffi.Pointer<ffi.Char> Function(
-          ffi.Pointer<ffi.Char>,
-          ffi.Pointer<ffi.Char>,
-          ffi.Pointer<ffi.Char>,
-          ffi.Pointer<ffi.Char>,
-        )
-      >();
-
-  ffi.Pointer<ffi.Char> ResolveCloudLink(
-    ffi.Pointer<ffi.Char> rawUrl,
-    ffi.Pointer<ffi.Char> preferredRemote,
-  ) {
-    return _ResolveCloudLink(rawUrl, preferredRemote);
-  }
-
-  late final _ResolveCloudLinkPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Pointer<ffi.Char> Function(
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Char>,
-          )
-        >
-      >('ResolveCloudLink');
-  late final _ResolveCloudLink =
-      _ResolveCloudLinkPtr.asFunction<
-        ffi.Pointer<ffi.Char> Function(
-          ffi.Pointer<ffi.Char>,
-          ffi.Pointer<ffi.Char>,
-        )
-      >();
-
-  ffi.Pointer<ffi.Char> ListTrash(ffi.Pointer<ffi.Char> remote) {
-    return _ListTrash(remote);
-  }
-
-  late final _ListTrashPtr =
-      _lookup<
-        ffi.NativeFunction<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)>
-      >('ListTrash');
-  late final _ListTrash =
-      _ListTrashPtr.asFunction<
-        ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)
-      >();
-
-  ffi.Pointer<ffi.Char> RestoreTrashItem(
-    ffi.Pointer<ffi.Char> remote,
-    ffi.Pointer<ffi.Char> itemID,
-    ffi.Pointer<ffi.Char> originalPath,
-  ) {
-    return _RestoreTrashItem(remote, itemID, originalPath);
-  }
-
-  late final _RestoreTrashItemPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Pointer<ffi.Char> Function(
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Char>,
-          )
-        >
-      >('RestoreTrashItem');
-  late final _RestoreTrashItem =
-      _RestoreTrashItemPtr.asFunction<
-        ffi.Pointer<ffi.Char> Function(
-          ffi.Pointer<ffi.Char>,
-          ffi.Pointer<ffi.Char>,
-          ffi.Pointer<ffi.Char>,
-        )
-      >();
-
-  ffi.Pointer<ffi.Char> DeleteTrashItem(
-    ffi.Pointer<ffi.Char> remote,
-    ffi.Pointer<ffi.Char> itemID,
-  ) {
-    return _DeleteTrashItem(remote, itemID);
-  }
-
-  late final _DeleteTrashItemPtr =
-      _lookup<
-        ffi.NativeFunction<
-          ffi.Pointer<ffi.Char> Function(
-            ffi.Pointer<ffi.Char>,
-            ffi.Pointer<ffi.Char>,
-          )
-        >
-      >('DeleteTrashItem');
-  late final _DeleteTrashItem =
-      _DeleteTrashItemPtr.asFunction<
-        ffi.Pointer<ffi.Char> Function(
-          ffi.Pointer<ffi.Char>,
-          ffi.Pointer<ffi.Char>,
-        )
-      >();
-
-  ffi.Pointer<ffi.Char> EmptyTrash(ffi.Pointer<ffi.Char> remote) {
-    return _EmptyTrash(remote);
-  }
-
-  late final _EmptyTrashPtr =
-      _lookup<
-        ffi.NativeFunction<ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)>
-      >('EmptyTrash');
-  late final _EmptyTrash =
-      _EmptyTrashPtr.asFunction<
-        ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)
-      >();
-
   ffi.Pointer<ffi.Char> StopAllMediaStreams() {
     return _StopAllMediaStreams();
   }
@@ -742,6 +753,21 @@ class RcloneBindings {
       );
   late final _StopAllMediaStreams =
       _StopAllMediaStreamsPtr.asFunction<ffi.Pointer<ffi.Char> Function()>();
+
+  ffi.Pointer<ffi.Char> StopMediaStream(ffi.Pointer<ffi.Char> streamId) {
+    return _StopMediaStream(streamId);
+  }
+
+  late final _StopMediaStreamPtr =
+      _lookup<
+        ffi.NativeFunction<
+          ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)
+        >
+      >('StopMediaStream');
+  late final _StopMediaStream =
+      _StopMediaStreamPtr.asFunction<
+        ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)
+      >();
 }
 
 typedef GoChan = ffi.Pointer<ffi.Void>;

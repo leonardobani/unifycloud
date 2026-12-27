@@ -806,3 +806,229 @@ func TestStartSharedTransfer_RejectsUnexportableGoogleWorkspaceMime(t *testing.T
 	}
 }
 
+func TestRemoteSupportsSharedWithMe_AllProviders(t *testing.T) {
+	mem := newMemoryStorage()
+	mem.SetValue("NC", "type", "webdav")
+	mem.SetValue("NC", "vendor", "nextcloud")
+	mem.SetValue("NC", "url", "https://cloud.example.com/remote.php/dav/files/u/")
+	mem.SetValue("GenericDav", "type", "webdav")
+	mem.SetValue("GenericDav", "url", "https://dav.example.com/")
+
+	supported := []string{
+		"drive", "onedrive", "dropbox",
+		"mega", "pcloud", "koofr", "kdrive", "box", "yandex", "seafile", "google photos",
+	}
+	for _, typ := range supported {
+		if !remoteSupportsSharedWithMe(mem, "r_"+typ, typ) {
+			t.Errorf("expected %q to support Shared with Me", typ)
+		}
+	}
+	if !remoteSupportsSharedWithMe(mem, "NC", "webdav") {
+		t.Errorf("expected Nextcloud to support Shared with Me")
+	}
+	for _, typ := range []string{"sftp", "ftp", "smb", "s3", "b2", "crypt", "local", "protondrive", "filen"} {
+		if remoteSupportsSharedWithMe(mem, "u_"+typ, typ) {
+			t.Errorf("expected %q NOT to support Shared with Me", typ)
+		}
+	}
+	if remoteSupportsSharedWithMe(mem, "GenericDav", "webdav") {
+		t.Errorf("expected generic WebDAV NOT to support Shared with Me")
+	}
+}
+
+func TestSharedWithMe_PCloudBoxYandexKDriveSeafile(t *testing.T) {
+	cdnSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			t.Errorf("expected Authorization header to be stripped on cross-host CDN redirect, got %q", r.Header.Get("Authorization"))
+		}
+		_, _ = w.Write([]byte("hello-shared-stream"))
+	}))
+	defer cdnSrv.Close()
+
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		// pCloud
+		case r.URL.Path == "/listshares":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"result": 0,
+				"shares": map[string]any{
+					"incoming": []map[string]any{
+						{"folderid": 900, "sharename": "Shared Pics", "frommail": "alice@pcloud.test", "canmodify": true},
+					},
+				},
+			})
+		case r.URL.Path == "/listfolder":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"result": 0,
+				"metadata": map[string]any{
+					"contents": []map[string]any{
+						{"fileid": 901, "name": "pic.jpg", "isfolder": false, "size": 19, "contenttype": "image/jpeg"},
+					},
+				},
+			})
+		case r.URL.Path == "/getfilelink":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"result": 0,
+				"hosts":  []string{strings.TrimPrefix(cdnSrv.URL, "http://")},
+				"path":   "/pic.jpg",
+			})
+		// Box
+		case r.URL.Path == "/2.0/users/me":
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": "me-1"})
+		case r.URL.Path == "/2.0/folders/0/items":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"total_count": 2,
+				"entries": []map[string]any{
+					{"type": "file", "id": "mine", "name": "Mine.txt", "owned_by": map[string]string{"id": "me-1"}},
+					{"type": "file", "id": "theirs", "name": "Shared.pdf", "size": 19, "owned_by": map[string]string{"id": "other-2", "name": "Bob"}},
+				},
+			})
+		case r.URL.Path == "/2.0/files/theirs/content":
+			http.Redirect(w, r, cdnSrv.URL+"/box.pdf", http.StatusFound)
+		// Yandex
+		case r.URL.Path == "/v1/disk/resources":
+			if r.Header.Get("Authorization") != "OAuth test-yandex" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"_embedded": map[string]any{
+					"items": []map[string]any{
+						{"name": "OwnedFolder", "path": "disk:/OwnedFolder", "type": "dir", "share": map[string]any{"is_owned": true, "rights": "rw"}},
+						{"name": "TeamFolder", "path": "disk:/TeamFolder", "type": "dir", "share": map[string]any{"is_owned": false, "rights": "r"}},
+					},
+				},
+			})
+		// kDrive
+		case r.URL.Path == "/3/drive/42/files/shared-with-me":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": []map[string]any{
+					{"id": 88, "name": "kshared.txt", "type": "file", "size": 19},
+				},
+			})
+		// Seafile
+		case r.URL.Path == "/api2/beshared-repos/":
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{"repo_id": "sf-repo-1", "repo_name": "SharedLib", "user": "carol@example.com", "permission": "rw"},
+			})
+		case r.URL.Path == "/api2/repos/sf-repo-1/dir/":
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{"id": "file-1", "name": "readme.md", "type": "file", "size": 19},
+			})
+		case r.URL.Path == "/api2/repos/sf-repo-1/file/":
+			_, _ = fmt.Fprintf(w, "%q", cdnSrv.URL+"/readme.md")
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	prevP := pcloudAPIBaseOverride
+	pcloudAPIBaseOverride = srv.URL
+	defer func() { pcloudAPIBaseOverride = prevP }()
+	prevB := boxAPIBaseURL
+	boxAPIBaseURL = srv.URL + "/2.0"
+	defer func() { boxAPIBaseURL = prevB }()
+	prevY := yandexAPIBaseURL
+	yandexAPIBaseURL = srv.URL + "/v1/disk"
+	defer func() { yandexAPIBaseURL = prevY }()
+	prevK := kdriveAPIBaseURL
+	kdriveAPIBaseURL = srv.URL
+	defer func() { kdriveAPIBaseURL = prevK }()
+	prevS := seafileAPIBaseOverride
+	seafileAPIBaseOverride = srv.URL
+	defer func() { seafileAPIBaseOverride = prevS }()
+
+	initTestMemStorage(t, fmt.Sprintf(`[MyPCloud]
+type = pcloud
+token = {"access_token":"test-pc","token_type":"bearer","expiry":"2099-01-01T00:00:00Z"}
+
+[MyBox]
+type = box
+token = {"access_token":"test-box","token_type":"bearer","expiry":"2099-01-01T00:00:00Z"}
+
+[MyYandex]
+type = yandex
+token = {"access_token":"test-yandex","token_type":"bearer","expiry":"2099-01-01T00:00:00Z"}
+
+[MyKDrive]
+type = kdrive
+drive_id = 42
+endpoint = %s
+token = {"access_token":"test-kd","token_type":"bearer","expiry":"2099-01-01T00:00:00Z"}
+
+[MySeafile]
+type = seafile
+url = %s
+auth_token = test-sf
+`, srv.URL, srv.URL))
+
+	// pCloud root -> subfolder -> stream download
+	pcRoot := ListSharedWithMeInternal("MyPCloud", "", "", "")
+	if !pcRoot.Success || len(pcRoot.Data.(SharedListResponse).Items) != 1 {
+		t.Fatalf("pCloud root shared failed: %+v", pcRoot)
+	}
+	pcSub := ListSharedWithMeInternal("MyPCloud", "900", "", "Shared Pics")
+	if !pcSub.Success || len(pcSub.Data.(SharedListResponse).Items) != 1 || !pcSub.Data.(SharedListResponse).Items[0].CanDownload {
+		t.Fatalf("pCloud subfolder shared failed: %+v", pcSub)
+	}
+
+	// Box root filters out owned_by.id == me-1 + redirects cleanly without leaking auth
+	boxRoot := ListSharedWithMeInternal("MyBox", "", "", "")
+	if !boxRoot.Success {
+		t.Fatalf("Box root shared failed: %s", boxRoot.Error)
+	}
+	boxItems := boxRoot.Data.(SharedListResponse).Items
+	if len(boxItems) != 1 || boxItems[0].ID != "theirs" || !boxItems[0].CanDownload {
+		t.Fatalf("unexpected Box shared items: %+v", boxItems)
+	}
+	dstFile := filepath.Join(t.TempDir(), "box.pdf")
+	boxReq, _ := json.Marshal(SharedTransferRequest{
+		Remote:     sharedRemotePrefix + "MyBox",
+		RemoteType: "box",
+		ItemID:     "theirs",
+		ItemName:   "Shared.pdf",
+		DstRemote:  "",
+		DstPath:    dstFile,
+	})
+	trResp := StartSharedTransferInternal(string(boxReq))
+	if !trResp.Success {
+		t.Fatalf("Box shared transfer start failed: %s", trResp.Error)
+	}
+	job := waitForSharedTransferDone(t, trResp.Data.(*TransferJob).ID)
+	if job.Status != "completed" {
+		t.Fatalf("Box shared transfer failed: %+v", job)
+	}
+	got, err := os.ReadFile(dstFile)
+	if err != nil || string(got) != "hello-shared-stream" {
+		t.Fatalf("Box shared download mismatch: err=%v got=%q", err, string(got))
+	}
+
+	// Yandex filters share.is_owned == false
+	yxRoot := ListSharedWithMeInternal("MyYandex", "", "", "")
+	if !yxRoot.Success {
+		t.Fatalf("Yandex root shared failed: %s", yxRoot.Error)
+	}
+	yxItems := yxRoot.Data.(SharedListResponse).Items
+	if len(yxItems) != 1 || yxItems[0].Name != "TeamFolder" || !yxItems[0].IsMounted {
+		t.Fatalf("unexpected Yandex shared items: %+v", yxItems)
+	}
+
+	// kDrive root
+	kdRoot := ListSharedWithMeInternal("MyKDrive", "", "", "")
+	if !kdRoot.Success || len(kdRoot.Data.(SharedListResponse).Items) != 1 || !kdRoot.Data.(SharedListResponse).Items[0].CanDownload {
+		t.Fatalf("kDrive root shared failed: %+v", kdRoot)
+	}
+
+	// Seafile root -> subfolder -> stream download
+	sfRoot := ListSharedWithMeInternal("MySeafile", "", "", "")
+	if !sfRoot.Success || len(sfRoot.Data.(SharedListResponse).Items) != 1 {
+		t.Fatalf("Seafile root shared failed: %+v", sfRoot)
+	}
+	sfSub := ListSharedWithMeInternal("MySeafile", "", "sf-repo-1", "")
+	if !sfSub.Success || len(sfSub.Data.(SharedListResponse).Items) != 1 || !sfSub.Data.(SharedListResponse).Items[0].CanDownload {
+		t.Fatalf("Seafile subfolder shared failed: %+v", sfSub)
+	}
+}
+

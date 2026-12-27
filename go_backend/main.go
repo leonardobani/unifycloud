@@ -35,15 +35,9 @@ import (
 	"github.com/rclone/rclone/fs/rc"
 	rclonesync "github.com/rclone/rclone/fs/sync"
 
-	// Selected Backends for size optimization & required cloud support
-	_ "github.com/rclone/rclone/backend/crypt"
-	_ "github.com/rclone/rclone/backend/drive"
-	_ "github.com/rclone/rclone/backend/dropbox"
-	_ "github.com/rclone/rclone/backend/local"
-	_ "github.com/rclone/rclone/backend/onedrive"
-	_ "github.com/rclone/rclone/backend/s3"
-	_ "github.com/rclone/rclone/backend/sftp"
-	_ "github.com/rclone/rclone/backend/webdav"
+	// Compile in all Rclone backends (MEGA, Proton Drive, pCloud, Box, Filen,
+	// Koofr, B2, FTP, SMB, Yandex, iCloud, Azure, GCS, Storj, Seafile, etc.)
+	_ "github.com/rclone/rclone/backend/all"
 )
 
 // Response represents a standard JSON response wrapper for FFI calls.
@@ -75,6 +69,36 @@ type RemoteInfo struct {
 	Remote         string `json:"remote,omitempty"`
 	SupportsShared bool   `json:"supports_shared,omitempty"`
 	SupportsTrash  bool   `json:"supports_trash,omitempty"`
+}
+
+// BackendOptionExample represents a selectable example/preset value for an rclone option.
+type BackendOptionExample struct {
+	Value    string `json:"value"`
+	Help     string `json:"help,omitempty"`
+	Provider string `json:"provider,omitempty"`
+}
+
+// BackendOptionInfo describes a single configurable option exposed by an rclone backend.
+type BackendOptionInfo struct {
+	Name         string                 `json:"name"`
+	Help         string                 `json:"help,omitempty"`
+	DefaultValue string                 `json:"default_value,omitempty"`
+	Required     bool                   `json:"required,omitempty"`
+	IsPassword   bool                   `json:"is_password,omitempty"`
+	Advanced     bool                   `json:"advanced,omitempty"`
+	Sensitive    bool                   `json:"sensitive,omitempty"`
+	Exclusive    bool                   `json:"exclusive,omitempty"`
+	Provider     string                 `json:"provider,omitempty"`
+	ValueType    string                 `json:"value_type,omitempty"`
+	Examples     []BackendOptionExample `json:"examples,omitempty"`
+}
+
+// BackendInfo describes a compiled-in rclone backend and its configurator schema.
+type BackendInfo struct {
+	Name        string              `json:"name"`
+	Description string              `json:"description,omitempty"`
+	HasOAuth    bool                `json:"has_oauth,omitempty"`
+	Options     []BackendOptionInfo `json:"options,omitempty"`
 }
 
 // FileItem describes a file or directory item returned by ListDirectory or Search.
@@ -680,33 +704,19 @@ func SetRemoteConfigInternal(remoteName, remoteType, optionsJson string) Respons
 		}
 	}
 
-	if strings.EqualFold(rType, "crypt") {
-		if pass, ok := opts["password"]; ok && pass != "" {
-			if _, err := obscure.Reveal(pass); err != nil {
-				obscured, obErr := obscure.Obscure(pass)
-				if obErr != nil {
-					return ResponseError(fmt.Errorf("failed to obscure password: %w", obErr))
-				}
-				opts["password"] = obscured
+	if regInfo, findErr := fs.Find(rType); findErr == nil && regInfo != nil {
+		for _, opt := range regInfo.Options {
+			if !opt.IsPassword {
+				continue
 			}
-		}
-		if pass2, ok := opts["password2"]; ok && pass2 != "" {
-			if _, err := obscure.Reveal(pass2); err != nil {
-				obscured, obErr := obscure.Obscure(pass2)
-				if obErr != nil {
-					return ResponseError(fmt.Errorf("failed to obscure password2: %w", obErr))
+			if raw, ok := opts[opt.Name]; ok && raw != "" {
+				if _, revErr := obscure.Reveal(raw); revErr != nil {
+					obscured, obErr := obscure.Obscure(raw)
+					if obErr != nil {
+						return ResponseError(fmt.Errorf("failed to obscure %s: %w", opt.Name, obErr))
+					}
+					opts[opt.Name] = obscured
 				}
-				opts["password2"] = obscured
-			}
-		}
-	} else if strings.EqualFold(rType, "webdav") || strings.EqualFold(rType, "sftp") {
-		if pass, ok := opts["pass"]; ok && pass != "" {
-			if _, err := obscure.Reveal(pass); err != nil {
-				obscured, obErr := obscure.Obscure(pass)
-				if obErr != nil {
-					return ResponseError(fmt.Errorf("failed to obscure pass: %w", obErr))
-				}
-				opts["pass"] = obscured
 			}
 		}
 	}
@@ -927,6 +937,9 @@ func ListDirectoryInternal(remote, dirPath string) Response {
 	cleanDir := strings.Trim(strings.ReplaceAll(dirPath, `\`, "/"), "/")
 
 	err = operations.ListJSON(ctx, f, listDir, opt, func(item *operations.ListJSONItem) error {
+		if item.Name == managedTrashDir {
+			return nil
+		}
 		modTime := ""
 		if !item.ModTime.When.IsZero() {
 			modTime = item.ModTime.When.Format("2006-01-02T15:04:05Z07:00")
@@ -1209,17 +1222,33 @@ func DeleteFileInternal(remote, filePath string) Response {
 
 	localAbsPath := resolveLocalTargetAbsPath(trimmedRemote, trimmed)
 
+	if localAbsPath != "" && isLinuxLocalTrashSupported() && !isInsideLinuxTrashDir(localAbsPath) {
+		if trashErr := moveLocalPathToOSTrash(localAbsPath); trashErr == nil {
+			return ResponseSuccess(map[string]string{
+				"message": "Item moved to Trash",
+			})
+		}
+	}
+
 	var capturedOneDrive *TrashItem
 	if isOneDriveRemote(trimmedRemote) && !strings.Contains(trimmedRemote, ":") {
 		capturedOneDrive = captureOneDriveItemBeforeDelete(ctx, getMemStorage(), trimmedRemote, trimmed)
 	}
 
 	if trimmedRemote != "" && !strings.Contains(trimmedRemote, ":") {
+		mem := getMemStorage()
+		remoteType := ""
+		if mem != nil {
+			remoteType, _ = mem.GetValue(trimmedRemote, "type")
+		}
 		fRoot, relPath, target, err := resolveRemoteFsAndRelPath(ctx, trimmedRemote, trimmed)
 		if err != nil {
 			return ResponseError(fmt.Errorf("failed to open remote %q: %w", target, err))
 		}
 		if relPath != "" {
+			if shouldUseManagedTrash(mem, trimmedRemote, remoteType) && !isManagedTrashPath(relPath) {
+				return moveToManagedTrash(ctx, fRoot, trimmedRemote, relPath)
+			}
 			resp := deleteFsEntry(ctx, fRoot, relPath, localAbsPath)
 			if resp.Success && capturedOneDrive != nil {
 				recordOneDriveDeletedItem(getMemStorage(), trimmedRemote, *capturedOneDrive)
@@ -2784,9 +2813,98 @@ func DeleteRemote(remoteName *C.char) *C.char {
 	})
 }
 
+// ListSupportedBackendsInternal returns metadata and visible configurator options
+// for every rclone backend compiled into this binary.
+func ListSupportedBackendsInternal() Response {
+	backends := make([]BackendInfo, 0, len(fs.Registry))
+	for _, reg := range fs.Registry {
+		if reg == nil || reg.Name == "" || reg.Hide {
+			continue
+		}
+		hasToken := false
+		hasClientID := false
+		opts := make([]BackendOptionInfo, 0, len(reg.Options))
+		for _, opt := range reg.Options {
+			if opt.Name == "token" {
+				hasToken = true
+			} else if opt.Name == "client_id" {
+				hasClientID = true
+			}
+			if (opt.Hide & fs.OptionHideConfigurator) != 0 {
+				continue
+			}
+
+			valType := "string"
+			defaultVal := ""
+			if opt.Default != nil {
+				switch v := opt.Default.(type) {
+				case bool:
+					valType = "bool"
+					if v {
+						defaultVal = "true"
+					} else {
+						defaultVal = "false"
+					}
+				case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, fs.SizeSuffix:
+					valType = "int"
+					defaultVal = fmt.Sprintf("%v", v)
+				case string:
+					defaultVal = v
+				default:
+					s := fmt.Sprintf("%v", v)
+					if s != "" {
+						defaultVal = s
+					}
+				}
+			}
+
+			examples := make([]BackendOptionExample, 0, len(opt.Examples))
+			for _, ex := range opt.Examples {
+				examples = append(examples, BackendOptionExample{
+					Value:    ex.Value,
+					Help:     strings.TrimSpace(ex.Help),
+					Provider: ex.Provider,
+				})
+			}
+
+			opts = append(opts, BackendOptionInfo{
+				Name:         opt.Name,
+				Help:         strings.TrimSpace(opt.Help),
+				DefaultValue: defaultVal,
+				Required:     opt.Required,
+				IsPassword:   opt.IsPassword,
+				Advanced:     opt.Advanced,
+				Sensitive:    opt.Sensitive,
+				Exclusive:    opt.Exclusive,
+				Provider:     opt.Provider,
+				ValueType:    valType,
+				Examples:     examples,
+			})
+		}
+
+		backends = append(backends, BackendInfo{
+			Name:        reg.Name,
+			Description: strings.TrimSpace(reg.Description),
+			HasOAuth:    hasToken && hasClientID,
+			Options:     opts,
+		})
+	}
+
+	sort.Slice(backends, func(i, j int) bool {
+		return backends[i].Name < backends[j].Name
+	})
+
+	return ResponseSuccess(backends)
+}
+
 //export ListRemotes
 func ListRemotes() *C.char {
 	return safeCResponse(ListRemotesInternal)
+}
+
+//export ListSupportedBackends
+func ListSupportedBackends() *C.char {
+	return safeCResponse(ListSupportedBackendsInternal)
 }
 
 //export GetRemoteAbout
@@ -3208,6 +3326,24 @@ func EmptyTrash(remote *C.char) *C.char {
 	}
 	return safeCResponse(func() Response {
 		return EmptyTrashInternal(rem)
+	})
+}
+
+var managedTrashEnabled atomic.Bool
+
+// SetManagedTrashEnabledInternal toggles UnifyCloud's opt-in .unifycloud_trash/
+// folder for writable remotes that lack a native cloud Trash API.
+func SetManagedTrashEnabledInternal(enabled bool) Response {
+	managedTrashEnabled.Store(enabled)
+	return ResponseSuccess(map[string]bool{
+		"enabled": enabled,
+	})
+}
+
+//export SetManagedTrashEnabled
+func SetManagedTrashEnabled(enabled C.int) *C.char {
+	return safeCResponse(func() Response {
+		return SetManagedTrashEnabledInternal(enabled != 0)
 	})
 }
 

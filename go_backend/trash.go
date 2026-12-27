@@ -65,15 +65,37 @@ func stripTrashRemotePrefix(remote string) string {
 	return trimmed
 }
 
-func remoteSupportsTrash(mem *MemoryStorage, remoteName, remoteType string) bool {
+func isNativeTrashRemoteType(mem *MemoryStorage, remoteName, remoteType string) bool {
 	switch strings.ToLower(strings.TrimSpace(remoteType)) {
-	case "drive", "onedrive", "dropbox":
+	case "drive", "onedrive", "dropbox",
+		"mega", "pcloud", "box", "yandex", "kdrive", "seafile",
+		"pikpak", "jottacloud",
+		"protondrive", "filen", "putio", "mailru":
 		return true
 	case "webdav":
 		return mem != nil && isNextcloudOrOwnCloud(mem, remoteName)
+	case "local":
+		return isLinuxLocalTrashSupported()
 	default:
 		return false
 	}
+}
+
+func isManagedTrashEligibleType(remoteType string) bool {
+	t := strings.ToLower(strings.TrimSpace(remoteType))
+	switch t {
+	case "", "http", "doi", "internetarchive", "google photos":
+		return false
+	default:
+		return true
+	}
+}
+
+func remoteSupportsTrash(mem *MemoryStorage, remoteName, remoteType string) bool {
+	if isNativeTrashRemoteType(mem, remoteName, remoteType) {
+		return true
+	}
+	return managedTrashEnabled.Load() && isManagedTrashEligibleType(remoteType)
 }
 
 func isValidTrashEntryID(id string) bool {
@@ -82,6 +104,20 @@ func isValidTrashEntryID(id string) bool {
 		return false
 	}
 	if strings.ContainsAny(trimmed, "/\\\r\n\x00") {
+		return false
+	}
+	return true
+}
+
+func isSafeTrashIdentifier(id string) bool {
+	trimmed := strings.TrimSpace(id)
+	if trimmed == "" || trimmed == "." || trimmed == ".." {
+		return false
+	}
+	if strings.ContainsAny(trimmed, "\r\n\x00") {
+		return false
+	}
+	if containsDotDotSegment(trimmed) {
 		return false
 	}
 	return true
@@ -125,9 +161,43 @@ func ListTrashInternal(remote string) Response {
 	case "dropbox":
 		res, err = listDropboxTrashItems(ctx, mem, baseRemote)
 	case "webdav":
-		res, err = listNextcloudTrashItems(ctx, mem, baseRemote)
+		if isNextcloudOrOwnCloud(mem, baseRemote) {
+			res, err = listNextcloudTrashItems(ctx, mem, baseRemote)
+		} else {
+			res, err = listManagedTrashItems(ctx, baseRemote, remoteType)
+		}
+	case "mega":
+		res, err = listMegaTrashItems(ctx, mem, baseRemote)
+	case "pcloud":
+		res, err = listPCloudTrashItems(ctx, mem, baseRemote)
+	case "box":
+		res, err = listBoxTrashItems(ctx, mem, baseRemote)
+	case "yandex":
+		res, err = listYandexTrashItems(ctx, mem, baseRemote)
+	case "kdrive":
+		res, err = listKDriveTrashItems(ctx, mem, baseRemote)
+	case "seafile":
+		res, err = listSeafileTrashItems(ctx, mem, baseRemote)
+	case "pikpak":
+		res, err = listPikPakTrashItems(ctx, baseRemote)
+	case "jottacloud":
+		res, err = listJottacloudTrashItems(ctx, baseRemote)
+	case "protondrive", "filen", "putio", "mailru":
+		res, err = listCleanUpOnlyTrash(remoteType), nil
+	case "local":
+		if isLinuxLocalTrashSupported() {
+			res, err = listLocalOSTrashItems(mem, baseRemote)
+		} else if managedTrashEnabled.Load() {
+			res, err = listManagedTrashItems(ctx, baseRemote, remoteType)
+		} else {
+			res = TrashListResponse{Items: []TrashItem{}}
+		}
 	default:
-		res = TrashListResponse{Items: []TrashItem{}}
+		if shouldUseManagedTrash(mem, baseRemote, remoteType) {
+			res, err = listManagedTrashItems(ctx, baseRemote, remoteType)
+		} else {
+			res = TrashListResponse{Items: []TrashItem{}}
+		}
 	}
 	if err != nil {
 		return ResponseError(err)
@@ -173,9 +243,41 @@ func RestoreTrashItemInternal(remote, itemID, originalPath string) Response {
 		}
 		err = restoreDropboxTrashItem(ctx, mem, baseRemote, targetPath)
 	case "webdav":
-		err = restoreNextcloudTrashItem(ctx, mem, baseRemote, trimmedID)
+		if isNextcloudOrOwnCloud(mem, baseRemote) {
+			err = restoreNextcloudTrashItem(ctx, mem, baseRemote, trimmedID)
+		} else {
+			err = restoreManagedTrashItem(ctx, baseRemote, trimmedID)
+		}
+	case "mega":
+		err = restoreMegaTrashItem(ctx, mem, baseRemote, trimmedID)
+	case "pcloud":
+		err = restorePCloudTrashItem(ctx, mem, baseRemote, trimmedID)
+	case "box":
+		err = restoreBoxTrashItem(ctx, mem, baseRemote, trimmedID)
+	case "yandex":
+		err = restoreYandexTrashItem(ctx, mem, baseRemote, trimmedID)
+	case "kdrive":
+		err = restoreKDriveTrashItem(ctx, mem, baseRemote, trimmedID)
+	case "seafile":
+		err = restoreSeafileTrashItem(ctx, mem, baseRemote, trimmedID)
+	case "pikpak":
+		err = restorePikPakTrashItem(ctx, mem, baseRemote, trimmedID)
+	case "jottacloud":
+		err = fmt.Errorf("restoring individual deleted files is not supported for Jottacloud; open Trash in browser instead")
+	case "protondrive", "filen", "putio", "mailru":
+		err = fmt.Errorf("restoring individual deleted files is not supported for %s; open Trash in browser instead", remoteType)
+	case "local":
+		if isLinuxLocalTrashSupported() {
+			err = restoreLocalOSTrashItem(trimmedID)
+		} else {
+			err = restoreManagedTrashItem(ctx, baseRemote, trimmedID)
+		}
 	default:
-		err = fmt.Errorf("trash restore not supported for type %q", remoteType)
+		if shouldUseManagedTrash(mem, baseRemote, remoteType) {
+			err = restoreManagedTrashItem(ctx, baseRemote, trimmedID)
+		} else {
+			err = fmt.Errorf("trash restore not supported for type %q", remoteType)
+		}
 	}
 	if err != nil {
 		return ResponseError(err)
@@ -216,11 +318,41 @@ func DeleteTrashItemInternal(remote, itemID string) Response {
 	case "onedrive":
 		err = deleteOneDriveTrashItem(ctx, mem, baseRemote, trimmedID)
 	case "webdav":
-		err = deleteNextcloudTrashItem(ctx, mem, baseRemote, trimmedID)
+		if isNextcloudOrOwnCloud(mem, baseRemote) {
+			err = deleteNextcloudTrashItem(ctx, mem, baseRemote, trimmedID)
+		} else {
+			err = deleteManagedTrashItem(ctx, baseRemote, trimmedID)
+		}
 	case "dropbox":
 		err = fmt.Errorf("permanent deletion of individual deleted files is not supported by the Dropbox API")
+	case "mega":
+		err = deleteMegaTrashItem(ctx, mem, baseRemote, trimmedID)
+	case "pcloud":
+		err = deletePCloudTrashItem(ctx, mem, baseRemote, trimmedID)
+	case "box":
+		err = deleteBoxTrashItem(ctx, mem, baseRemote, trimmedID)
+	case "yandex":
+		err = deleteYandexTrashItem(ctx, mem, baseRemote, trimmedID)
+	case "kdrive":
+		err = deleteKDriveTrashItem(ctx, mem, baseRemote, trimmedID)
+	case "seafile":
+		err = fmt.Errorf("permanent deletion of individual trash items is not supported by the Seafile API")
+	case "pikpak":
+		err = deletePikPakTrashItem(ctx, baseRemote, trimmedID)
+	case "jottacloud", "protondrive", "filen", "putio", "mailru":
+		err = fmt.Errorf("permanent deletion of individual deleted files is not supported for %s", remoteType)
+	case "local":
+		if isLinuxLocalTrashSupported() {
+			err = deleteLocalOSTrashItem(trimmedID)
+		} else {
+			err = deleteManagedTrashItem(ctx, baseRemote, trimmedID)
+		}
 	default:
-		err = fmt.Errorf("permanent trash deletion not supported for type %q", remoteType)
+		if shouldUseManagedTrash(mem, baseRemote, remoteType) {
+			err = deleteManagedTrashItem(ctx, baseRemote, trimmedID)
+		} else {
+			err = fmt.Errorf("permanent trash deletion not supported for type %q", remoteType)
+		}
 	}
 	if err != nil {
 		return ResponseError(err)
@@ -260,11 +392,39 @@ func EmptyTrashInternal(remote string) Response {
 	case "onedrive":
 		err = fmt.Errorf("emptying OneDrive Recycle Bin is not supported by the Microsoft Graph API; open it in browser instead")
 	case "webdav":
-		err = emptyNextcloudTrash(ctx, mem, baseRemote)
+		if isNextcloudOrOwnCloud(mem, baseRemote) {
+			err = emptyNextcloudTrash(ctx, mem, baseRemote)
+		} else {
+			err = emptyManagedTrash(ctx, baseRemote)
+		}
 	case "dropbox":
 		err = fmt.Errorf("emptying trash is not supported by the Dropbox API")
+	case "mega":
+		err = emptyMegaTrash(ctx, mem, baseRemote)
+	case "pcloud":
+		err = emptyPCloudTrash(ctx, mem, baseRemote)
+	case "box":
+		err = emptyBoxTrash(ctx, mem, baseRemote)
+	case "yandex":
+		err = emptyYandexTrash(ctx, mem, baseRemote)
+	case "kdrive":
+		err = emptyKDriveTrash(ctx, mem, baseRemote)
+	case "seafile":
+		err = emptySeafileTrash(ctx, mem, baseRemote)
+	case "pikpak", "jottacloud", "protondrive", "filen", "putio", "mailru":
+		err = emptyViaRcloneCleanUp(ctx, baseRemote)
+	case "local":
+		if isLinuxLocalTrashSupported() {
+			err = emptyLocalOSTrash()
+		} else {
+			err = emptyManagedTrash(ctx, baseRemote)
+		}
 	default:
-		err = fmt.Errorf("empty trash not supported for type %q", remoteType)
+		if shouldUseManagedTrash(mem, baseRemote, remoteType) {
+			err = emptyManagedTrash(ctx, baseRemote)
+		} else {
+			err = fmt.Errorf("empty trash not supported for type %q", remoteType)
+		}
 	}
 	if err != nil {
 		return ResponseError(err)

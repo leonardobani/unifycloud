@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -653,5 +655,463 @@ token = {"access_token":"test-dbx-token","token_type":"bearer","expiry":"2099-01
 	}
 	if res.Warning == "" {
 		t.Fatalf("expected truncation warning when Dropbox has_more remains true")
+	}
+}
+
+func TestRemoteSupportsTrash_AllProvidersAndManagedToggle(t *testing.T) {
+	prevManaged := managedTrashEnabled.Load()
+	defer managedTrashEnabled.Store(prevManaged)
+
+	mem := newMemoryStorage()
+	native := []string{
+		"drive", "onedrive", "dropbox",
+		"mega", "pcloud", "box", "yandex", "kdrive", "seafile",
+		"pikpak", "jottacloud",
+		"protondrive", "filen", "putio", "mailru",
+	}
+	for _, typ := range native {
+		name := "r_" + typ
+		mem.SetValue(name, "type", typ)
+		if !remoteSupportsTrash(mem, name, typ) {
+			t.Errorf("expected native trash provider %q to report supportsTrash=true", typ)
+		}
+	}
+
+	// Non-native writable providers respect managedTrashEnabled toggle.
+	managedTrashEnabled.Store(false)
+	for _, typ := range []string{"sftp", "s3", "b2", "ftp", "smb", "koofr", "crypt"} {
+		if remoteSupportsTrash(mem, "m_"+typ, typ) {
+			t.Errorf("expected %q NOT to report supportsTrash when managed trash is OFF", typ)
+		}
+	}
+	managedTrashEnabled.Store(true)
+	for _, typ := range []string{"sftp", "s3", "b2", "ftp", "smb", "koofr", "crypt"} {
+		if !remoteSupportsTrash(mem, "m_"+typ, typ) {
+			t.Errorf("expected %q to report supportsTrash when managed trash is ON", typ)
+		}
+	}
+	// Read-only providers never enable managed trash.
+	for _, typ := range []string{"http", "doi", "internetarchive", "google photos"} {
+		if remoteSupportsTrash(mem, "ro_"+typ, typ) {
+			t.Errorf("expected read-only provider %q NOT to enable managed trash", typ)
+		}
+	}
+
+	// Local supports OS Trash natively on Linux desktop.
+	managedTrashEnabled.Store(false)
+	if isLinuxLocalTrashSupported() && !remoteSupportsTrash(mem, "Disk", "local") {
+		t.Errorf("expected local disk on Linux to report supportsTrash=true")
+	}
+}
+
+func TestPCloudTrashListRestoreDeleteEmpty(t *testing.T) {
+	var restored, clearedFile, clearedAll bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer test-pcloud-token" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/trash_list":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"result": 0,
+				"metadata": map[string]any{
+					"contents": []map[string]any{
+						{
+							"fileid":      101,
+							"name":        "note.txt",
+							"size":        42,
+							"isfolder":    false,
+							"contenttype": "text/plain",
+							"deleted":     "Mon, 21 Dec 2026 10:00:00 +0000",
+							"path":        "/Docs/note.txt",
+						},
+					},
+				},
+			})
+		case "/trash_restore":
+			if r.URL.Query().Get("fileid") == "101" {
+				restored = true
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"result": 0})
+		case "/trash_clear":
+			if r.URL.Query().Get("fileid") == "101" {
+				clearedFile = true
+			} else if r.URL.Query().Get("folderid") == "0" {
+				clearedAll = true
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"result": 0})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	prev := pcloudAPIBaseOverride
+	pcloudAPIBaseOverride = srv.URL
+	defer func() { pcloudAPIBaseOverride = prev }()
+
+	initTestMemStorage(t, `[MyPCloudEU]
+type = pcloud
+hostname = eapi.pcloud.com
+token = {"access_token":"test-pcloud-token","token_type":"bearer","expiry":"2099-01-01T00:00:00Z"}
+`)
+
+	listResp := ListTrashInternal("MyPCloudEU")
+	if !listResp.Success {
+		t.Fatalf("pCloud ListTrash failed: %s", listResp.Error)
+	}
+	res := listResp.Data.(TrashListResponse)
+	if len(res.Items) != 1 || res.Items[0].ID != "f:101" || !res.SupportsEmptyTrash {
+		t.Fatalf("unexpected pCloud trash list: %+v", res)
+	}
+	if r := RestoreTrashItemInternal("MyPCloudEU", "f:101", ""); !r.Success || !restored {
+		t.Fatalf("pCloud restore failed: %+v restored=%v", r, restored)
+	}
+	if r := DeleteTrashItemInternal("MyPCloudEU", "f:101"); !r.Success || !clearedFile {
+		t.Fatalf("pCloud delete failed: %+v cleared=%v", r, clearedFile)
+	}
+	if r := EmptyTrashInternal("MyPCloudEU"); !r.Success || !clearedAll {
+		t.Fatalf("pCloud empty failed: %+v clearedAll=%v", r, clearedAll)
+	}
+}
+
+func TestBoxTrashRestore409FallbackAndDelete(t *testing.T) {
+	restoreAttempts := 0
+	var restoredToRoot, deletedItem bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/2.0/folders/trash/items":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"total_count": 1,
+				"entries": []map[string]any{
+					{
+						"type":       "file",
+						"id":         "555",
+						"name":       "report.pdf",
+						"size":       2048,
+						"trashed_at": "2026-12-20T09:00:00Z",
+						"path_collection": map[string]any{
+							"entries": []map[string]any{
+								{"id": "0", "name": "All Files"},
+								{"id": "9", "name": "Work"},
+							},
+						},
+					},
+				},
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/2.0/files/555":
+			restoreAttempts++
+			if restoreAttempts == 1 {
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if parent, ok := body["parent"].(map[string]any); ok && parent["id"] == "0" {
+				restoredToRoot = true
+			}
+			w.WriteHeader(http.StatusCreated)
+		case r.Method == http.MethodDelete && r.URL.Path == "/2.0/files/555/trash":
+			deletedItem = true
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	prev := boxAPIBaseURL
+	boxAPIBaseURL = srv.URL + "/2.0"
+	defer func() { boxAPIBaseURL = prev }()
+
+	initTestMemStorage(t, `[MyBox]
+type = box
+token = {"access_token":"test-box-token","token_type":"bearer","expiry":"2099-01-01T00:00:00Z"}
+`)
+
+	listResp := ListTrashInternal("MyBox")
+	if !listResp.Success {
+		t.Fatalf("Box ListTrash failed: %s", listResp.Error)
+	}
+	res := listResp.Data.(TrashListResponse)
+	if len(res.Items) != 1 || res.Items[0].ID != "file:555" || res.Items[0].OriginalPath != "Work/report.pdf" {
+		t.Fatalf("unexpected Box trash list: %+v", res)
+	}
+	if r := RestoreTrashItemInternal("MyBox", "file:555", ""); !r.Success || !restoredToRoot {
+		t.Fatalf("Box restore 409 fallback failed: %+v restoredToRoot=%v", r, restoredToRoot)
+	}
+	if r := DeleteTrashItemInternal("MyBox", "file:555"); !r.Success || !deletedItem {
+		t.Fatalf("Box permanent delete failed: %+v deleted=%v", r, deletedItem)
+	}
+}
+
+func TestYandexTrashUsesOAuthHeader(t *testing.T) {
+	var sawOAuthHeader, restored, emptied bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "OAuth test-yandex-token" {
+			sawOAuthHeader = true
+		} else {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/disk/trash/resources":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"_embedded": map[string]any{
+					"total": 1,
+					"items": []map[string]any{
+						{
+							"name":        "photo.jpg",
+							"path":        "trash:/photo_123.jpg",
+							"origin_path": "disk:/Camera/photo.jpg",
+							"type":        "file",
+							"size":        1024,
+							"deleted":     "2026-12-20T12:00:00Z",
+						},
+					},
+				},
+			})
+		case r.Method == http.MethodPut && r.URL.Path == "/v1/disk/trash/resources/restore":
+			restored = r.URL.Query().Get("path") == "trash:/photo_123.jpg"
+			w.WriteHeader(http.StatusCreated)
+		case r.Method == http.MethodDelete && r.URL.Path == "/v1/disk/trash/resources":
+			emptied = r.URL.Query().Get("path") == ""
+			w.WriteHeader(http.StatusAccepted)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	prev := yandexAPIBaseURL
+	yandexAPIBaseURL = srv.URL + "/v1/disk"
+	defer func() { yandexAPIBaseURL = prev }()
+
+	initTestMemStorage(t, `[MyYandex]
+type = yandex
+token = {"access_token":"test-yandex-token","token_type":"bearer","expiry":"2099-01-01T00:00:00Z"}
+`)
+
+	listResp := ListTrashInternal("MyYandex")
+	if !listResp.Success {
+		t.Fatalf("Yandex ListTrash failed: %s", listResp.Error)
+	}
+	res := listResp.Data.(TrashListResponse)
+	if !sawOAuthHeader || len(res.Items) != 1 || res.Items[0].OriginalPath != "Camera/photo.jpg" {
+		t.Fatalf("unexpected Yandex trash response: oauth=%v res=%+v", sawOAuthHeader, res)
+	}
+	if r := RestoreTrashItemInternal("MyYandex", "trash:/photo_123.jpg", ""); !r.Success || !restored {
+		t.Fatalf("Yandex restore failed: %+v restored=%v", r, restored)
+	}
+	if r := EmptyTrashInternal("MyYandex"); !r.Success || !emptied {
+		t.Fatalf("Yandex empty failed: %+v emptied=%v", r, emptied)
+	}
+}
+
+func TestKDriveAndSeafileTrash(t *testing.T) {
+	var kdriveRestored, kdriveDeleted, kdriveEmptied bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/3/drive/42/trash":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": []map[string]any{
+					{"id": 77, "name": "kfile.txt", "type": "file", "size": 12, "deleted_at": 1766232000},
+				},
+				"has_more": false,
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/2/drive/42/trash/77/restore":
+			kdriveRestored = true
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodDelete && r.URL.Path == "/2/drive/42/trash/77":
+			kdriveDeleted = true
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodDelete && r.URL.Path == "/2/drive/42/trash":
+			kdriveEmptied = true
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodGet && r.URL.Path == "/api2/repos/":
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{"id": "repo-1", "name": "MyLibrary", "encrypted": false},
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v2.1/repos/repo-1/trash/":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": []map[string]any{
+					{"commit_id": "abc123", "obj_name": "doc.md", "parent_dir": "/", "is_dir": false, "size": 99},
+				},
+			})
+		case r.Method == http.MethodPut && r.URL.Path == "/api2/repos/repo-1/file/revert/":
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodDelete && r.URL.Path == "/api/v2.1/repos/repo-1/trash/":
+			w.WriteHeader(http.StatusOK)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	prevK := kdriveAPIBaseURL
+	kdriveAPIBaseURL = srv.URL
+	defer func() { kdriveAPIBaseURL = prevK }()
+
+	prevS := seafileAPIBaseOverride
+	seafileAPIBaseOverride = srv.URL
+	defer func() { seafileAPIBaseOverride = prevS }()
+
+	initTestMemStorage(t, fmt.Sprintf(`[MyKDrive]
+type = kdrive
+drive_id = 42
+endpoint = %s
+token = {"access_token":"test-kdrive-token","token_type":"bearer","expiry":"2099-01-01T00:00:00Z"}
+
+[MySeafile]
+type = seafile
+url = %s
+auth_token = test-seafile-token
+`, srv.URL, srv.URL))
+
+	kr := ListTrashInternal("MyKDrive")
+	if !kr.Success || len(kr.Data.(TrashListResponse).Items) != 1 {
+		t.Fatalf("kDrive ListTrash failed: %+v", kr)
+	}
+	if r := RestoreTrashItemInternal("MyKDrive", "77", ""); !r.Success || !kdriveRestored {
+		t.Fatalf("kDrive restore failed: %+v", r)
+	}
+	if r := DeleteTrashItemInternal("MyKDrive", "77"); !r.Success || !kdriveDeleted {
+		t.Fatalf("kDrive delete failed: %+v", r)
+	}
+	if r := EmptyTrashInternal("MyKDrive"); !r.Success || !kdriveEmptied {
+		t.Fatalf("kDrive empty failed: %+v", r)
+	}
+
+	sr := ListTrashInternal("MySeafile")
+	if !sr.Success || len(sr.Data.(TrashListResponse).Items) != 1 {
+		t.Fatalf("Seafile ListTrash failed: %+v", sr)
+	}
+	sfItem := sr.Data.(TrashListResponse).Items[0]
+	if sfItem.CanDeletePermanently {
+		t.Fatalf("expected Seafile individual permanent delete to be false")
+	}
+	if r := RestoreTrashItemInternal("MySeafile", sfItem.ID, ""); !r.Success {
+		t.Fatalf("Seafile restore failed: %+v", r)
+	}
+	if r := EmptyTrashInternal("MySeafile"); !r.Success {
+		t.Fatalf("Seafile empty failed: %+v", r)
+	}
+}
+
+func TestLinuxLocalOSTrashLifecycle(t *testing.T) {
+	if !isLinuxLocalTrashSupported() {
+		t.Skip("Linux OS trash not supported on this platform")
+	}
+	tmpHome := t.TempDir()
+	xdgDir := filepath.Join(tmpHome, "xdg")
+	workDir := filepath.Join(tmpHome, "work")
+	if err := os.MkdirAll(workDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_DATA_HOME", xdgDir)
+
+	testFile := filepath.Join(workDir, "hello world.txt")
+	if err := os.WriteFile(testFile, []byte("trashed-content"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	initTestMemStorage(t, fmt.Sprintf(`[LocalDisk]
+type = local
+root = %s
+`, workDir))
+
+	if del := DeleteFileInternal("LocalDisk", "hello world.txt"); !del.Success {
+		t.Fatalf("DeleteFileInternal failed: %s", del.Error)
+	}
+	if _, err := os.Stat(testFile); !os.IsNotExist(err) {
+		t.Fatalf("expected original file to be moved to Trash")
+	}
+	listResp := ListTrashInternal("LocalDisk")
+	if !listResp.Success {
+		t.Fatalf("ListTrashInternal failed: %s", listResp.Error)
+	}
+	res := listResp.Data.(TrashListResponse)
+	if len(res.Items) != 1 || res.Items[0].Name != "hello world.txt" {
+		t.Fatalf("unexpected local trash items: %+v", res)
+	}
+	if r := RestoreTrashItemInternal("LocalDisk", res.Items[0].ID, ""); !r.Success {
+		t.Fatalf("restore failed: %s", r.Error)
+	}
+	data, err := os.ReadFile(testFile)
+	if err != nil || string(data) != "trashed-content" {
+		t.Fatalf("restored file mismatch: err=%v data=%q", err, string(data))
+	}
+
+	// Delete again and empty trash.
+	if del := DeleteFileInternal("LocalDisk", "hello world.txt"); !del.Success {
+		t.Fatalf("second delete failed: %s", del.Error)
+	}
+	if r := EmptyTrashInternal("LocalDisk"); !r.Success {
+		t.Fatalf("EmptyTrashInternal failed: %s", r.Error)
+	}
+	after := ListTrashInternal("LocalDisk").Data.(TrashListResponse)
+	if len(after.Items) != 0 {
+		t.Fatalf("expected empty local trash, got %+v", after.Items)
+	}
+}
+
+func TestManagedTrashHideRestoreDeleteEmpty(t *testing.T) {
+	prev := managedTrashEnabled.Load()
+	managedTrashEnabled.Store(true)
+	defer managedTrashEnabled.Store(prev)
+
+	baseDir := t.TempDir()
+	sampleFile := filepath.Join(baseDir, "secret.txt")
+	if err := os.WriteFile(sampleFile, []byte("managed-bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	initTestMemStorage(t, fmt.Sprintf(`[AliasRemote]
+type = alias
+remote = %s
+`, baseDir))
+
+	if del := DeleteFileInternal("AliasRemote", "secret.txt"); !del.Success {
+		t.Fatalf("DeleteFileInternal (managed trash) failed: %s", del.Error)
+	}
+	// .unifycloud_trash must stay hidden in normal directory listing.
+	dirResp := ListDirectoryInternal("AliasRemote", "")
+	if !dirResp.Success {
+		t.Fatalf("ListDirectoryInternal failed: %s", dirResp.Error)
+	}
+	for _, it := range dirResp.Data.([]FileItem) {
+		if it.Name == managedTrashDir {
+			t.Fatalf("expected %s to be hidden from ListDirectoryInternal", managedTrashDir)
+		}
+	}
+
+	listResp := ListTrashInternal("AliasRemote")
+	if !listResp.Success {
+		t.Fatalf("ListTrashInternal (managed) failed: %s", listResp.Error)
+	}
+	items := listResp.Data.(TrashListResponse).Items
+	if len(items) != 1 || items[0].Name != "secret.txt" {
+		t.Fatalf("unexpected managed trash items: %+v", items)
+	}
+	if r := RestoreTrashItemInternal("AliasRemote", items[0].ID, ""); !r.Success {
+		t.Fatalf("managed restore failed: %s", r.Error)
+	}
+	got, err := os.ReadFile(sampleFile)
+	if err != nil || string(got) != "managed-bytes" {
+		t.Fatalf("restored managed file mismatch: err=%v got=%q", err, string(got))
+	}
+
+	if del := DeleteFileInternal("AliasRemote", "secret.txt"); !del.Success {
+		t.Fatalf("second managed delete failed: %s", del.Error)
+	}
+	items = ListTrashInternal("AliasRemote").Data.(TrashListResponse).Items
+	if len(items) != 1 {
+		t.Fatalf("expected 1 managed trash item, got %d", len(items))
+	}
+	if r := DeleteTrashItemInternal("AliasRemote", items[0].ID); !r.Success {
+		t.Fatalf("managed permanent delete failed: %s", r.Error)
+	}
+	if len(ListTrashInternal("AliasRemote").Data.(TrashListResponse).Items) != 0 {
+		t.Fatalf("expected 0 managed trash items after delete")
 	}
 }

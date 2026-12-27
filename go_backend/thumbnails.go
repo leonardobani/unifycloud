@@ -21,6 +21,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/rclone/rclone/fs"
+	"github.com/rclone/rclone/fs/config/obscure"
 	"github.com/rclone/rclone/lib/oauthutil"
 	"golang.org/x/oauth2/google"
 )
@@ -148,18 +149,47 @@ var (
 func invalidateOAuthClientCache(remote string) {
 	trimmed := strings.TrimSpace(remote)
 	oauthClientCacheMu.Lock()
-	defer oauthClientCacheMu.Unlock()
 	for k := range oauthClientCache {
 		if k.remote == trimmed {
 			delete(oauthClientCache, k)
 		}
 	}
+	oauthClientCacheMu.Unlock()
+	invalidateProviderClientCache(trimmed)
 }
 
 func clearOAuthClientCache() {
 	oauthClientCacheMu.Lock()
-	defer oauthClientCacheMu.Unlock()
 	oauthClientCache = make(map[oauthClientCacheKey]http.RoundTripper)
+	oauthClientCacheMu.Unlock()
+	clearProviderClientCaches()
+}
+
+type yandexOAuthTransport struct {
+	base http.RoundTripper
+}
+
+func (t *yandexOAuthTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	cloned := req.Clone(req.Context())
+	if auth := cloned.Header.Get("Authorization"); strings.HasPrefix(strings.ToLower(auth), "bearer ") {
+		cloned.Header.Set("Authorization", "OAuth "+strings.TrimSpace(auth[len("bearer "):]))
+	}
+	base := t.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	return base.RoundTrip(cloned)
+}
+
+func isValidPCloudHostname(raw string) bool {
+	h := strings.ToLower(strings.TrimSpace(raw))
+	if h == "" {
+		return false
+	}
+	if h == "api.pcloud.com" || h == "eapi.pcloud.com" {
+		return true
+	}
+	return strings.HasSuffix(h, ".pcloud.com") && !strings.ContainsAny(h, "/\\:@?# \t\r\n")
 }
 
 func buildOAuthRemoteClient(_ context.Context, remote string, mem *MemoryStorage, remoteType string, timeout time.Duration) (*http.Client, error) {
@@ -212,6 +242,45 @@ func buildOAuthRemoteClient(_ context.Context, remote string, mem *MemoryStorage
 			AuthURL:  "https://www.dropbox.com/oauth2/authorize",
 			TokenURL: "https://api.dropboxapi.com/oauth2/token",
 		}
+	case "pcloud":
+		host, _ := mapper.Get("hostname")
+		host = strings.ToLower(strings.TrimSpace(host))
+		if !isValidPCloudHostname(host) {
+			host = "api.pcloud.com"
+		}
+		oauthCfg = &oauthutil.Config{
+			AuthURL:      "https://my.pcloud.com/oauth2/authorize",
+			TokenURL:     "https://" + host + "/oauth2_token",
+			ClientID:     "DnONSzyJXpm",
+			ClientSecret: obscure.MustReveal("ej1OIF39VOQQ0PXaSdK9ztkLw3tdLNscW2157TKNQdQKkICR4uU7aFg4eFM"),
+		}
+	case "box":
+		oauthCfg = &oauthutil.Config{
+			AuthURL:      "https://app.box.com/api/oauth2/authorize",
+			TokenURL:     "https://app.box.com/api/oauth2/token",
+			ClientID:     "d0374ba6pgmaguie02ge15sv1mllndho",
+			ClientSecret: obscure.MustReveal("sYbJYm99WB8jzeaLPU0OPDMJKIkZvD2qOn3SyEMfiJr03RdtDt3xcZEIudRhbIDL"),
+		}
+	case "yandex":
+		oauthCfg = &oauthutil.Config{
+			AuthURL:      "https://oauth.yandex.com/authorize",
+			TokenURL:     "https://oauth.yandex.com/token",
+			ClientID:     "ac39b43b9eba4cae8ffb788c06d816a8",
+			ClientSecret: obscure.MustReveal("EfyyNZ3YUEwXM5yAhi72G9YwKn2mkFrYwJNS7cY0TJAhFlX9K-uJFbGlpO-RYjrJ"),
+		}
+	case "kdrive":
+		oauthCfg = &oauthutil.Config{
+			AuthURL:  "https://login.infomaniak.com/authorize",
+			TokenURL: "https://login.infomaniak.com/token",
+			ClientID: "EB9BE55E-C6EA-43BB-8719-262EE2BAED0E",
+		}
+	case "putio":
+		oauthCfg = &oauthutil.Config{
+			AuthURL:      "https://api.put.io/v2/oauth2/authenticate",
+			TokenURL:     "https://api.put.io/v2/oauth2/access_token",
+			ClientID:     "4131",
+			ClientSecret: obscure.MustReveal("cMwrjWVmrHZp3gf1ZpCrlyGAmPpB-YY5BbVnO1fj-G9evcd8"),
+		}
 	default:
 		return nil, fmt.Errorf("unsupported oauth remote type %q", remoteType)
 	}
@@ -220,6 +289,9 @@ func buildOAuthRemoteClient(_ context.Context, remote string, mem *MemoryStorage
 	// thumbnail deadline does not poison the cached transport for subsequent requests;
 	// per-request deadlines are still enforced via http.NewRequestWithContext.
 	baseClient := newPlainHTTPClient(0)
+	if key.remoteType == "yandex" {
+		baseClient.Transport = &yandexOAuthTransport{base: baseClient.Transport}
+	}
 	client, _, err := oauthutil.NewClientWithBaseClient(context.Background(), remote, mapper, oauthCfg, baseClient)
 	if err != nil {
 		return nil, err

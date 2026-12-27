@@ -14,6 +14,7 @@ functions:
     - 'SetRemoteConfig'
     - 'DeleteRemote'
     - 'ListRemotes'
+    - 'ListSupportedBackends'
     - 'GetRemoteAbout'
     - 'ListDirectory'
     - 'CopyFile'
@@ -43,6 +44,7 @@ functions:
     - 'RestoreTrashItem'
     - 'DeleteTrashItem'
     - 'EmptyTrash'
+    - 'SetManagedTrashEnabled'
     - 'FreeString'
 preamble: |
   // AUTO GENERATED FILE, DO NOT EDIT.
