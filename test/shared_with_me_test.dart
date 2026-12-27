@@ -1402,5 +1402,56 @@ void main() {
       await settingsNotifier.clearSearchDriveOverrides();
       expect(container.read(settingsProvider).searchDefaultDriveOverrides, isEmpty);
     });
+
+    test('SharedItem respects can_download from Go backend and new provider types', () {
+      final fromBackendFalse = SharedItem.fromJson({
+        'remote': 'MyBox',
+        'remote_type': 'box',
+        'id': 'f1',
+        'name': 'doc.pdf',
+        'path': 'doc.pdf',
+        'is_dir': false,
+        'size': 123,
+        'can_download': false,
+      });
+      expect(fromBackendFalse.canDownload, isFalse);
+      expect(fromBackendFalse.supportsDirectDownload, isFalse);
+
+      final fromBackendTrue = SharedItem.fromJson({
+        'remote': 'MyMega',
+        'remote_type': 'mega',
+        'id': 'h1',
+        'name': 'archive.zip',
+        'path': 'archive.zip',
+        'is_dir': false,
+        'size': 999,
+        'can_download': true,
+      });
+      expect(fromBackendTrue.canDownload, isTrue);
+      expect(fromBackendTrue.supportsDirectDownload, isTrue);
+
+      final koofrFallback = SharedItem.fromJson({
+        'remote': 'MyKoofr',
+        'remote_type': 'koofr',
+        'id': 'm1:f.txt',
+        'remote_drive_id': 'm1',
+        'name': 'f.txt',
+        'path': 'f.txt',
+        'is_dir': false,
+        'size': 10,
+      });
+      expect(koofrFallback.supportsDirectDownload, isTrue);
+
+      final seafileMissingDrive = SharedItem.fromJson({
+        'remote': 'MySeafile',
+        'remote_type': 'seafile',
+        'id': 's1',
+        'name': 'f.txt',
+        'path': 'f.txt',
+        'is_dir': false,
+        'size': 10,
+      });
+      expect(seafileMissingDrive.supportsDirectDownload, isFalse);
+    });
   });
 }

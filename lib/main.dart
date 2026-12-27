@@ -75,6 +75,12 @@ void main([List<String> args = const []]) async {
     startupError ??= (e, stack);
   }
 
+  try {
+    await rclone.setManagedTrashEnabled(initialSettings.managedTrashEnabled);
+  } catch (e) {
+    debugPrint('[Main] Failed to sync managed trash setting: $e');
+  }
+
   final shouldShowQuickGuide = !startHidden &&
       await QuickGuideService.shouldShowOnStartup(
         storage,

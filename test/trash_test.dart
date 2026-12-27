@@ -852,5 +852,39 @@ void main() {
         expect(find.byKey(const ValueKey('trash_empty_open_web_button')), findsOneWidget);
       },
     );
+
+    test('DriveSection allows Trash on crypt vault when supportsTrash is true', () {
+      const cryptNoTrash = CloudRemote(
+        name: 'VaultOff',
+        type: 'crypt',
+        supportsShared: true,
+      );
+      expect(
+        DriveSection.availableForRemote(cryptNoTrash),
+        const [DriveSection.private],
+      );
+
+      const cryptWithManagedTrash = CloudRemote(
+        name: 'VaultOn',
+        type: 'crypt',
+        supportsShared: true,
+        supportsTrash: true,
+      );
+      expect(
+        DriveSection.availableForRemote(cryptWithManagedTrash),
+        const [DriveSection.private, DriveSection.trash],
+      );
+    });
+
+    test('AppSettings persists managedTrashEnabled defaulting to false', () {
+      const defaults = AppSettings();
+      expect(defaults.managedTrashEnabled, isFalse);
+
+      final updated = defaults.copyWith(managedTrashEnabled: true);
+      expect(updated.managedTrashEnabled, isTrue);
+
+      final restored = AppSettings.fromJson(updated.toJson());
+      expect(restored.managedTrashEnabled, isTrue);
+    });
   });
 }

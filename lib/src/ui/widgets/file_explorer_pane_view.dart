@@ -1583,7 +1583,9 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                         if (isTrashMode &&
                             (state.trashItems.isNotEmpty ||
                                 (state.trashWebUrl != null &&
-                                    state.trashWebUrl!.isNotEmpty)))
+                                    state.trashWebUrl!.isNotEmpty) ||
+                                (state.trashSupportsEmpty &&
+                                    state.trashWarning != null)))
                           _buildTrashActionBar(context, state),
                         if (isLocalBacked && !hasStorageAccess)
                           _buildStoragePermissionBanner(context, ref, l10n),
@@ -1913,7 +1915,8 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
                   ),
                   onPressed: () => unawaited(_openTrashWebUrl(state.trashWebUrl!)),
                 ),
-              if (state.trashSupportsEmpty && count > 0)
+              if (state.trashSupportsEmpty &&
+                  (count > 0 || state.trashWarning != null))
                 TextButton.icon(
                   key: const ValueKey('trash_empty_button'),
                   style: TextButton.styleFrom(

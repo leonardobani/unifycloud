@@ -1627,7 +1627,11 @@ class FileOpenerService {
       final remoteType = resolveRemoteType(remote);
       final requiresHttps = remoteType == 'drive' ||
           remoteType == 'onedrive' ||
-          remoteType == 'dropbox';
+          remoteType == 'dropbox' ||
+          remoteType == 'pcloud' ||
+          remoteType == 'box' ||
+          remoteType == 'yandex' ||
+          remoteType == 'kdrive';
       final isAllowed = uri != null &&
           (requiresHttps
               ? UrlUtils.isValidHttpsUrl(uri)

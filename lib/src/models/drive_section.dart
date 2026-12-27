@@ -36,16 +36,17 @@ enum DriveSection {
 
   /// Returns the ordered sections supported by [remote].
   ///
-  /// Device mounts (`remote == null`), crypt vaults, and simple remotes (e.g.
-  /// SFTP) return only `[DriveSection.private]`, causing the section switcher
-  /// UI to stay hidden.
+  /// Device mounts (`remote == null`) and simple remotes return only
+  /// `[DriveSection.private]`, causing the section switcher UI to stay hidden.
+  /// Crypt vaults never support Shared with Me, but can show Trash when
+  /// managed trash is enabled (`remote.supportsTrash`).
   static List<DriveSection> availableForRemote(CloudRemote? remote) {
-    if (remote == null || remote.isCrypt) {
+    if (remote == null) {
       return const [DriveSection.private];
     }
     return [
       DriveSection.private,
-      if (remote.supportsShared) DriveSection.shared,
+      if (!remote.isCrypt && remote.supportsShared) DriveSection.shared,
       if (remote.supportsTrash) DriveSection.trash,
     ];
   }

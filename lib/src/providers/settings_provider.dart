@@ -9,6 +9,7 @@ import '../models/settings_models.dart';
 import '../models/shared_models.dart';
 import '../services/desktop_autostart_service.dart';
 import '../services/file_opener_service.dart';
+import '../services/rclone_service.dart';
 import '../services/secure_config_service.dart';
 import '../services/thumbnail_service.dart';
 
@@ -89,6 +90,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
           loaded = loaded.copyWith(language: 'system');
         }
         state = loaded;
+        _syncManagedTrashBestEffort(loaded.managedTrashEnabled);
       }
     } catch (_) {
       // Fallback to current state on parse error
@@ -152,6 +154,24 @@ class SettingsNotifier extends Notifier<AppSettings> {
   /// Toggles confirmation prompt before deleting files.
   Future<void> setConfirmDelete(bool confirm) async {
     await _persist(state.copyWith(confirmDelete: confirm));
+  }
+
+  void _syncManagedTrashBestEffort(bool enabled) {
+    if (!ref.mounted) return;
+    try {
+      unawaited(
+        ref.read(rcloneServiceProvider).setManagedTrashEnabled(enabled),
+      );
+    } catch (_) {}
+  }
+
+  /// Toggles opt-in `.unifycloud_trash/` managed Trash on remotes without native Trash.
+  Future<void> setManagedTrashEnabled(bool enabled) async {
+    await _persist(state.copyWith(managedTrashEnabled: enabled));
+    if (!ref.mounted) return;
+    try {
+      await ref.read(rcloneServiceProvider).setManagedTrashEnabled(enabled);
+    } catch (_) {}
   }
 
   /// Updates or clears the custom download path.

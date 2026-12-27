@@ -49,6 +49,20 @@ class FilesSettingsSection extends ConsumerWidget {
             onChanged: notifier.setConfirmDelete,
           ),
           const Divider(height: 1),
+          SwitchListTile(
+            key: const ValueKey('settings_managed_trash_switch'),
+            title: Text(l10n.managedTrashTitle),
+            subtitle: Text(l10n.managedTrashSubtitle),
+            secondary: const Icon(Icons.restore_from_trash_outlined),
+            value: settings.managedTrashEnabled,
+            onChanged: (enabled) async {
+              await notifier.setManagedTrashEnabled(enabled);
+              try {
+                await ref.read(cloudAccountsProvider.notifier).loadRemotes();
+              } catch (_) {}
+            },
+          ),
+          const Divider(height: 1),
           ValueDropdownSettingRow<NativeWebAppMode>(
             dropdownKey: const ValueKey('settings_native_web_app_mode_dropdown'),
             leadingIcon: Icons.open_in_browser_outlined,

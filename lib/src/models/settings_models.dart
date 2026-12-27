@@ -140,6 +140,7 @@ class AppSettings {
     this.showHiddenFiles = false,
     this.showAllDeviceMounts = false,
     this.confirmDelete = true,
+    this.managedTrashEnabled = false,
     this.customDownloadPath,
     this.maxConcurrentTransfers = 4,
     DualPaneMode? dualPaneMode,
@@ -345,6 +346,7 @@ class AppSettings {
       showHiddenFiles: json['show_hidden_files'] as bool? ?? false,
       showAllDeviceMounts: json['show_all_device_mounts'] as bool? ?? false,
       confirmDelete: json['confirm_delete'] as bool? ?? true,
+      managedTrashEnabled: json['managed_trash_enabled'] as bool? ?? false,
       customDownloadPath: json['custom_download_path'] as String?,
       maxConcurrentTransfers:
           json['max_concurrent_transfers'] as int? ?? 4,
@@ -387,6 +389,7 @@ class AppSettings {
   final bool showHiddenFiles;
   final bool showAllDeviceMounts;
   final bool confirmDelete;
+  final bool managedTrashEnabled;
   final String? customDownloadPath;
   final int maxConcurrentTransfers;
   final DualPaneMode dualPaneMode;
@@ -511,6 +514,7 @@ class AppSettings {
     bool? showHiddenFiles,
     bool? showAllDeviceMounts,
     bool? confirmDelete,
+    bool? managedTrashEnabled,
     String? Function()? customDownloadPath,
     int? maxConcurrentTransfers,
     DualPaneMode? dualPaneMode,
@@ -548,6 +552,7 @@ class AppSettings {
       showHiddenFiles: showHiddenFiles ?? this.showHiddenFiles,
       showAllDeviceMounts: showAllDeviceMounts ?? this.showAllDeviceMounts,
       confirmDelete: confirmDelete ?? this.confirmDelete,
+      managedTrashEnabled: managedTrashEnabled ?? this.managedTrashEnabled,
       customDownloadPath: customDownloadPath != null
           ? customDownloadPath()
           : this.customDownloadPath,
@@ -629,6 +634,7 @@ class AppSettings {
       'show_hidden_files': showHiddenFiles,
       'show_all_device_mounts': showAllDeviceMounts,
       'confirm_delete': confirmDelete,
+      'managed_trash_enabled': managedTrashEnabled,
       'custom_download_path': customDownloadPath,
       'max_concurrent_transfers': maxConcurrentTransfers,
       'dual_pane_mode': dualPaneMode.name,
@@ -672,6 +678,7 @@ class AppSettings {
         other.showHiddenFiles == showHiddenFiles &&
         other.showAllDeviceMounts == showAllDeviceMounts &&
         other.confirmDelete == confirmDelete &&
+        other.managedTrashEnabled == managedTrashEnabled &&
         other.customDownloadPath == customDownloadPath &&
         other.maxConcurrentTransfers == maxConcurrentTransfers &&
         other.dualPaneMode == dualPaneMode &&
@@ -711,6 +718,7 @@ class AppSettings {
         showHiddenFiles,
         showAllDeviceMounts,
         confirmDelete,
+        managedTrashEnabled,
         customDownloadPath,
         maxConcurrentTransfers,
         dualPaneMode,

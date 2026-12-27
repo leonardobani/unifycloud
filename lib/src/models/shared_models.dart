@@ -52,6 +52,7 @@ class SharedItem {
     this.sharedByEmail,
     this.webUrl,
     this.canWrite = false,
+    this.canDownload,
     this.isMounted = false,
     this.isGoogleNativeDoc = false,
     this.resourceKey,
@@ -79,6 +80,7 @@ class SharedItem {
       sharedByEmail: _nonEmpty(json['shared_by_email'] as String?),
       webUrl: _nonEmpty(json['web_url'] as String?),
       canWrite: json['can_write'] as bool? ?? false,
+      canDownload: json['can_download'] as bool?,
       isMounted: json['is_mounted'] as bool? ?? false,
       isGoogleNativeDoc: rawNative ?? isGoogleNativeMime(mime),
       resourceKey: _nonEmpty(json['resource_key'] as String?),
@@ -141,6 +143,7 @@ class SharedItem {
   final String? sharedByEmail;
   final String? webUrl;
   final bool canWrite;
+  final bool? canDownload;
   final bool isMounted;
   final bool isGoogleNativeDoc;
   final String? resourceKey;
@@ -231,6 +234,7 @@ class SharedItem {
   /// Whether direct download / Copy to My Cloud is supported for this item.
   bool get supportsDirectDownload {
     if (isDir) return false;
+    if (canDownload != null) return canDownload!;
     final type = remoteType.toLowerCase();
     if (type == 'drive') {
       if (id.trim().isEmpty) return false;
@@ -240,11 +244,19 @@ class SharedItem {
       }
       return true;
     }
-    if (type == 'onedrive') {
+    if (type == 'onedrive' ||
+        type == 'mega' ||
+        type == 'pcloud' ||
+        type == 'kdrive' ||
+        type == 'box') {
       return id.trim().isNotEmpty;
     }
-    if (type == 'webdav') {
+    if (type == 'webdav' || type == 'yandex' || type == 'google photos') {
       return path.trim().isNotEmpty;
+    }
+    if (type == 'koofr' || type == 'seafile') {
+      return (remoteDriveId?.trim().isNotEmpty ?? false) &&
+          path.trim().isNotEmpty;
     }
     if (type == 'dropbox') {
       if (isMounted && path.trim().isNotEmpty) return true;
@@ -292,6 +304,7 @@ class SharedItem {
         if (sharedByEmail != null) 'shared_by_email': sharedByEmail,
         if (webUrl != null) 'web_url': webUrl,
         'can_write': canWrite,
+        if (canDownload != null) 'can_download': canDownload,
         'is_mounted': isMounted,
         if (isGoogleNativeDoc) 'is_google_native_doc': true,
         if (resourceKey != null) 'resource_key': resourceKey,
