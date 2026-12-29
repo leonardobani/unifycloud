@@ -1,3 +1,4 @@
-- Miglioramenti all'interfaccia Esplora File, supporto URL web per il Cestino cloud e traduzioni aggiornate per tutte e 6 le lingue.
-- Miglioramenti alla gestione dei percorsi locali e dei mount nel backend Go.
-- Barra del titolo desktop integrata col tema, fix Wayland su Linux al ripristino da tray e supporto single-instance / deep-link su Windows.
+- Abilitati tutti i backend Rclone con catalogo provider ridisegnato e OAuth2 esteso.
+- Condivisi con me multi-provider, Cestino gestito opt-in e supporto URL web del Cestino cloud.
+- Miglioramenti UI Esplora File, traduzioni aggiornate in 6 lingue e Flutter 3.50.4 / Rclone 1.76.1.
+- Hardening completo di sicurezza e prestazioni su backend Go, FFI e servizi Flutter.

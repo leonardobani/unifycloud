@@ -1,3 +1,4 @@
-- File Explorer UI refinements, Cloud Trash web URL support, and updated translations across all 6 languages.
-- Cross-platform mount path and Go backend path handling improvements.
-- Desktop theme-integrated custom title bar, Linux Wayland re-show fix, and Windows single-instance / deep-link support.
+- Enabled all Rclone backends with a redesigned Add Cloud provider catalog and expanded OAuth2 support.
+- Multi-provider Shared with Me, opt-in Managed Trash, and Cloud Trash web URL support.
+- File Explorer UI refinements, updated translations across all 6 languages, and Flutter 3.50.4 / Rclone 1.76.1.
+- Comprehensive security & performance hardening across the Go backend, FFI, and Flutter services.

@@ -25,6 +25,7 @@ bash docs/wiki/push_to_gitlab_wiki.sh
 ---
 
 ## 📂 Release Notes & Additional Internal Guides
+- **[`releases/v2.1.1.md`](./releases/v2.1.1.md)**: Full release notes for UnifyCloud v2.1.1.
 - **[`releases/v2.1.0.md`](./releases/v2.1.0.md)**: Full release notes for UnifyCloud v2.1.0.
 - **[`oauth_setup_guide.md`](./oauth_setup_guide.md)**: Original Italian guide for OAuth credentials setup.
 - **[`wireframes.md`](./wireframes.md)**: Initial UI wireframe specifications and component diagrams.

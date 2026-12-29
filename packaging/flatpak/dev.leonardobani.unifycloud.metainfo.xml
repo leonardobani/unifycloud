@@ -66,14 +66,15 @@
   </branding>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="2.1.1" date="2026-12-26">
+    <release version="2.1.1" date="2026-12-29">
       <description>
-        <p>Desktop polish, cross-platform fixes, and expanded platform build support:</p>
+        <p>Lightweight native desktop tray supervisors, full Rclone provider catalog, expanded Trash &amp; Shared with Me, and security hardening:</p>
         <ul>
-          <li>Theme-integrated custom desktop window title bar.</li>
-          <li>Linux Wayland workaround fixing black screen when re-showing a hidden window from tray.</li>
-          <li>Windows single-instance IPC, deep-link support, drive path handling, and cross-platform mount path fixes.</li>
-          <li>Hardened macOS dylib loading, updated iOS/macOS packaging scripts, Cloud Trash web URL support, and expanded multi-platform CI release pipelines.</li>
+          <li>Split lightweight native desktop tray supervisors for Linux, Windows, and macOS (cutting idle tray RAM from ~160 MB to ~8.4 MB on Linux) with on-demand GUI launch and scheduled --sync-once wake-ups.</li>
+          <li>Enabled all Rclone backends with a redesigned Add Cloud provider catalog and expanded OAuth2 support.</li>
+          <li>Added multi-provider Shared with Me, native Linux OS Trash, opt-in Managed Trash, and web_trash_url support.</li>
+          <li>Fixed Linux LibsecretError crashes with an encrypted AES-256-GCM local vault fallback, fixed Wayland black-screen re-show glitches, and added a theme-integrated custom desktop title bar.</li>
+          <li>Hardened Go backend, native IPC supervisors, and Flutter services with comprehensive security, memory, fuzz, and ASan/UBSan test coverage.</li>
         </ul>
       </description>
     </release>
