@@ -110,6 +110,34 @@ func TestHardAudit_ConcurrentFFIRaceHammer(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
+	// Drain background transfer/search goroutines before t.TempDir() cleanup runs
+	// so late .partial file writes cannot race with os.RemoveAll(rootDir).
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		active := false
+		globalTransferManager.mu.RLock()
+		for _, job := range globalTransferManager.jobs {
+			if job != nil && job.cancel != nil {
+				active = true
+				break
+			}
+		}
+		globalTransferManager.mu.RUnlock()
+		if !active {
+			globalSearchManager.mu.RLock()
+			for _, job := range globalSearchManager.jobs {
+				if job != nil && job.cancel != nil {
+					active = true
+					break
+				}
+			}
+			globalSearchManager.mu.RUnlock()
+		}
+		if !active {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	_ = LoadConfigInMemoryInternal(fmt.Sprintf("[local_race]\ntype = local\nroot = %s\n", rootDir))
 }
 
