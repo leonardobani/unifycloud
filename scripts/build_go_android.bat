@@ -44,7 +44,8 @@ set "GOOS=android"
 set "GOARCH=arm64"
 set "CC=%LLVM_BIN%\aarch64-linux-android%MIN_API%-clang.cmd"
 if not exist "!CC!" set "CC=%LLVM_BIN%\aarch64-linux-android%MIN_API%-clang"
-go build -ldflags="-s -w" -buildmode=c-shared -o "%OUTPUT_BASE_DIR%\arm64-v8a\librclone_wrapper.so" .
+go build -trimpath -ldflags="-s -w -extldflags=-Wl,-z,max-page-size=16384" -buildmode=c-shared -o "%OUTPUT_BASE_DIR%\arm64-v8a\librclone_wrapper.so" .
+del /q "%OUTPUT_BASE_DIR%\arm64-v8a\librclone_wrapper.h" 2>nul
 popd
 if exist "%LLVM_BIN%\llvm-strip.exe" "%LLVM_BIN%\llvm-strip.exe" --strip-unneeded "%OUTPUT_BASE_DIR%\arm64-v8a\librclone_wrapper.so"
 
@@ -57,7 +58,8 @@ set "GOARCH=arm"
 set "GOARM=7"
 set "CC=%LLVM_BIN%\armv7a-linux-androideabi%MIN_API%-clang.cmd"
 if not exist "!CC!" set "CC=%LLVM_BIN%\armv7a-linux-androideabi%MIN_API%-clang"
-go build -ldflags="-s -w" -buildmode=c-shared -o "%OUTPUT_BASE_DIR%\armeabi-v7a\librclone_wrapper.so" .
+go build -trimpath -ldflags="-s -w" -buildmode=c-shared -o "%OUTPUT_BASE_DIR%\armeabi-v7a\librclone_wrapper.so" .
+del /q "%OUTPUT_BASE_DIR%\armeabi-v7a\librclone_wrapper.h" 2>nul
 popd
 if exist "%LLVM_BIN%\llvm-strip.exe" "%LLVM_BIN%\llvm-strip.exe" --strip-unneeded "%OUTPUT_BASE_DIR%\armeabi-v7a\librclone_wrapper.so"
 
@@ -69,7 +71,8 @@ set "GOOS=android"
 set "GOARCH=amd64"
 set "CC=%LLVM_BIN%\x86_64-linux-android%MIN_API%-clang.cmd"
 if not exist "!CC!" set "CC=%LLVM_BIN%\x86_64-linux-android%MIN_API%-clang"
-go build -ldflags="-s -w" -buildmode=c-shared -o "%OUTPUT_BASE_DIR%\x86_64\librclone_wrapper.so" .
+go build -trimpath -ldflags="-s -w -extldflags=-Wl,-z,max-page-size=16384" -buildmode=c-shared -o "%OUTPUT_BASE_DIR%\x86_64\librclone_wrapper.so" .
+del /q "%OUTPUT_BASE_DIR%\x86_64\librclone_wrapper.h" 2>nul
 popd
 if exist "%LLVM_BIN%\llvm-strip.exe" "%LLVM_BIN%\llvm-strip.exe" --strip-unneeded "%OUTPUT_BASE_DIR%\x86_64\librclone_wrapper.so"
 

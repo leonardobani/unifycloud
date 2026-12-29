@@ -84,7 +84,7 @@ class ResilientLinuxSecureStorage extends FlutterSecureStorage {
     final code = error.code.toLowerCase();
     if (code == 'keyringlocked') return true;
     final msg = (error.message ?? '').toLowerCase();
-    return msg.contains('keyringlocked') || msg.contains('is locked');
+    return msg.contains('keyringlocked') || msg.contains('locked');
   }
 
   /// Returns `true` if [error] indicates the Linux Secret Service / Secret
@@ -725,6 +725,8 @@ class ResilientLinuxSecureStorage extends FlutterSecureStorage {
           mOptions: mOptions,
           wOptions: wOptions,
         );
+        // Always wipe fallback vault files too so no stale encrypted secrets linger.
+        await _enqueueFallbackOp(_deleteFallbackFilesUnlocked);
         return;
       } catch (e) {
         if (!isSecretServiceUnavailableError(e)) rethrow;

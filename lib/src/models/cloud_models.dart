@@ -196,6 +196,38 @@ class CloudItem {
   final bool? canWrite;
   final bool? isMounted;
 
+  CloudItem copyWith({
+    String? name,
+    String? path,
+    bool? isDir,
+    int? size,
+    DateTime? modTime,
+    String? mimeType,
+    String? id,
+    String? remote,
+    String? remoteDriveId,
+    String? webUrl,
+    String? sharedBy,
+    bool? canWrite,
+    bool? isMounted,
+  }) {
+    return CloudItem(
+      name: name ?? this.name,
+      path: path ?? this.path,
+      isDir: isDir ?? this.isDir,
+      size: size ?? this.size,
+      modTime: modTime ?? this.modTime,
+      mimeType: mimeType ?? this.mimeType,
+      id: id ?? this.id,
+      remote: remote ?? this.remote,
+      remoteDriveId: remoteDriveId ?? this.remoteDriveId,
+      webUrl: webUrl ?? this.webUrl,
+      sharedBy: sharedBy ?? this.sharedBy,
+      canWrite: canWrite ?? this.canWrite,
+      isMounted: isMounted ?? this.isMounted,
+    );
+  }
+
   Map<String, dynamic> toJson() => {
     'name': name,
     'path': path,

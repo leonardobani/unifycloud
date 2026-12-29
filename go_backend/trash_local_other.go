@@ -2,7 +2,14 @@
 
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"os"
+)
+
+func isDirOwnedByCurrentUser(_ os.FileInfo) bool {
+	return true
+}
 
 func isLinuxLocalTrashSupported() bool {
 	return false
@@ -20,14 +27,14 @@ func listLocalOSTrashItems(_ *MemoryStorage, _ string) (TrashListResponse, error
 	return TrashListResponse{Items: []TrashItem{}}, nil
 }
 
-func restoreLocalOSTrashItem(_ string) error {
+func restoreLocalOSTrashItem(_ *MemoryStorage, _, _, _ string) error {
 	return fmt.Errorf("OS Trash is not supported on this platform")
 }
 
-func deleteLocalOSTrashItem(_ string) error {
+func deleteLocalOSTrashItem(_ *MemoryStorage, _, _ string) error {
 	return fmt.Errorf("OS Trash is not supported on this platform")
 }
 
-func emptyLocalOSTrash() error {
+func emptyLocalOSTrash(_ *MemoryStorage, _ string) error {
 	return fmt.Errorf("OS Trash is not supported on this platform")
 }

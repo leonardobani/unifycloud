@@ -16,6 +16,7 @@ import 'src/services/cloud_link_service.dart';
 import 'src/services/desktop_autostart_service.dart';
 import 'src/services/file_opener_service.dart';
 import 'src/services/linux_tray_ipc_client.dart';
+import 'src/services/memory_pressure_service.dart';
 import 'src/services/notification_service.dart';
 import 'src/services/quick_guide_service.dart';
 import 'src/services/rclone_service.dart';
@@ -132,6 +133,9 @@ void main([List<String> args = const []]) async {
         }),
     ],
   );
+
+  // Enforce tighter mobile image cache limits and trim caches on background/memory pressure.
+  container.read(memoryPressureServiceProvider).initialize();
 
   // Wipe any leftover decrypted Crypt vault previews from a prior crash and
   // enforce the user's configured regular preview cache eviction policy.

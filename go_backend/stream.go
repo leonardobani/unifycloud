@@ -73,18 +73,20 @@ type mediaStreamSession struct {
 }
 
 type mediaStreamManager struct {
-	mu       sync.RWMutex
-	listener net.Listener
-	server   *http.Server
-	baseURL  string
-	sessions map[string]*mediaStreamSession // keyed by streamID
-	byToken  map[string]*mediaStreamSession // keyed by 64-hex token
-	counter  atomic.Uint64
+	mu        sync.RWMutex
+	listener  net.Listener
+	server    *http.Server
+	baseURL   string
+	sessions  map[string]*mediaStreamSession // keyed by streamID
+	byToken   map[string]*mediaStreamSession // keyed by 64-hex token
+	activeSem chan struct{}
+	counter   atomic.Uint64
 }
 
 var globalMediaStreams = &mediaStreamManager{
-	sessions: make(map[string]*mediaStreamSession),
-	byToken:  make(map[string]*mediaStreamSession),
+	sessions:  make(map[string]*mediaStreamSession),
+	byToken:   make(map[string]*mediaStreamSession),
+	activeSem: make(chan struct{}, maxMediaStreamSessions),
 }
 
 func (m *mediaStreamManager) ensureStarted() (string, error) {
@@ -106,6 +108,7 @@ func (m *mediaStreamManager) ensureStarted() (string, error) {
 		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    16 << 10,
 	}
 
 	m.listener = ln
@@ -250,9 +253,23 @@ func generateStreamToken() (string, error) {
 	return hex.EncodeToString(buf[:]), nil
 }
 
+func isAllowedMediaMimeType(mime string) bool {
+	lower := strings.ToLower(strings.TrimSpace(mime))
+	if semi := strings.IndexByte(lower, ';'); semi >= 0 {
+		lower = strings.TrimSpace(lower[:semi])
+	}
+	return strings.HasPrefix(lower, "video/") ||
+		strings.HasPrefix(lower, "audio/") ||
+		lower == "application/pdf" ||
+		lower == "application/octet-stream"
+}
+
 func inferMediaMimeType(fileName, provided string) string {
 	trimmed := strings.TrimSpace(provided)
-	if trimmed != "" && trimmed != "application/octet-stream" {
+	if trimmed != "" && trimmed != "application/octet-stream" && isAllowedMediaMimeType(trimmed) {
+		if semi := strings.IndexByte(trimmed, ';'); semi >= 0 {
+			trimmed = strings.TrimSpace(trimmed[:semi])
+		}
 		return trimmed
 	}
 	switch strings.ToLower(path.Ext(fileName)) {
@@ -270,6 +287,16 @@ func inferMediaMimeType(fileName, provided string) string {
 		return "video/3gpp"
 	case ".avi":
 		return "video/x-msvideo"
+	case ".mp3":
+		return "audio/mpeg"
+	case ".m4a":
+		return "audio/mp4"
+	case ".ogg", ".opus":
+		return "audio/ogg"
+	case ".wav":
+		return "audio/wav"
+	case ".flac":
+		return "audio/flac"
 	case ".pdf":
 		return "application/pdf"
 	default:
@@ -407,9 +434,36 @@ func StopAllMediaStreamsInternal() Response {
 	return ResponseSuccess(map[string]int{"stopped_count": count})
 }
 
+func setStreamSecurityHeaders(w http.ResponseWriter) {
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; media-src 'self'")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Cache-Control", "no-store")
+}
+
 func (m *mediaStreamManager) handleStreamRequest(w http.ResponseWriter, r *http.Request) {
+	setStreamSecurityHeaders(w)
+
+	// Reject DNS rebinding / unexpected Host headers.
+	m.mu.RLock()
+	ln := m.listener
+	m.mu.RUnlock()
+	if ln != nil && r.Host != ln.Addr().String() {
+		http.Error(w, "forbidden host", http.StatusForbidden)
+		return
+	}
+
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+
+	// Enforce concurrency limit.
+	select {
+	case m.activeSem <- struct{}{}:
+		defer func() { <-m.activeSem }()
+	default:
+		http.Error(w, "too many concurrent streams", http.StatusServiceUnavailable)
 		return
 	}
 
@@ -439,7 +493,21 @@ func (m *mediaStreamManager) handleStreamRequest(w http.ResponseWriter, r *http.
 
 	if sess.obj != nil {
 		w.Header().Set("Content-Type", sess.mimeType)
-		w.Header().Set("Cache-Control", "no-store")
+		if sess.size < 0 {
+			if r.Method == http.MethodHead {
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+			rc, err := sess.obj.Open(reqCtx)
+			if err != nil {
+				http.Error(w, "failed to open media object", http.StatusBadGateway)
+				return
+			}
+			defer rc.Close()
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.Copy(w, rc)
+			return
+		}
 		seeker := &rcloneObjectReadSeeker{
 			ctx:  reqCtx,
 			obj:  sess.obj,
@@ -537,30 +605,45 @@ func (m *mediaStreamManager) serveSharedRangeStream(
 
 	switch req.RemoteType {
 	case "drive":
-		if strings.TrimSpace(req.ItemID) == "" {
-			http.NotFound(w, r)
+		itemID := strings.TrimSpace(req.ItemID)
+		if !isValidCloudResourceID(itemID) {
+			http.Error(w, "invalid drive item id", http.StatusBadRequest)
 			return
 		}
 		targetURL = fmt.Sprintf(
 			"%s/drive/v3/files/%s?alt=media&supportsAllDrives=true",
 			strings.TrimRight(driveAPIBaseURL, "/"),
-			url.PathEscape(strings.TrimSpace(req.ItemID)),
+			url.PathEscape(itemID),
 		)
-		if rk := strings.TrimSpace(req.ResourceKey); rk != "" && driveResKeyRe.MatchString(rk) {
+		if rk := strings.TrimSpace(req.ResourceKey); rk != "" {
+			if !isValidHeaderToken(rk) || !driveResKeyRe.MatchString(rk) {
+				http.Error(w, "invalid drive resource key", http.StatusBadRequest)
+				return
+			}
 			extraHeaders = map[string]string{
-				"X-Goog-Drive-Resource-Keys": fmt.Sprintf("%s/%s", strings.TrimSpace(req.ItemID), rk),
+				"X-Goog-Drive-Resource-Keys": fmt.Sprintf("%s/%s", itemID, rk),
 			}
 		}
 	case "onedrive":
 		itemID := strings.TrimSpace(req.ItemID)
-		if itemID == "" {
-			http.NotFound(w, r)
+		driveID := strings.TrimSpace(req.RemoteDriveID)
+		if idx := strings.Index(itemID, "#"); idx > 0 && idx < len(itemID)-1 {
+			if driveID == "" {
+				driveID = itemID[:idx]
+			}
+			itemID = itemID[idx+1:]
+		}
+		if !isValidCloudResourceID(itemID) {
+			http.Error(w, "invalid onedrive item id", http.StatusBadRequest)
 			return
 		}
-		driveID := strings.TrimSpace(req.RemoteDriveID)
 		if driveID == "" {
 			driveID, _ = mem.GetValue(req.Remote, "drive_id")
 			driveID = strings.TrimSpace(driveID)
+		}
+		if driveID != "" && !isValidCloudResourceID(driveID) {
+			http.Error(w, "invalid onedrive drive id", http.StatusBadRequest)
+			return
 		}
 		graphRoot := resolveOneDriveGraphRoot(mem, req.Remote)
 		if driveID != "" {
@@ -650,7 +733,6 @@ func (m *mediaStreamManager) serveSharedRangeStream(
 	defer resp.Body.Close()
 
 	w.Header().Set("Content-Type", sess.mimeType)
-	w.Header().Set("Cache-Control", "no-store")
 	for _, h := range []string{"Content-Length", "Content-Range", "Accept-Ranges"} {
 		if val := resp.Header.Get(h); val != "" {
 			w.Header().Set(h, val)

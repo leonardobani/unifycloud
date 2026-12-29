@@ -191,7 +191,9 @@ func resolveOneDriveGraphRoot(mem *MemoryStorage, remote string) string {
 	}
 	graphRoot := strings.TrimRight(graphBase, "/") + "/v1.0"
 	if tenantURL, ok := mem.GetValue(remote, "tenant_url"); ok && strings.TrimSpace(tenantURL) != "" {
-		graphRoot = strings.TrimRight(strings.TrimSpace(tenantURL), "/") + "/v2.0"
+		if normalized, err := normalizeSecureAPIBaseURL(tenantURL); err == nil {
+			graphRoot = normalized + "/v2.0"
+		}
 	}
 	return graphRoot
 }
@@ -348,6 +350,12 @@ func listDriveSharedItems(
 	if strings.HasPrefix(remoteDriveID, driveResourceKeyPrefix) {
 		folderResourceKey = strings.TrimSpace(strings.TrimPrefix(remoteDriveID, driveResourceKeyPrefix))
 	}
+	if folderID != "" && !isValidCloudResourceID(folderID) {
+		return SharedListResponse{}, fmt.Errorf("invalid Google Drive folder ID")
+	}
+	if folderResourceKey != "" && !isValidHeaderToken(folderResourceKey) {
+		return SharedListResponse{}, fmt.Errorf("invalid Google Drive resource key")
+	}
 
 	var q string
 	var orderBy string
@@ -359,7 +367,7 @@ func listDriveSharedItems(
 		orderBy = "folder,name"
 	}
 
-	const fields = "nextPageToken,files(id,name,mimeType,size,modifiedTime,sharedWithMeTime,webViewLink,sharingUser(displayName,emailAddress),owners(displayName,emailAddress),capabilities(canEdit),shortcutDetails(targetId,targetMimeType))"
+	const fields = "nextPageToken,files(id,name,mimeType,size,modifiedTime,sharedWithMeTime,webViewLink,resourceKey,sharingUser(displayName,emailAddress),owners(displayName,emailAddress),capabilities(canEdit),shortcutDetails(targetId,targetMimeType,targetResourceKey))"
 	items := make([]SharedItem, 0)
 	pageToken := ""
 	cleanParent := strings.Trim(parentPath, "/")
@@ -407,6 +415,7 @@ func listDriveSharedItems(
 				ModifiedTime     string `json:"modifiedTime"`
 				SharedWithMeTime string `json:"sharedWithMeTime"`
 				WebViewLink      string `json:"webViewLink"`
+				ResourceKey      string `json:"resourceKey"`
 				SharingUser      *struct {
 					DisplayName  string `json:"displayName"`
 					EmailAddress string `json:"emailAddress"`
@@ -419,8 +428,9 @@ func listDriveSharedItems(
 					CanEdit bool `json:"canEdit"`
 				} `json:"capabilities"`
 				ShortcutDetails *struct {
-					TargetID       string `json:"targetId"`
-					TargetMimeType string `json:"targetMimeType"`
+					TargetID          string `json:"targetId"`
+					TargetMimeType    string `json:"targetMimeType"`
+					TargetResourceKey string `json:"targetResourceKey"`
 				} `json:"shortcutDetails"`
 			} `json:"files"`
 		}
@@ -431,12 +441,20 @@ func listDriveSharedItems(
 		for _, f := range page.Files {
 			effID := f.ID
 			effMime := f.MimeType
+			effResKey := strings.TrimSpace(f.ResourceKey)
 			if strings.EqualFold(f.MimeType, "application/vnd.google-apps.shortcut") &&
 				f.ShortcutDetails != nil && strings.TrimSpace(f.ShortcutDetails.TargetID) != "" {
 				effID = strings.TrimSpace(f.ShortcutDetails.TargetID)
 				if strings.TrimSpace(f.ShortcutDetails.TargetMimeType) != "" {
 					effMime = strings.TrimSpace(f.ShortcutDetails.TargetMimeType)
 				}
+				if strings.TrimSpace(f.ShortcutDetails.TargetResourceKey) != "" {
+					effResKey = strings.TrimSpace(f.ShortcutDetails.TargetResourceKey)
+				}
+			}
+			effDriveID := ""
+			if effResKey != "" {
+				effDriveID = driveResourceKeyPrefix + effResKey
 			}
 
 			isDir := strings.EqualFold(effMime, "application/vnd.google-apps.folder")
@@ -473,6 +491,7 @@ func listDriveSharedItems(
 				Remote:            remote,
 				RemoteType:        "drive",
 				ID:                effID,
+				RemoteDriveID:     effDriveID,
 				Name:              f.Name,
 				Path:              itemPath,
 				IsDir:             isDir,
@@ -486,6 +505,7 @@ func listDriveSharedItems(
 				CanWrite:          canWrite,
 				IsMounted:         true,
 				IsGoogleNativeDoc: isGoogleNativeDocMime(effMime),
+				ResourceKey:       effResKey,
 			})
 			if len(items) >= sharedMaxItemsPerFolder {
 				break
@@ -506,6 +526,12 @@ func listOneDriveSharedItems(
 	mem *MemoryStorage,
 	remote, folderID, remoteDriveID, parentPath string,
 ) (SharedListResponse, error) {
+	if folderID != "" && !isValidCloudResourceID(folderID) {
+		return SharedListResponse{}, fmt.Errorf("invalid OneDrive folder ID")
+	}
+	if remoteDriveID != "" && !isValidCloudResourceID(remoteDriveID) {
+		return SharedListResponse{}, fmt.Errorf("invalid OneDrive drive ID")
+	}
 	client, err := buildOAuthRemoteClient(ctx, remote, mem, "onedrive", sharedListRequestTimeout)
 	if err != nil {
 		return SharedListResponse{}, fmt.Errorf("onedrive shared auth error: %w", err)
@@ -1255,19 +1281,31 @@ func searchSharedRemote(
 			}
 
 			if item.IsDir && node.depth < maxDepth {
-				// Only descend into browsable folders (mounted for Dropbox/Nextcloud, or ID-backed for Drive/OneDrive).
+				// Descend into browsable shared folders across all supported providers.
 				canDescend := false
 				nextFolderID := ""
 				nextDriveID := item.RemoteDriveID
 				nextPath := fullPath
 				switch remoteType {
-				case "drive":
+				case "drive", "onedrive", "mega", "pcloud", "kdrive", "box":
 					canDescend = item.ID != ""
 					nextFolderID = item.ID
-				case "onedrive":
-					canDescend = item.ID != ""
-					nextFolderID = item.ID
-				case "dropbox", "webdav":
+				case "koofr", "seafile":
+					canDescend = item.RemoteDriveID != ""
+					nextPath = item.Path
+				case "yandex", "google photos":
+					canDescend = item.Path != ""
+					nextPath = item.Path
+				case "dropbox":
+					if item.IsMounted && item.Path != "" {
+						canDescend = true
+						nextPath = item.Path
+					} else if strings.HasPrefix(strings.ToLower(item.RemoteDriveID), "https://") {
+						canDescend = true
+						nextDriveID = item.RemoteDriveID
+						nextPath = item.Path
+					}
+				case "webdav":
 					canDescend = item.IsMounted && item.Path != ""
 				}
 				if canDescend {
@@ -1321,6 +1359,9 @@ func GetWebOpenURLInternal(remote, filePath, fileID, remoteDriveID string) Respo
 		}
 		if id == "" {
 			return ResponseSuccess(WebOpenURLResult{})
+		}
+		if !isValidCloudResourceID(id) {
+			return ResponseError(fmt.Errorf("invalid Google Drive file ID"))
 		}
 		client, err := buildOAuthRemoteClient(ctx, baseRemote, mem, "drive", thumbnailRequestTimeout)
 		if err != nil {
@@ -1379,6 +1420,12 @@ func GetWebOpenURLInternal(remote, filePath, fileID, remoteDriveID string) Respo
 		if driveID == "" {
 			cfgDriveID, _ := mem.GetValue(baseRemote, "drive_id")
 			driveID = strings.TrimSpace(cfgDriveID)
+		}
+		if itemID != "" && !isValidCloudResourceID(itemID) {
+			return ResponseError(fmt.Errorf("invalid OneDrive item ID"))
+		}
+		if driveID != "" && !isValidCloudResourceID(driveID) {
+			return ResponseError(fmt.Errorf("invalid OneDrive drive ID"))
 		}
 
 		var metaURL string
@@ -1682,19 +1729,36 @@ func StartSharedTransferInternal(requestJson string) Response {
 				job.cancel = nil
 				job.Status = "failed"
 				job.Error = fmt.Sprintf("panic: %v", r)
-				pruneTerminalJobsLocked()
+				evicted := pruneTerminalJobsLocked()
 				globalTransferManager.mu.Unlock()
+				for _, id := range evicted {
+					deleteStatsGroup(id)
+				}
 			}
 			cancel()
 		}()
 		globalTransferManager.mu.Lock()
+		if ctx.Err() != nil || job.Status == "cancelled" {
+			job.EndTime = time.Now().Format(time.RFC3339)
+			job.cancel = nil
+			job.Status = "cancelled"
+			if job.Error == "" {
+				job.Error = "cancelled"
+			}
+			evicted := pruneTerminalJobsLocked()
+			globalTransferManager.mu.Unlock()
+			for _, id := range evicted {
+				deleteStatsGroup(id)
+			}
+			return
+		}
 		job.Status = "running"
 		globalTransferManager.mu.Unlock()
 
 		runErr := executeSharedStreamTransfer(ctx, mem, baseRemote, remoteType, req, job)
 
+		var evicted []string
 		globalTransferManager.mu.Lock()
-		defer globalTransferManager.mu.Unlock()
 		job.EndTime = time.Now().Format(time.RFC3339)
 		job.cancel = nil
 		if ctx.Err() != nil {
@@ -1702,22 +1766,24 @@ func StartSharedTransferInternal(requestJson string) Response {
 			if job.Error == "" {
 				job.Error = "cancelled"
 			}
-			pruneTerminalJobsLocked()
-			return
-		}
-		if runErr != nil {
+			evicted = pruneTerminalJobsLocked()
+		} else if runErr != nil {
 			job.Status = "failed"
 			job.Error = runErr.Error()
-			pruneTerminalJobsLocked()
-			return
+			evicted = pruneTerminalJobsLocked()
+		} else {
+			job.Status = "completed"
+			job.FilesTransferred = 1
+			job.Percentage = 100
+			if job.TotalBytes <= 0 && job.Bytes > 0 {
+				job.TotalBytes = job.Bytes
+			}
+			evicted = pruneTerminalJobsLocked()
 		}
-		job.Status = "completed"
-		job.FilesTransferred = 1
-		job.Percentage = 100
-		if job.TotalBytes <= 0 && job.Bytes > 0 {
-			job.TotalBytes = job.Bytes
+		globalTransferManager.mu.Unlock()
+		for _, id := range evicted {
+			deleteStatsGroup(id)
 		}
-		pruneTerminalJobsLocked()
 	}()
 
 	return ResponseSuccess(snapshot)
@@ -1809,13 +1875,20 @@ func executeSharedStreamTransfer(
 			var extraHeaders map[string]string
 			switch remoteType {
 			case "drive":
+				itemID := strings.TrimSpace(req.ItemID)
+				if !isValidCloudResourceID(itemID) {
+					return fmt.Errorf("invalid Google Drive file ID")
+				}
 				resKey := strings.TrimSpace(req.ResourceKey)
 				if resKey == "" && strings.HasPrefix(strings.TrimSpace(req.RemoteDriveID), driveResourceKeyPrefix) {
 					resKey = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(req.RemoteDriveID), driveResourceKeyPrefix))
 				}
-				if resKey != "" && strings.TrimSpace(req.ItemID) != "" {
+				if resKey != "" {
+					if !isValidHeaderToken(resKey) {
+						return fmt.Errorf("invalid Google Drive resource key")
+					}
 					extraHeaders = map[string]string{
-						"X-Goog-Drive-Resource-Keys": strings.TrimSpace(req.ItemID) + "/" + resKey,
+						"X-Goog-Drive-Resource-Keys": itemID + "/" + resKey,
 					}
 				}
 				if isGoogleNativeDocMime(req.MimeType) {
@@ -1826,14 +1899,14 @@ func executeSharedStreamTransfer(
 					downloadURL = fmt.Sprintf(
 						"%s/drive/v3/files/%s/export?mimeType=%s",
 						strings.TrimRight(driveAPIBaseURL, "/"),
-						url.PathEscape(strings.TrimSpace(req.ItemID)),
+						url.PathEscape(itemID),
 						url.QueryEscape(exportMime),
 					)
 				} else {
 					downloadURL = fmt.Sprintf(
 						"%s/drive/v3/files/%s?alt=media&supportsAllDrives=true",
 						strings.TrimRight(driveAPIBaseURL, "/"),
-						url.PathEscape(strings.TrimSpace(req.ItemID)),
+						url.PathEscape(itemID),
 					)
 				}
 			case "onedrive":
@@ -1845,6 +1918,9 @@ func executeSharedStreamTransfer(
 						driveID = itemID[:idx]
 					}
 					itemID = itemID[idx+1:]
+				}
+				if !isValidCloudResourceID(itemID) || (driveID != "" && !isValidCloudResourceID(driveID)) {
+					return fmt.Errorf("invalid OneDrive drive or item ID")
 				}
 				if driveID != "" {
 					downloadURL = fmt.Sprintf(
@@ -1939,8 +2015,57 @@ func executeSharedStreamTransfer(
 		return nil
 	}
 
-	// Destination 2: Any connected cloud remote (stream via private 0700 staging dir so exact
-	// Content-Length is known for S3/OneDrive/Dropbox/Google Drive backends).
+	// Destination 2: Any connected cloud remote.
+	// Stream directly when Content-Length is known or backend supports PutStream/Rcat,
+	// falling back to a private staging dir only when size is unknown and PutStream is unavailable.
+	dstDir, dstFileName := splitDestinationDirAndName(req.DstPath, req.ItemName)
+	dstRel := dstFileName
+	if dstDir != "" {
+		dstRel = dstDir + "/" + dstFileName
+	}
+	fRoot, relPath, _, resolveErr := resolveRemoteFsAndRelPath(ctx, req.DstRemote, dstRel)
+	var fdst fs.Fs
+	remoteObjName := dstFileName
+	if resolveErr == nil && fRoot != nil && relPath != "" {
+		fdst = fRoot
+		remoteObjName = relPath
+	} else {
+		dstTarget := makeFsTarget(req.DstRemote, dstDir)
+		fdst, err = fs.NewFs(ctx, dstTarget)
+		if err != nil {
+			return fmt.Errorf("failed to open destination %q: %w", dstTarget, err)
+		}
+	}
+
+	if contentLength >= 0 {
+		objInfo := object.NewStaticObjectInfo(remoteObjName, time.Now(), contentLength, true, nil, fdst)
+		if _, err := fdst.Put(ctx, pr, objInfo); err != nil {
+			return fmt.Errorf("failed to upload to destination %q: %w", dstRel, err)
+		}
+		written := pr.readBytes
+		globalTransferManager.mu.Lock()
+		job.Bytes = written
+		if job.TotalBytes <= 0 {
+			job.TotalBytes = written
+		}
+		globalTransferManager.mu.Unlock()
+		return nil
+	}
+
+	if fdst.Features().PutStream != nil {
+		if _, err := operations.Rcat(ctx, fdst, remoteObjName, io.NopCloser(pr), time.Now(), nil); err != nil {
+			return fmt.Errorf("failed to stream upload to destination %q: %w", dstRel, err)
+		}
+		written := pr.readBytes
+		globalTransferManager.mu.Lock()
+		job.Bytes = written
+		if job.TotalBytes <= 0 {
+			job.TotalBytes = written
+		}
+		globalTransferManager.mu.Unlock()
+		return nil
+	}
+
 	stageDir, err := ensureSharedStagingDir()
 	if err != nil {
 		return fmt.Errorf("failed to prepare staging directory: %w", err)
@@ -1960,22 +2085,15 @@ func executeSharedStreamTransfer(
 		return closeErr
 	}
 
-	dstDir, dstFileName := splitDestinationDirAndName(req.DstPath, req.ItemName)
-	dstTarget := makeFsTarget(req.DstRemote, dstDir)
-	fdst, err := fs.NewFs(ctx, dstTarget)
-	if err != nil {
-		return fmt.Errorf("failed to open destination %q: %w", dstTarget, err)
-	}
-
 	staged, err := os.Open(tmpPath)
 	if err != nil {
 		return err
 	}
 	defer staged.Close()
 
-	objInfo := object.NewStaticObjectInfo(dstFileName, time.Now(), written, true, nil, fdst)
+	objInfo := object.NewStaticObjectInfo(remoteObjName, time.Now(), written, true, nil, fdst)
 	if _, err := fdst.Put(ctx, staged, objInfo); err != nil {
-		return fmt.Errorf("failed to upload to destination %q: %w", dstTarget, err)
+		return fmt.Errorf("failed to upload to destination %q: %w", dstRel, err)
 	}
 	globalTransferManager.mu.Lock()
 	job.Bytes = written
@@ -1986,29 +2104,54 @@ func executeSharedStreamTransfer(
 	return nil
 }
 
+func isWindowsReservedDeviceName(name string) bool {
+	stem := name
+	if dot := strings.IndexByte(stem, '.'); dot >= 0 {
+		stem = stem[:dot]
+	}
+	switch strings.ToUpper(stem) {
+	case "CON", "PRN", "AUX", "NUL",
+		"COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+		"LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9":
+		return true
+	}
+	return false
+}
+
 func safeSharedFileName(raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return "shared_file"
 	}
 	base := filepath.Base(strings.ReplaceAll(trimmed, `\`, "/"))
-	if base == "" || base == "." || base == ".." || base == string(filepath.Separator) || base == "/" {
+	var b strings.Builder
+	b.Grow(len(base))
+	for _, r := range base {
+		// Strip NTFS ADS separator, ASCII control chars, and Unicode BiDi override/isolate controls.
+		if r == ':' || r < 0x20 || r == 0x7F || (r >= 0x202A && r <= 0x202E) || (r >= 0x2066 && r <= 0x2069) {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	cleaned := strings.TrimRight(b.String(), " .")
+	if cleaned == "" || cleaned == "." || cleaned == ".." || cleaned == string(filepath.Separator) || cleaned == "/" {
 		return "shared_file"
 	}
-	return base
+	if isWindowsReservedDeviceName(cleaned) {
+		cleaned = "_" + cleaned
+	}
+	return cleaned
 }
 
 func sharedStagingDirPath() string {
+	if cacheDir, err := os.UserCacheDir(); err == nil && strings.TrimSpace(cacheDir) != "" {
+		return filepath.Join(cacheDir, "dev.leonardobani.unifycloud", "shared_stage")
+	}
 	return filepath.Join(os.TempDir(), fmt.Sprintf("unifycloud_shared_stage_%s", currentUserSuffix()))
 }
 
 func ensureSharedStagingDir() (string, error) {
-	dir := sharedStagingDirPath()
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return "", err
-	}
-	_ = os.Chmod(dir, 0700)
-	return dir, nil
+	return ensurePrivateDir(sharedStagingDirPath(), true)
 }
 
 func cleanupStaleSharedStagingFiles() {
@@ -2030,7 +2173,7 @@ func cleanupStaleSharedStagingFiles() {
 }
 
 func splitDestinationDirAndName(rawDstPath, fallbackName string) (string, string) {
-	trimmed := strings.TrimSpace(rawDstPath)
+	trimmed := strings.ReplaceAll(strings.TrimSpace(rawDstPath), `\`, "/")
 	if trimmed == "" || strings.HasSuffix(trimmed, "/") {
 		return strings.Trim(trimmed, "/"), safeSharedFileName(fallbackName)
 	}

@@ -765,7 +765,10 @@ class ThumbnailService {
     String pdfPath,
     int maxSize,
   ) async {
-    if (!await File(pdfPath).exists()) return null;
+    final safePdfPath = p.canonicalize(pdfPath);
+    if (!safePdfPath.startsWith('/') || !await File(safePdfPath).exists()) {
+      return null;
+    }
     final tool = await _detectLinuxPdfTool();
     if (tool.isEmpty) return null;
 
@@ -802,7 +805,7 @@ class ThumbnailService {
             '$maxSize',
             '-singlefile',
             '--',
-            pdfPath,
+            safePdfPath,
             baseTemp,
           ],
         );
@@ -822,7 +825,7 @@ class ThumbnailService {
             '-g${maxSize}x$maxSize',
             '-sOutputFile=${outFile.path}',
             '-f',
-            pdfPath,
+            safePdfPath,
           ],
         );
       }

@@ -276,19 +276,27 @@ private final class LoopbackIpcServer {
     var buffer = Data()
     var chunk = [UInt8](repeating: 0, count: 4096)
     var authed = false
+    var protocolError = false
 
-    while !stopping {
+    // Guard against unauthenticated slow-loris local connections.
+    var authTimeout = timeval(tv_sec: 3, tv_usec: 0)
+    _ = setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &authTimeout, socklen_t(MemoryLayout<timeval>.size))
+
+    while !stopping && !protocolError {
       let n = Darwin.recv(fd, &chunk, chunk.count, 0)
       if n <= 0 { break }
       buffer.append(contentsOf: chunk[0..<n])
-      if buffer.count > maxIpcLineBytes * 4 { break }
+      if buffer.count > maxIpcLineBytes * 4 {
+        protocolError = true
+        break
+      }
 
       while let nl = buffer.firstIndex(of: 0x0A) {
         let lineData = buffer.subdata(in: buffer.startIndex..<nl)
         buffer.removeSubrange(buffer.startIndex...nl)
         if lineData.count > maxIpcLineBytes {
-          authed = false
           buffer.removeAll()
+          protocolError = true
           break
         }
         guard let line = String(data: lineData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -308,6 +316,8 @@ private final class LoopbackIpcServer {
             return
           }
           authed = true
+          var noTimeout = timeval(tv_sec: 0, tv_usec: 0)
+          _ = setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &noTimeout, socklen_t(MemoryLayout<timeval>.size))
           let prev = setClientFd(fd)
           if prev >= 0 && prev != fd {
             Darwin.shutdown(prev, SHUT_RDWR)

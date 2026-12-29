@@ -245,12 +245,20 @@ void IpcServer::HandleClient(SOCKET client_sock) {
   std::string buffer;
   char chunk[4096];
   bool authed = false;
+  bool protocol_error = false;
 
-  while (!stopping_.load()) {
+  // Guard against unauthenticated slow-loris local connections.
+  DWORD recv_timeout_ms = 3000;
+  ::setsockopt(client_sock, SOL_SOCKET, SO_RCVTIMEO,
+               reinterpret_cast<const char*>(&recv_timeout_ms),
+               sizeof(recv_timeout_ms));
+
+  while (!stopping_.load() && !protocol_error) {
     const int n = ::recv(client_sock, chunk, sizeof(chunk), 0);
     if (n <= 0) break;
     buffer.append(chunk, static_cast<size_t>(n));
     if (buffer.size() > kMaxIpcLineBytes * 4) {
+      protocol_error = true;
       break;
     }
 
@@ -264,7 +272,7 @@ void IpcServer::HandleClient(SOCKET client_sock) {
       if (line.empty()) continue;
       if (line.size() > kMaxIpcLineBytes) {
         buffer.clear();
-        authed = false;
+        protocol_error = true;
         break;
       }
 
@@ -279,6 +287,11 @@ void IpcServer::HandleClient(SOCKET client_sock) {
           return;
         }
         authed = true;
+        // Disable receive timeout once authenticated for persistent IPC.
+        DWORD no_timeout = 0;
+        ::setsockopt(client_sock, SOL_SOCKET, SO_RCVTIMEO,
+                     reinterpret_cast<const char*>(&no_timeout),
+                     sizeof(no_timeout));
         CloseActiveClient();
         {
           std::lock_guard<std::mutex> lock(client_mutex_);

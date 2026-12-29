@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/http"
 	"os"
 	"path"
 	"path/filepath"
@@ -232,6 +233,19 @@ func (s *MemoryStorage) DeleteKey(section, key string) bool {
 	return true
 }
 
+// SetValueIfSectionExists updates key only when section already exists,
+// preventing background OAuth token refreshes from resurrecting deleted remotes.
+func (s *MemoryStorage) SetValueIfSectionExists(section, key, value string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sec, ok := s.sections[section]
+	if !ok {
+		return false
+	}
+	sec[key] = value
+	return true
+}
+
 func (s *MemoryStorage) Load() error {
 	return nil
 }
@@ -353,7 +367,14 @@ func cJsonString(v interface{}) *C.char {
 	if err != nil {
 		return C.CString(fmt.Sprintf(`{"success":false,"error":%q}`, err.Error()))
 	}
-	return C.CString(string(b))
+	ptr := C.malloc(C.size_t(len(b) + 1))
+	if ptr == nil {
+		return C.CString(`{"success":false,"error":"out of memory"}`)
+	}
+	buf := unsafe.Slice((*byte)(ptr), len(b)+1)
+	copy(buf, b)
+	buf[len(b)] = 0
+	return (*C.char)(ptr)
 }
 
 func cResponse(resp Response) *C.char {
@@ -586,18 +607,27 @@ func makeFsTarget(remote, p string) string {
 		if base != "/" && strings.HasPrefix(raw, "/") {
 			cleanedAbs := path.Clean(strings.ReplaceAll(raw, `\`, "/"))
 			normBase := strings.TrimRight(strings.ReplaceAll(base, `\`, "/"), "/")
+			hasExplicitRoot := false
+			if mem := getMemStorage(); mem != nil && remote != "" {
+				if customRoot, ok := mem.GetValue(remote, "root"); ok && strings.TrimSpace(customRoot) != "" {
+					hasExplicitRoot = true
+				}
+			}
 			if cleanedAbs == normBase ||
 				strings.HasPrefix(cleanedAbs, normBase+"/") ||
-				cleanedAbs == "/storage" || strings.HasPrefix(cleanedAbs, "/storage/") ||
-				cleanedAbs == "/data" || strings.HasPrefix(cleanedAbs, "/data/") ||
-				cleanedAbs == "/mnt" || strings.HasPrefix(cleanedAbs, "/mnt/") {
+				(!hasExplicitRoot && isAndroid() && (cleanedAbs == "/storage" || strings.HasPrefix(cleanedAbs, "/storage/"))) {
 				return remote + ":" + cleanedAbs
 			}
 		}
 		if base == "/" {
 			return remote + ":/" + cleanPath
 		}
-		return remote + ":" + strings.TrimSuffix(base, "/") + "/" + cleanPath
+		normBase := strings.TrimRight(strings.ReplaceAll(base, `\`, "/"), "/")
+		joined := path.Clean(normBase + "/" + cleanPath)
+		if joined != normBase && !strings.HasPrefix(joined, normBase+"/") {
+			return remote + ":" + normBase
+		}
+		return remote + ":" + joined
 	}
 
 	if strings.HasSuffix(remote, ":") {
@@ -625,6 +655,10 @@ func InitRcloneInternal(configPath string) Response {
 	accountingStartOnce.Do(func() {
 		if strings.TrimSpace(os.Getenv("GOGC")) == "" {
 			debug.SetGCPercent(50)
+		}
+		if runtime.GOOS == "android" && strings.TrimSpace(os.Getenv("GOMEMLIMIT")) == "" {
+			// Soft 96 MiB heap ceiling on Android to curb OOM kills under LMK.
+			debug.SetMemoryLimit(96 << 20)
 		}
 		accounting.Start(context.Background())
 	})
@@ -1006,8 +1040,11 @@ func CopyFileInternal(srcRemote, srcPath, dstRemote, dstPath string) Response {
 			}
 		} else {
 			isAbsDst := strings.HasPrefix(trimmedDst, "/")
+			isUncDst := strings.HasPrefix(trimmedDst, "//")
 			dstDir = strings.Trim(trimmedDst, "/")
-			if isAbsDst && !strings.HasPrefix(dstDir, "/") {
+			if isUncDst {
+				dstDir = "//" + dstDir
+			} else if isAbsDst && !strings.HasPrefix(dstDir, "/") {
 				dstDir = "/" + dstDir
 			}
 		}
@@ -1023,17 +1060,45 @@ func CopyFileInternal(srcRemote, srcPath, dstRemote, dstPath string) Response {
 	srcTarget := makeFsTarget(srcRemote, srcDir)
 	dstTarget := makeFsTarget(dstRemote, dstDir)
 
-	fsrc, err := fs.NewFs(ctx, srcTarget)
+	var (
+		fsrc fs.Fs
+		fdst fs.Fs
+		err  error
+	)
+	if srcRemote != "" && !strings.Contains(srcRemote, ":") {
+		fsrc, _, srcTarget, err = resolveRemoteFsAndRelPath(ctx, srcRemote, srcDir)
+	} else {
+		fsrc, err = fs.NewFs(ctx, srcTarget)
+	}
 	if err != nil {
 		return ResponseError(fmt.Errorf("failed to open source %q: %w", srcTarget, err))
 	}
 
-	fdst, err := fs.NewFs(ctx, dstTarget)
+	if dstRemote != "" && !strings.Contains(dstRemote, ":") {
+		fdst, _, dstTarget, err = resolveRemoteFsAndRelPath(ctx, dstRemote, dstDir)
+	} else {
+		fdst, err = fs.NewFs(ctx, dstTarget)
+	}
 	if err != nil {
 		return ResponseError(fmt.Errorf("failed to open destination %q: %w", dstTarget, err))
 	}
 
-	err = operations.CopyFile(ctx, fdst, fsrc, dstFileName, srcFileName)
+	srcCopyName := srcFileName
+	dstCopyName := dstFileName
+	if srcRemote != "" && !strings.Contains(srcRemote, ":") {
+		_, srcRel, _, rErr := resolveRemoteFsAndRelPath(ctx, srcRemote, trimmedSrc)
+		if rErr == nil && srcRel != "" {
+			srcCopyName = srcRel
+		}
+	}
+	if dstRemote != "" && !strings.Contains(dstRemote, ":") {
+		_, dstRel, _, rErr := resolveRemoteFsAndRelPath(ctx, dstRemote, path.Join(dstDir, dstFileName))
+		if rErr == nil && dstRel != "" {
+			dstCopyName = dstRel
+		}
+	}
+
+	err = operations.CopyFile(ctx, fdst, fsrc, dstCopyName, srcCopyName)
 	if err != nil {
 		return ResponseError(fmt.Errorf("failed to copy file: %w", err))
 	}
@@ -1076,8 +1141,19 @@ func MoveItemInternal(remote, srcPath, dstPath string, isDir bool) Response {
 			"dst":     trimmedDst,
 		})
 	}
-	if isDir && (strings.HasPrefix(normDst, normSrc+"/") || strings.HasPrefix(normDst, normSrc+string(filepath.Separator))) {
-		return ResponseError(fmt.Errorf("cannot move directory into itself"))
+	if isDir {
+		srcPrefix := strings.TrimRight(normSrc, "/\\")
+		isSelfOrChild := false
+		if runtime.GOOS == "windows" {
+			lowSrc := strings.ToLower(srcPrefix)
+			lowDst := strings.ToLower(normDst)
+			isSelfOrChild = strings.HasPrefix(lowDst, lowSrc+"/") || strings.HasPrefix(lowDst, lowSrc+`\`)
+		} else {
+			isSelfOrChild = strings.HasPrefix(normDst, srcPrefix+"/") || strings.HasPrefix(normDst, srcPrefix+string(filepath.Separator))
+		}
+		if isSelfOrChild {
+			return ResponseError(fmt.Errorf("cannot move directory into itself"))
+		}
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -1225,6 +1301,11 @@ func DeleteFileInternal(remote, filePath string) Response {
 	defer cancel()
 
 	localAbsPath := resolveLocalTargetAbsPath(trimmedRemote, trimmed)
+	if localAbsPath != "" && !filepath.IsAbs(localAbsPath) {
+		if abs, absErr := filepath.Abs(localAbsPath); absErr == nil {
+			localAbsPath = abs
+		}
+	}
 
 	if localAbsPath != "" && isLinuxLocalTrashSupported() && !isInsideLinuxTrashDir(localAbsPath) {
 		if trashErr := moveLocalPathToOSTrash(localAbsPath); trashErr == nil {
@@ -1487,8 +1568,11 @@ func StartTransferInternal(srcRemote, srcPath, dstRemote, dstPath string, isMove
 				}
 			} else {
 				isAbsDst := strings.HasPrefix(trimmedDst, "/")
+				isUncDst := strings.HasPrefix(trimmedDst, "//")
 				dDir = strings.Trim(trimmedDst, "/")
-				if isAbsDst && !strings.HasPrefix(dDir, "/") {
+				if isUncDst {
+					dDir = "//" + dDir
+				} else if isAbsDst && !strings.HasPrefix(dDir, "/") {
 					dDir = "/" + dDir
 				}
 			}
@@ -1672,34 +1756,52 @@ func pruneTerminalJobsLocked() []string {
 	return droppedIDs
 }
 
+func ensurePrivateDir(candidate string, checkOwner bool) (string, error) {
+	if err := os.MkdirAll(candidate, 0o700); err != nil {
+		return "", err
+	}
+	fi, err := os.Lstat(candidate)
+	if err != nil {
+		return "", err
+	}
+	if !fi.IsDir() {
+		return "", fmt.Errorf("private directory %q is not a regular directory", candidate)
+	}
+	if checkOwner && !isDirOwnedByCurrentUser(fi) {
+		return "", fmt.Errorf("private directory %q is not owned by current user", candidate)
+	}
+	if err := os.Chmod(candidate, 0o700); err != nil {
+		return "", err
+	}
+	return candidate, nil
+}
+
 func resolveBisyncWorkdir(requested string) string {
 	dir := strings.TrimSpace(requested)
 	if dir != "" {
-		if err := os.MkdirAll(dir, 0700); err == nil {
-			_ = os.Chmod(dir, 0700)
-			return dir
+		if safe, err := ensurePrivateDir(dir, false); err == nil {
+			return safe
 		}
 	}
 	if cacheDir, err := os.UserCacheDir(); err == nil && strings.TrimSpace(cacheDir) != "" {
-		candidate := filepath.Join(cacheDir, "unifycloud", "bisync")
-		if err := os.MkdirAll(candidate, 0700); err == nil {
-			_ = os.Chmod(candidate, 0700)
-			return candidate
+		candidate := filepath.Join(cacheDir, "dev.leonardobani.unifycloud", "bisync")
+		if safe, err := ensurePrivateDir(candidate, false); err == nil {
+			return safe
 		}
 	}
 	if rclonebisync.DefaultWorkdir != "" {
-		if err := os.MkdirAll(rclonebisync.DefaultWorkdir, 0700); err == nil {
-			_ = os.Chmod(rclonebisync.DefaultWorkdir, 0700)
-			return rclonebisync.DefaultWorkdir
+		if safe, err := ensurePrivateDir(rclonebisync.DefaultWorkdir, false); err == nil {
+			return safe
 		}
 	}
 	if tmpFallback, err := os.MkdirTemp("", "unifycloud-bisync-*"); err == nil {
-		_ = os.Chmod(tmpFallback, 0700)
+		_ = os.Chmod(tmpFallback, 0o700)
 		return tmpFallback
 	}
 	fallback := filepath.Join(os.TempDir(), fmt.Sprintf("unifycloud_bisync_%s", currentUserSuffix()))
-	_ = os.MkdirAll(fallback, 0700)
-	_ = os.Chmod(fallback, 0700)
+	if safe, err := ensurePrivateDir(fallback, true); err == nil {
+		return safe
+	}
 	return fallback
 }
 
@@ -1973,32 +2075,76 @@ func StartSyncInternal(srcRemote, srcPath, dstRemote, dstPath, syncMode string) 
 func GetTransferProgressInternal(jobId string) Response {
 	targetID := strings.TrimSpace(jobId)
 
-	globalTransferManager.mu.Lock()
-	defer globalTransferManager.mu.Unlock()
-
-	refreshJobStats := func(j *TransferJob) {
-		if j.Status == "running" {
-			stats := accounting.StatsGroup(context.Background(), j.ID)
-			applyStatsToJobLocked(j, stats)
-		}
-	}
-
 	if targetID != "" {
+		globalTransferManager.mu.RLock()
 		job, ok := globalTransferManager.jobs[targetID]
+		isRunning := ok && job.Status == "running"
+		var snap *TransferJob
+		if ok && !isRunning {
+			snap = cloneTransferJob(job)
+		}
+		globalTransferManager.mu.RUnlock()
 		if !ok {
 			return ResponseError(fmt.Errorf("job %q not found", targetID))
 		}
-		refreshJobStats(job)
-		return ResponseSuccess(cloneTransferJob(job))
+		if !isRunning {
+			return ResponseSuccess(snap)
+		}
+		stats := accounting.StatsGroup(context.Background(), targetID)
+		globalTransferManager.mu.Lock()
+		job, ok = globalTransferManager.jobs[targetID]
+		if !ok {
+			globalTransferManager.mu.Unlock()
+			return ResponseError(fmt.Errorf("job %q not found", targetID))
+		}
+		if job.Status == "running" {
+			applyStatsToJobLocked(job, stats)
+		}
+		snap = cloneTransferJob(job)
+		globalTransferManager.mu.Unlock()
+		return ResponseSuccess(snap)
 	}
 
-	list := make([]*TransferJob, 0, len(globalTransferManager.jobList))
-	for _, id := range globalTransferManager.jobList {
+	globalTransferManager.mu.RLock()
+	ids := make([]string, len(globalTransferManager.jobList))
+	copy(ids, globalTransferManager.jobList)
+	runningIDs := make([]string, 0, 8)
+	for _, id := range ids {
+		if j, ok := globalTransferManager.jobs[id]; ok && j.Status == "running" {
+			runningIDs = append(runningIDs, id)
+		}
+	}
+	globalTransferManager.mu.RUnlock()
+
+	if len(runningIDs) > 0 {
+		statsByID := make(map[string]*accounting.StatsInfo, len(runningIDs))
+		for _, id := range runningIDs {
+			statsByID[id] = accounting.StatsGroup(context.Background(), id)
+		}
+		globalTransferManager.mu.Lock()
+		list := make([]*TransferJob, 0, len(ids))
+		for _, id := range ids {
+			if j, ok := globalTransferManager.jobs[id]; ok {
+				if j.Status == "running" {
+					if st, exists := statsByID[id]; exists {
+						applyStatsToJobLocked(j, st)
+					}
+				}
+				list = append(list, cloneTransferJob(j))
+			}
+		}
+		globalTransferManager.mu.Unlock()
+		return ResponseSuccess(list)
+	}
+
+	globalTransferManager.mu.RLock()
+	list := make([]*TransferJob, 0, len(ids))
+	for _, id := range ids {
 		if j, ok := globalTransferManager.jobs[id]; ok {
-			refreshJobStats(j)
 			list = append(list, cloneTransferJob(j))
 		}
 	}
+	globalTransferManager.mu.RUnlock()
 	return ResponseSuccess(list)
 }
 
@@ -2333,7 +2479,7 @@ func (f *compiledSearchFilter) matchesMeta(name string, isDir bool, size int64, 
 		}
 	}
 
-	if f.maxSize >= 0 {
+	if f.maxSize > 0 {
 		if isDir || size < 0 || size > f.maxSize {
 			return false
 		}
@@ -2748,13 +2894,80 @@ func ClearSearchInternal(jobId string) Response {
 	}
 
 	delete(globalSearchManager.jobs, id)
+	for i, existing := range globalSearchManager.jobOrder {
+		if existing == id {
+			globalSearchManager.jobOrder = append(globalSearchManager.jobOrder[:i], globalSearchManager.jobOrder[i+1:]...)
+			break
+		}
+	}
 	return ResponseSuccess(map[string]interface{}{
 		"job_id":  id,
 		"message": "Search job cleared",
 	})
 }
 
+// --- Memory Trimming ---
+
+func hasActiveWork() bool {
+	globalTransferManager.mu.RLock()
+	for _, job := range globalTransferManager.jobs {
+		if job != nil && (job.Status == "running" || job.Status == "queued") {
+			globalTransferManager.mu.RUnlock()
+			return true
+		}
+	}
+	globalTransferManager.mu.RUnlock()
+
+	globalSearchManager.mu.RLock()
+	for _, job := range globalSearchManager.jobs {
+		if job == nil {
+			continue
+		}
+		job.mu.RLock()
+		running := job.status == "running"
+		job.mu.RUnlock()
+		if running {
+			globalSearchManager.mu.RUnlock()
+			return true
+		}
+	}
+	globalSearchManager.mu.RUnlock()
+	return false
+}
+
+// TrimMemoryInternal flushes idle rclone/HTTP/auth caches and returns freed Go heap
+// pages back to the OS. Active transfer/search caches are preserved when busy.
+func TrimMemoryInternal(aggressive bool) Response {
+	busy := hasActiveWork()
+	cachesCleared := false
+	if !busy {
+		cache.Clear()
+		if tr, ok := http.DefaultTransport.(*http.Transport); ok {
+			tr.CloseIdleConnections()
+		}
+		if aggressive {
+			clearOAuthClientCache()
+			clearProviderClientCaches()
+		}
+		cachesCleared = true
+	}
+	runtime.GC()
+	debug.FreeOSMemory()
+	return ResponseSuccess(map[string]interface{}{
+		"caches_cleared": cachesCleared,
+		"aggressive":     aggressive,
+		"busy":           busy,
+	})
+}
+
 // --- CGO Exported Interface ---
+
+//export TrimMemory
+func TrimMemory(aggressive C.int) *C.char {
+	return safeCResponse(func() Response {
+		return TrimMemoryInternal(aggressive != 0)
+	})
+}
 
 //export FreeString
 func FreeString(str *C.char) {

@@ -325,12 +325,20 @@ class FileContextMenuRegion extends ConsumerWidget {
       case 'share_link':
         _handleShareLink(context, ref, currentRemote);
       case 'copy':
-        ref.read(clipboardProvider.notifier).copy(item, currentRemote);
+        ref.read(clipboardProvider.notifier).copy(
+              item,
+              currentRemote,
+              currentPath: ref.read(_provider).currentPath,
+            );
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(l10n.itemCopiedToClipboard(item.name))),
         );
       case 'cut':
-        ref.read(clipboardProvider.notifier).cut(item, currentRemote);
+        ref.read(clipboardProvider.notifier).cut(
+              item,
+              currentRemote,
+              currentPath: ref.read(_provider).currentPath,
+            );
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(l10n.itemCutToClipboard(item.name))),
         );
@@ -635,9 +643,14 @@ class FileContextMenuRegion extends ConsumerWidget {
       case LongPressAction.contextMenu:
         _showContextMenu(context, ref, globalPosition);
       case LongPressAction.cut:
-        final currentRemote = ref.read(_provider).currentRemote ?? '';
+        final explorerState = ref.read(_provider);
+        final currentRemote = explorerState.currentRemote ?? '';
         if (currentRemote.isEmpty) return;
-        ref.read(clipboardProvider.notifier).cut(item, currentRemote);
+        ref.read(clipboardProvider.notifier).cut(
+              item,
+              currentRemote,
+              currentPath: explorerState.currentPath,
+            );
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(context.l10n.itemCutToClipboard(item.name))),
         );

@@ -9,6 +9,35 @@ import 'package:unifycloud/src/models/transfer_models.dart';
 import 'package:unifycloud/src/providers/transfer_provider.dart';
 import 'package:unifycloud/src/services/background_service.dart';
 
+class _FakeAndroidForegroundBackend implements AndroidForegroundBackend {
+  int startCalls = 0;
+  int stopCalls = 0;
+  bool running = false;
+  String? lastTitle;
+  String? lastContent;
+
+  @override
+  Future<bool> startOrUpdate({
+    required String title,
+    required String content,
+  }) async {
+    startCalls++;
+    running = true;
+    lastTitle = title;
+    lastContent = content;
+    return true;
+  }
+
+  @override
+  Future<void> stop() async {
+    stopCalls++;
+    running = false;
+  }
+
+  @override
+  Future<bool> isRunning() async => running;
+}
+
 class _FakeFlutterBackgroundService extends Fake
     implements FlutterBackgroundService {
   bool configureResult = true;
@@ -268,18 +297,85 @@ void main() {
       expect(instance.lastContent, contains('2.5 MB/s'));
       expect(instance.lastContent, contains('60%'));
 
-      // Idle switches back to background service
+      // Idle switches back to background service and stops itself
       instance.emit('setIdle', {'locale': 'en'});
       await Future<void>.delayed(Duration.zero);
       expect(instance.foreground, isFalse);
       expect(instance.switchedToBackground, isTrue);
+      expect(instance.stopped, isTrue);
 
       // Stop calls stopSelf
+      instance.stopped = false;
       instance.emit('stop');
       await Future<void>.delayed(Duration.zero);
       expect(instance.stopped, isTrue);
 
       expect(await onIosBackground(instance), isTrue);
+    });
+
+    test('native Android foreground backend starts once, coordinates transfer+sync, and stops when idle', () async {
+      final fakePlugin = _FakeFlutterBackgroundService();
+      final fakeAndroid = _FakeAndroidForegroundBackend();
+      final service = AppBackgroundService(
+        fakePlugin,
+        () => true,
+        fakeAndroid,
+        () => true,
+      );
+
+      expect(await service.initialize(locale: const Locale('en')), isTrue);
+      expect(service.isInitialized, isTrue);
+      // Must NEVER configure FlutterBackgroundService (no second Flutter Engine).
+      expect(fakePlugin.configureCalls, equals(0));
+
+      // First progress starts native foreground service once.
+      await service.notifyTransferProgress(
+        activeCount: 2,
+        totalSpeed: 1024,
+        averagePercentage: 20,
+        formattedSpeed: '1.0 KB/s',
+        locale: const Locale('en'),
+      );
+      expect(fakeAndroid.startCalls, equals(1));
+      expect(fakeAndroid.lastTitle, contains('2'));
+
+      // Subsequent progress ticks do NOT spam startOrUpdate (AppNotificationService owns ID 9876).
+      await service.notifyTransferProgress(
+        activeCount: 2,
+        totalSpeed: 2048,
+        averagePercentage: 50,
+        formattedSpeed: '2.0 KB/s',
+        locale: const Locale('en'),
+      );
+      expect(fakeAndroid.startCalls, equals(1));
+
+      // Active sync alongside transfer keeps service alive when transfers go idle.
+      await service.notifySyncProgress(
+        activeCount: 1,
+        totalSpeed: 512,
+        averagePercentage: 10,
+        formattedSpeed: '512 B/s',
+        locale: const Locale('en'),
+      );
+      await service.notifyTransfersIdle(locale: const Locale('en'));
+      expect(fakeAndroid.stopCalls, equals(0));
+
+      // Once sync also goes idle, native service stops completely.
+      await service.notifySyncIdle(locale: const Locale('en'));
+      expect(fakeAndroid.stopCalls, equals(1));
+
+      // Starting a new transfer afterwards re-enters foreground cleanly.
+      await service.notifyTransferProgress(
+        activeCount: 1,
+        totalSpeed: 4096,
+        averagePercentage: 5,
+        formattedSpeed: '4.0 KB/s',
+        locale: const Locale('en'),
+      );
+      expect(fakeAndroid.startCalls, equals(2));
+
+      await service.stop();
+      expect(fakeAndroid.stopCalls, equals(2));
     });
 
     test('Riverpod provider and TransferState speed/progress math behave accurately', () {

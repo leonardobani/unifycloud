@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/app_localizations.dart';
 import '../models/cloud_models.dart';
 import '../models/transfer_models.dart';
+import '../services/file_opener_service.dart';
 import 'transfer_provider.dart';
 
 class ClipboardState {
@@ -49,35 +50,41 @@ class ClipboardNotifier extends Notifier<ClipboardState> {
   @override
   ClipboardState build() => const ClipboardState();
 
+  static CloudItem _canonicalize(CloudItem item, String? currentPath) {
+    final resolved = resolveRemoteItemPath(item.path, currentPath);
+    if (resolved == item.path) return item;
+    return item.copyWith(path: resolved);
+  }
+
   /// Copies a single item to the clipboard.
-  void copy(CloudItem item, String sourceRemote) {
+  void copy(CloudItem item, String sourceRemote, {String? currentPath}) {
     state = ClipboardState(
-      items: [item],
+      items: [_canonicalize(item, currentPath)],
       sourceRemote: sourceRemote,
     );
   }
 
   /// Cuts a single item to the clipboard for moving.
-  void cut(CloudItem item, String sourceRemote) {
+  void cut(CloudItem item, String sourceRemote, {String? currentPath}) {
     state = ClipboardState(
-      items: [item],
+      items: [_canonicalize(item, currentPath)],
       sourceRemote: sourceRemote,
       isCut: true,
     );
   }
 
   /// Copies multiple items to the clipboard.
-  void copyAll(List<CloudItem> items, String sourceRemote) {
+  void copyAll(List<CloudItem> items, String sourceRemote, {String? currentPath}) {
     state = ClipboardState(
-      items: items,
+      items: items.map((item) => _canonicalize(item, currentPath)).toList(),
       sourceRemote: sourceRemote,
     );
   }
 
   /// Cuts multiple items to the clipboard for moving.
-  void cutAll(List<CloudItem> items, String sourceRemote) {
+  void cutAll(List<CloudItem> items, String sourceRemote, {String? currentPath}) {
     state = ClipboardState(
-      items: items,
+      items: items.map((item) => _canonicalize(item, currentPath)).toList(),
       sourceRemote: sourceRemote,
       isCut: true,
     );
@@ -104,6 +111,17 @@ class ClipboardNotifier extends Notifier<ClipboardState> {
 
     for (final item in itemsToPaste) {
       final dst = targetPath.isEmpty ? item.name : '$targetPath/${item.name}';
+      if (isCyclicFolderTransfer(
+        srcRemote: srcRemote,
+        srcPath: item.path,
+        isDir: item.isDir,
+        dstRemote: targetRemote,
+        dstPath: dst,
+      )) {
+        throw ArgumentError(
+          'Cannot ${isMove ? 'move' : 'copy'} folder "${item.name}" into itself or a subfolder.',
+        );
+      }
       final job = await ref.read(transferProvider.notifier).startTransfer(
             srcRemote: srcRemote,
             srcPath: item.path,

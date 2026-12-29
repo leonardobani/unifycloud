@@ -112,6 +112,7 @@ class _PendingTransferSpec {
     required this.dstRemote,
     required this.dstPath,
     required this.isMove,
+    this.sharedRequest,
   });
 
   final String pendingId;
@@ -120,6 +121,7 @@ class _PendingTransferSpec {
   final String dstRemote;
   final String dstPath;
   final bool isMove;
+  final SharedTransferRequest? sharedRequest;
 
   TransferJob toQueuedJob() => TransferJob(
         id: pendingId,
@@ -238,13 +240,15 @@ class TransferNotifier extends Notifier<TransferState> {
       while (activeCount < maxConc && _pendingQueue.isNotEmpty && ref.mounted) {
         final spec = _pendingQueue.removeFirst();
         try {
-          final job = await _rclone.startTransfer(
-            srcRemote: spec.srcRemote,
-            srcPath: spec.srcPath,
-            dstRemote: spec.dstRemote,
-            dstPath: spec.dstPath,
-            isMove: spec.isMove,
-          );
+          final job = spec.sharedRequest != null
+              ? await _rclone.startSharedTransfer(spec.sharedRequest!)
+              : await _rclone.startTransfer(
+                  srcRemote: spec.srcRemote,
+                  srcPath: spec.srcPath,
+                  dstRemote: spec.dstRemote,
+                  dstPath: spec.dstPath,
+                  isMove: spec.isMove,
+                );
           if (!ref.mounted) return;
           _lastKnownStatuses[job.id] = job.status;
           updatedBackend.insert(0, job);
@@ -584,6 +588,29 @@ class TransferNotifier extends Notifier<TransferState> {
         ref.read(appNotificationServiceProvider).requestPermissionsIfNeeded(),
       );
     } catch (_) {}
+
+    final maxConc = _maxConcurrentTransfers;
+    final currentActive = _activeBackendCount(state.transfers);
+    if (currentActive >= maxConc || _pendingQueue.isNotEmpty) {
+      final spec = _PendingTransferSpec(
+        pendingId: '$_pendingPrefix${++_pendingSeq}',
+        srcRemote: SharedRemoteKey.forRemote(request.remote),
+        srcPath: (request.itemPath != null && request.itemPath!.isNotEmpty)
+            ? request.itemPath!
+            : request.itemName,
+        dstRemote: request.dstRemote,
+        dstPath: request.dstPath,
+        isMove: false,
+        sharedRequest: request,
+      );
+      _pendingQueue.addLast(spec);
+      final queuedJob = spec.toQueuedJob();
+      state = state.copyWith(
+        transfers: [queuedJob, ...state.transfers],
+      );
+      _startPolling();
+      return queuedJob;
+    }
 
     final job = await _rclone.startSharedTransfer(request);
     if (!ref.mounted) return job;

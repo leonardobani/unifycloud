@@ -3,9 +3,11 @@ package dev.leonardobani.unifycloud
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.ComponentCallbacks2
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -26,7 +28,9 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -35,6 +39,7 @@ class MainActivity : FlutterFragmentActivity() {
         private const val CHANNEL = "dev.leonardobani.unifycloud/storage_permission"
         private const val THUMBNAILS_CHANNEL = "dev.leonardobani.unifycloud/thumbnails"
         private const val DEEP_LINKS_CHANNEL = "dev.leonardobani.unifycloud/deep_links"
+        private const val TRANSFER_FOREGROUND_CHANNEL = "dev.leonardobani.unifycloud/transfer_foreground"
         private const val TRANSFER_NOTIFICATION_CHANNEL_ID = "unifycloud_transfers"
         private const val REQUEST_CODE_MANAGE_STORAGE = 4101
         private const val REQUEST_CODE_LEGACY_STORAGE = 4102
@@ -45,7 +50,13 @@ class MainActivity : FlutterFragmentActivity() {
     private var deepLinksChannel: MethodChannel? = null
     private var pendingDeepLink: String? = null
     private var deepLinkListenerReady: Boolean = false
-    private val thumbnailExecutor = Executors.newFixedThreadPool(2)
+    private val thumbnailExecutor = ThreadPoolExecutor(
+        2,
+        2,
+        30L,
+        TimeUnit.SECONDS,
+        LinkedBlockingQueue()
+    ).apply { allowCoreThreadTimeOut(true) }
     private var quickPeekVideoManager: QuickPeekVideoManager? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -158,6 +169,54 @@ class MainActivity : FlutterFragmentActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             flutterEngine.renderer
         )
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, TRANSFER_FOREGROUND_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "startOrUpdate" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val title = (args?.get("title") as? String)?.trim().orEmpty()
+                        val content = (args?.get("content") as? String)?.trim().orEmpty()
+                        val intent = Intent(this, TransferForegroundService::class.java).apply {
+                            action = TransferForegroundService.ACTION_START_OR_UPDATE
+                            putExtra(TransferForegroundService.EXTRA_TITLE, title)
+                            putExtra(TransferForegroundService.EXTRA_CONTENT, content)
+                        }
+                        val ok = try {
+                            ContextCompat.startForegroundService(this, intent)
+                            true
+                        } catch (_: Throwable) {
+                            false
+                        }
+                        result.success(ok)
+                    }
+                    "stop" -> {
+                        if (TransferForegroundService.isRunning) {
+                            try {
+                                val stopIntent = Intent(this, TransferForegroundService::class.java).apply {
+                                    action = TransferForegroundService.ACTION_STOP
+                                }
+                                stopService(stopIntent)
+                            } catch (_: Throwable) {
+                            }
+                        }
+                        result.success(true)
+                    }
+                    "isRunning" -> result.success(TransferForegroundService.isRunning)
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            try {
+                flutterEngine?.systemChannel?.sendMemoryPressureWarning()
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     private fun extractUrlFromIntent(intent: Intent?): String? {

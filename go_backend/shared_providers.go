@@ -251,11 +251,12 @@ func openPCloudSharedStream(ctx context.Context, mem *MemoryStorage, remote, ite
 		return nil, -1, fmt.Errorf("pcloud getfilelink returned no download URL")
 	}
 	host := strings.TrimSpace(parsed.Hosts[0])
-	if host == "" || strings.ContainsAny(host, "/\\@? ") {
+	allowHTTP := strings.HasPrefix(pcloudAPIBaseOverride, "http://")
+	if !isValidPCloudHostname(host) && !(allowHTTP && isLoopbackHost(host)) {
 		return nil, -1, fmt.Errorf("invalid pcloud download host")
 	}
 	scheme := "https"
-	if strings.HasPrefix(pcloudAPIBaseOverride, "http://") {
+	if allowHTTP {
 		scheme = "http"
 	}
 	downloadURL := scheme + "://" + host + parsed.Path
@@ -758,6 +759,9 @@ func listSeafileSharedItems(ctx context.Context, mem *MemoryStorage, remote, rem
 		return SharedListResponse{Items: items}, nil
 	}
 
+	if !isValidCloudResourceID(remoteDriveID) {
+		return SharedListResponse{}, fmt.Errorf("invalid Seafile repository ID")
+	}
 	dirParam := "/" + strings.TrimLeft(sanitizeRelativePath(folderPath), "/")
 	endpoint := fmt.Sprintf("%s/api2/repos/%s/dir/?p=%s", baseURL, url.PathEscape(remoteDriveID), url.QueryEscape(dirParam))
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
@@ -816,6 +820,9 @@ func listSeafileSharedItems(ctx context.Context, mem *MemoryStorage, remote, rem
 }
 
 func openSeafileSharedStream(ctx context.Context, mem *MemoryStorage, remote, remoteDriveID, itemPath string) (io.ReadCloser, int64, error) {
+	if !isValidCloudResourceID(remoteDriveID) {
+		return nil, -1, fmt.Errorf("invalid Seafile repository ID")
+	}
 	baseURL, token, client, err := getSeafileAuth(ctx, mem, remote)
 	if err != nil {
 		return nil, -1, err
@@ -844,7 +851,16 @@ func openSeafileSharedStream(ctx context.Context, mem *MemoryStorage, remote, re
 	if downloadURL == "" {
 		return nil, -1, fmt.Errorf("seafile returned empty download URL")
 	}
-	dlResp, err := openHTTPStreamWithCleanRedirect(ctx, newPlainHTTPClient(0), downloadURL, nil)
+	dlParsed, parseErr := url.Parse(downloadURL)
+	if parseErr != nil || dlParsed.Host == "" {
+		return nil, -1, fmt.Errorf("seafile returned invalid download URL")
+	}
+	dlScheme := strings.ToLower(dlParsed.Scheme)
+	if dlScheme != "https" && !(dlScheme == "http" && (strings.HasPrefix(baseURL, "http://") || isLoopbackHost(dlParsed.Host))) {
+		return nil, -1, fmt.Errorf("seafile returned disallowed download URL scheme %q", dlParsed.Scheme)
+	}
+	dlParsed.User = nil
+	dlResp, err := openHTTPStreamWithCleanRedirect(ctx, newPlainHTTPClient(0), dlParsed.String(), nil)
 	if err != nil {
 		return nil, -1, err
 	}

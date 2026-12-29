@@ -74,11 +74,12 @@ set(GO_LIB_NAME "librclone_wrapper.so")
 set(GO_LIB_OUTPUT "${GO_BACKEND_DIR}/${GO_LIB_NAME}")
 
 if(GO_EXECUTABLE)
+  file(GLOB GO_BACKEND_SOURCES CONFIGURE_DEPENDS "${GO_BACKEND_DIR}/*.go")
   add_custom_command(
     OUTPUT "${GO_LIB_OUTPUT}"
     COMMAND ${GO_EXECUTABLE} build "-ldflags=-s -w" -buildmode=c-shared -o "${GO_LIB_OUTPUT}" .
     WORKING_DIRECTORY "${GO_BACKEND_DIR}"
-    DEPENDS "${GO_BACKEND_DIR}/main.go" "${GO_BACKEND_DIR}/thumbnails.go" "${GO_BACKEND_DIR}/shared.go" "${GO_BACKEND_DIR}/links.go" "${GO_BACKEND_DIR}/stream.go" "${GO_BACKEND_DIR}/trash.go" "${GO_BACKEND_DIR}/go.mod"
+    DEPENDS ${GO_BACKEND_SOURCES} "${GO_BACKEND_DIR}/go.mod" "${GO_BACKEND_DIR}/go.sum"
     COMMENT "Building Go Rclone shared library for Linux (${GO_LIB_OUTPUT})"
     VERBATIM
   )

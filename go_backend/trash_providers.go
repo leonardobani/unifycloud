@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -1013,12 +1015,15 @@ func listSeafileTrashItems(ctx context.Context, mem *MemoryStorage, remote strin
 			if trashed == "" {
 				trashed = e.Time
 			}
-			isDirFlag := "0"
-			if e.IsDir {
-				isDirFlag = "1"
-			}
 			origPath := path.Join(repo.Name, strings.TrimPrefix(parent, "/"), name)
-			itemID := fmt.Sprintf("%s|%s|%s|%s|%s", repo.ID, e.CommitID, parent, e.ObjName, isDirFlag)
+			seafileRef, _ := json.Marshal(seafileTrashRef{
+				RepoID:    repo.ID,
+				CommitID:  e.CommitID,
+				ParentDir: parent,
+				ObjName:   e.ObjName,
+				IsDir:     e.IsDir,
+			})
+			itemID := seafileTrashIDPrefix + base64.RawURLEncoding.EncodeToString(seafileRef)
 			items = append(items, TrashItem{
 				Remote:               remote,
 				RemoteType:           "seafile",
@@ -1043,17 +1048,70 @@ func listSeafileTrashItems(ctx context.Context, mem *MemoryStorage, remote strin
 	}, nil
 }
 
-func restoreSeafileTrashItem(ctx context.Context, mem *MemoryStorage, remote, itemID string) error {
+const seafileTrashIDPrefix = "uc_seafile:"
+const pikpakTrashIDPrefix = "uc_pikpak:"
+
+type seafileTrashRef struct {
+	RepoID    string `json:"repo_id"`
+	CommitID  string `json:"commit_id"`
+	ParentDir string `json:"parent_dir"`
+	ObjName   string `json:"obj_name"`
+	IsDir     bool   `json:"is_dir"`
+}
+
+type pikpakTrashRef struct {
+	ID   string `json:"id"`
+	Path string `json:"path"`
+}
+
+func decodeSeafileTrashRef(itemID string) (seafileTrashRef, error) {
+	if strings.HasPrefix(itemID, seafileTrashIDPrefix) {
+		raw, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(itemID, seafileTrashIDPrefix))
+		if err != nil {
+			return seafileTrashRef{}, fmt.Errorf("invalid Seafile trash item ID encoding")
+		}
+		var ref seafileTrashRef
+		if err := json.Unmarshal(raw, &ref); err != nil {
+			return seafileTrashRef{}, fmt.Errorf("invalid Seafile trash item ID payload")
+		}
+		return ref, nil
+	}
 	if !isSafeTrashIdentifier(itemID) {
-		return fmt.Errorf("invalid Seafile trash item ID")
+		return seafileTrashRef{}, fmt.Errorf("invalid Seafile trash item ID")
 	}
 	parts := strings.SplitN(itemID, "|", 5)
 	if len(parts) < 5 {
-		return fmt.Errorf("invalid Seafile trash item ID format")
+		return seafileTrashRef{}, fmt.Errorf("invalid Seafile trash item ID format")
 	}
-	repoID, commitID, parentDir, objName, isDirFlag := parts[0], parts[1], parts[2], parts[3], parts[4]
-	if repoID == "" || commitID == "" {
-		return fmt.Errorf("Seafile trash item missing repo or commit ID")
+	return seafileTrashRef{
+		RepoID:    parts[0],
+		CommitID:  parts[1],
+		ParentDir: parts[2],
+		ObjName:   parts[3],
+		IsDir:     parts[4] == "1",
+	}, nil
+}
+
+func decodePikPakTrashRef(itemID string) pikpakTrashRef {
+	if strings.HasPrefix(itemID, pikpakTrashIDPrefix) {
+		if raw, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(itemID, pikpakTrashIDPrefix)); err == nil {
+			var ref pikpakTrashRef
+			if json.Unmarshal(raw, &ref) == nil {
+				return ref
+			}
+		}
+	}
+	return pikpakTrashRef{ID: itemID, Path: itemID}
+}
+
+func restoreSeafileTrashItem(ctx context.Context, mem *MemoryStorage, remote, itemID string) error {
+	ref, err := decodeSeafileTrashRef(itemID)
+	if err != nil {
+		return err
+	}
+	repoID, commitID, parentDir, objName := ref.RepoID, ref.CommitID, ref.ParentDir, ref.ObjName
+	if !isValidCloudResourceID(repoID) || commitID == "" {
+		return fmt.Errorf("Seafile trash item missing or invalid repo/commit ID")
 	}
 	baseURL, token, client, err := getSeafileAuth(ctx, mem, remote)
 	if err != nil {
@@ -1061,7 +1119,7 @@ func restoreSeafileTrashItem(ctx context.Context, mem *MemoryStorage, remote, it
 	}
 	targetPath := path.Join("/", parentDir, objName)
 	endpoint := fmt.Sprintf("%s/api2/repos/%s/file/revert/", baseURL, url.PathEscape(repoID))
-	if isDirFlag == "1" {
+	if ref.IsDir {
 		endpoint = fmt.Sprintf("%s/api/v2.1/repos/%s/dir/revert/", baseURL, url.PathEscape(repoID))
 	}
 	form := url.Values{}
@@ -1096,6 +1154,9 @@ func emptySeafileTrash(ctx context.Context, mem *MemoryStorage, remote string) e
 	}
 	var firstErr error
 	for _, repo := range repos {
+		if !isValidCloudResourceID(repo.ID) {
+			continue
+		}
 		endpoint := fmt.Sprintf("%s/api/v2.1/repos/%s/trash/", baseURL, url.PathEscape(repo.ID))
 		req, err := http.NewRequestWithContext(ctx, http.MethodDelete, endpoint, nil)
 		if err != nil {
@@ -1125,6 +1186,8 @@ func emptySeafileTrash(ctx context.Context, mem *MemoryStorage, remote string) e
 
 // --- PikPak & Jottacloud (rclone trashed_only + CleanUp) ---
 
+var errTrashLimitReached = errors.New("trash item limit reached")
+
 func listRcloneTrashedOnly(ctx context.Context, remote, remoteType string, canRestore, canDelete bool, webTrashURL string) (TrashListResponse, error) {
 	f, err := fs.NewFs(ctx, remote+",trashed_only=true:")
 	if err != nil {
@@ -1134,7 +1197,7 @@ func listRcloneTrashedOnly(ctx context.Context, remote, remoteType string, canRe
 	opt := &operations.ListJSONOpt{Recurse: true, NoMimeType: false}
 	err = operations.ListJSON(ctx, f, "", opt, func(item *operations.ListJSONItem) error {
 		if len(items) >= trashMaxItems {
-			return nil
+			return errTrashLimitReached
 		}
 		modTime := ""
 		if !item.ModTime.When.IsZero() {
@@ -1143,6 +1206,13 @@ func listRcloneTrashedOnly(ctx context.Context, remote, remoteType string, canRe
 		id := item.ID
 		if id == "" {
 			id = item.Path
+		}
+		if remoteType == "pikpak" {
+			refBytes, _ := json.Marshal(pikpakTrashRef{
+				ID:   id,
+				Path: item.Path,
+			})
+			id = pikpakTrashIDPrefix + base64.RawURLEncoding.EncodeToString(refBytes)
 		}
 		items = append(items, TrashItem{
 			Remote:               remote,
@@ -1160,7 +1230,7 @@ func listRcloneTrashedOnly(ctx context.Context, remote, remoteType string, canRe
 		})
 		return nil
 	})
-	if err != nil {
+	if err != nil && !errors.Is(err, errTrashLimitReached) {
 		return TrashListResponse{}, fmt.Errorf("%s trash list failed: %w", remoteType, err)
 	}
 	return TrashListResponse{
@@ -1175,7 +1245,9 @@ func listPikPakTrashItems(ctx context.Context, remote string) (TrashListResponse
 }
 
 func restorePikPakTrashItem(ctx context.Context, mem *MemoryStorage, remote, itemID string) error {
-	if !isSafeTrashIdentifier(itemID) {
+	ref := decodePikPakTrashRef(itemID)
+	rawID := strings.TrimSpace(ref.ID)
+	if !isSafeTrashIdentifier(rawID) {
 		return fmt.Errorf("invalid PikPak trash item ID")
 	}
 	if mem == nil {
@@ -1192,7 +1264,7 @@ func restorePikPakTrashItem(ctx context.Context, mem *MemoryStorage, remote, ite
 	if err := json.Unmarshal([]byte(rawToken), &tok); err != nil || strings.TrimSpace(tok.AccessToken) == "" {
 		return fmt.Errorf("pikpak access token unavailable; restore in browser instead")
 	}
-	payload, _ := json.Marshal(map[string][]string{"ids": {itemID}})
+	payload, _ := json.Marshal(map[string][]string{"ids": {rawID}})
 	endpoint := strings.TrimRight(pikpakAPIBaseURL, "/") + "/drive/v1/files:batchUntrash"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
@@ -1214,14 +1286,16 @@ func restorePikPakTrashItem(ctx context.Context, mem *MemoryStorage, remote, ite
 }
 
 func deletePikPakTrashItem(ctx context.Context, remote, itemID string) error {
-	if !isSafeTrashIdentifier(itemID) {
+	ref := decodePikPakTrashRef(itemID)
+	targetPath := strings.TrimSpace(ref.Path)
+	if targetPath == "" || containsDotDotSegment(targetPath) || strings.ContainsRune(targetPath, '\x00') {
 		return fmt.Errorf("invalid PikPak trash item path")
 	}
 	f, err := fs.NewFs(ctx, remote+",trashed_only=true,hard_delete=true:")
 	if err != nil {
 		return fmt.Errorf("pikpak trash open failed: %w", err)
 	}
-	resp := deleteFsEntry(ctx, f, itemID, "")
+	resp := deleteFsEntry(ctx, f, targetPath, "")
 	if !resp.Success {
 		return fmt.Errorf("%s", resp.Error)
 	}

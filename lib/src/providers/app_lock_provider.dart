@@ -283,8 +283,11 @@ class AppLockNotifier extends Notifier<AppLockState>
     if (!settings.appLockEnabled) return;
 
     if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive) {
-      this.state = this.state.copyWith(lastPausedAt: DateTime.now);
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden) {
+      if (this.state.lastPausedAt == null) {
+        this.state = this.state.copyWith(lastPausedAt: DateTime.now);
+      }
     } else if (state == AppLifecycleState.resumed) {
       final lastPaused = this.state.lastPausedAt;
       if (lastPaused != null) {
@@ -352,7 +355,7 @@ class AppLockNotifier extends Notifier<AppLockState>
   /// Verifies the entered PIN. Unlocks if correct, otherwise sets an error message
   /// and enforces exponential backoff after [_maxFreeAttempts] failures.
   Future<bool> verifyPin(String pin) async {
-    if (_disposed) return false;
+    if (_disposed || state.isAuthenticating) return false;
 
     final l10n = resolveAppLocalizations(ref.read(settingsProvider).locale);
     final now = DateTime.now();

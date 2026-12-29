@@ -768,6 +768,17 @@ class RcloneBindings {
       _StopMediaStreamPtr.asFunction<
         ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>)
       >();
+
+  ffi.Pointer<ffi.Char> TrimMemory(int aggressive) {
+    return _TrimMemory(aggressive);
+  }
+
+  late final _TrimMemoryPtr =
+      _lookup<ffi.NativeFunction<ffi.Pointer<ffi.Char> Function(ffi.Int)>>(
+        'TrimMemory',
+      );
+  late final _TrimMemory =
+      _TrimMemoryPtr.asFunction<ffi.Pointer<ffi.Char> Function(int)>();
 }
 
 typedef GoChan = ffi.Pointer<ffi.Void>;

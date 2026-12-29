@@ -1,6 +1,7 @@
 #include "ipc_server.h"
 
 #include <gio/gunixsocketaddress.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -28,8 +29,21 @@ std::string BuildSocketPath(const std::string& app_id) {
   } else {
     dir = "/tmp/unifycloud-" + std::to_string(static_cast<long>(getuid()));
   }
-  g_mkdir_with_parents(dir.c_str(), 0700);
-  chmod(dir.c_str(), 0700);
+  if (g_mkdir_with_parents(dir.c_str(), 0700) != 0) {
+    return "";
+  }
+  struct stat st{};
+  if (lstat(dir.c_str(), &st) != 0 || !S_ISDIR(st.st_mode) ||
+      st.st_uid != getuid()) {
+    g_warning("[TraySupervisor] Refusing unsafe IPC socket directory: %s",
+              dir.c_str());
+    return "";
+  }
+  if (chmod(dir.c_str(), 0700) != 0) {
+    g_warning("[TraySupervisor] Failed to chmod IPC socket directory: %s",
+              dir.c_str());
+    return "";
+  }
   return dir + "/tray-" + std::to_string(static_cast<long>(getpid())) + ".sock";
 }
 
@@ -92,6 +106,9 @@ IpcServer::~IpcServer() {
 bool IpcServer::Start(const std::string& app_id) {
   Stop();
   socket_path_ = BuildSocketPath(app_id);
+  if (socket_path_.empty()) {
+    return false;
+  }
   unlink(socket_path_.c_str());
 
   g_autoptr(GSocketAddress) addr =
@@ -99,15 +116,25 @@ bool IpcServer::Start(const std::string& app_id) {
   service_ = g_socket_service_new();
 
   g_autoptr(GError) error = nullptr;
-  if (!g_socket_listener_add_address(
-          G_SOCKET_LISTENER(service_), addr, G_SOCKET_TYPE_STREAM,
-          G_SOCKET_PROTOCOL_DEFAULT, nullptr, nullptr, &error)) {
+  const mode_t old_umask = umask(0077);
+  const gboolean bound = g_socket_listener_add_address(
+      G_SOCKET_LISTENER(service_), addr, G_SOCKET_TYPE_STREAM,
+      G_SOCKET_PROTOCOL_DEFAULT, nullptr, nullptr, &error);
+  umask(old_umask);
+  if (!bound) {
     g_warning("[TraySupervisor] Failed to bind IPC socket %s: %s",
               socket_path_.c_str(), error ? error->message : "unknown");
     g_clear_object(&service_);
     return false;
   }
-  chmod(socket_path_.c_str(), 0600);
+  if (chmod(socket_path_.c_str(), 0600) != 0) {
+    g_warning("[TraySupervisor] Failed to chmod IPC socket %s",
+              socket_path_.c_str());
+    g_clear_object(&service_);
+    unlink(socket_path_.c_str());
+    socket_path_.clear();
+    return false;
+  }
 
   g_signal_connect(service_, "incoming", G_CALLBACK(OnIncoming), this);
   g_socket_service_start(service_);
@@ -133,6 +160,18 @@ gboolean IpcServer::OnIncoming(GSocketService*,
                                gpointer user_data) {
   auto* self = static_cast<IpcServer*>(user_data);
   if (self && connection) {
+    GSocket* sock = g_socket_connection_get_socket(connection);
+    if (!sock) {
+      return TRUE;
+    }
+    const int fd = g_socket_get_fd(sock);
+    struct ucred cred{};
+    socklen_t cred_len = sizeof(cred);
+    if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &cred_len) != 0 ||
+        cred.uid != getuid()) {
+      g_warning("[TraySupervisor] Rejected IPC connection from unauthorized uid");
+      return TRUE;
+    }
     self->AttachClient(connection);
   }
   return TRUE;

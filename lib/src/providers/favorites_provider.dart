@@ -23,6 +23,7 @@ class FavoritesNotifier extends Notifier<List<FavoriteItem>> {
   static const String favoritesStorageKey = 'unifycloud_favorites_v1';
   final List<FavoriteItem>? _initialFavorites;
   bool _hasLocalChanges = false;
+  Future<void> _persistQueue = Future<void>.value();
 
   FlutterSecureStorage get _storage => ref.read(settingsStorageProvider);
 
@@ -55,11 +56,14 @@ class FavoritesNotifier extends Notifier<List<FavoriteItem>> {
   Future<void> _persist(List<FavoriteItem> newFavorites) async {
     _hasLocalChanges = true;
     state = newFavorites;
-    try {
-      final jsonString =
-          jsonEncode(newFavorites.map((item) => item.toJson()).toList());
-      await _storage.write(key: favoritesStorageKey, value: jsonString);
-    } catch (_) {}
+    final jsonString =
+        jsonEncode(newFavorites.map((item) => item.toJson()).toList());
+    _persistQueue = _persistQueue.then((_) async {
+      try {
+        await _storage.write(key: favoritesStorageKey, value: jsonString);
+      } catch (_) {}
+    });
+    await _persistQueue;
   }
 
   /// Resolves the canonical path for [itemPath] inside [currentPath].
@@ -205,8 +209,11 @@ class FavoritesNotifier extends Notifier<List<FavoriteItem>> {
   Future<void> clearAll() async {
     _hasLocalChanges = true;
     state = const [];
-    try {
-      await _storage.delete(key: favoritesStorageKey);
-    } catch (_) {}
+    _persistQueue = _persistQueue.then((_) async {
+      try {
+        await _storage.delete(key: favoritesStorageKey);
+      } catch (_) {}
+    });
+    await _persistQueue;
   }
 }

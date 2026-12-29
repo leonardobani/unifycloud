@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -100,8 +101,61 @@ func clearProviderClientCaches() {
 	boxUserIDs = make(map[providerCacheKey]cachedStringValue)
 }
 
+func isValidCloudResourceID(id string) bool {
+	trimmed := strings.TrimSpace(id)
+	if trimmed == "" || trimmed == "." || trimmed == ".." {
+		return false
+	}
+	if strings.ContainsAny(trimmed, "/\\\r\n\x00") {
+		return false
+	}
+	lower := strings.ToLower(trimmed)
+	if strings.Contains(lower, "%2e") || strings.Contains(lower, "%2f") || strings.Contains(lower, "%5c") {
+		return false
+	}
+	return true
+}
+
+func isValidHeaderToken(val string) bool {
+	if val == "" {
+		return false
+	}
+	return !strings.ContainsAny(val, "\r\n\x00 ,;")
+}
+
+func isLoopbackHost(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	if h == "localhost" || h == "127.0.0.1" || h == "::1" {
+		return true
+	}
+	if ip := net.ParseIP(h); ip != nil && ip.IsLoopback() {
+		return true
+	}
+	return false
+}
+
+func normalizeSecureAPIBaseURL(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", fmt.Errorf("empty API base URL")
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "", fmt.Errorf("invalid API base URL")
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "https" && !(scheme == "http" && isLoopbackHost(u.Hostname())) {
+		return "", fmt.Errorf("insecure API base URL scheme %q (HTTPS required)", u.Scheme)
+	}
+	u.User = nil
+	return strings.TrimRight(u.String(), "/"), nil
+}
+
 func resolvePCloudAPIBase(mem *MemoryStorage, remote string) string {
 	if strings.TrimSpace(pcloudAPIBaseOverride) != "" {
+		if norm, err := normalizeSecureAPIBaseURL(pcloudAPIBaseOverride); err == nil {
+			return norm
+		}
 		return strings.TrimRight(strings.TrimSpace(pcloudAPIBaseOverride), "/")
 	}
 	host := ""
@@ -118,15 +172,24 @@ func resolvePCloudAPIBase(mem *MemoryStorage, remote string) string {
 func resolveKDriveAPIBase(mem *MemoryStorage, remote string) string {
 	if mem != nil {
 		if ep, ok := mem.GetValue(remote, "endpoint"); ok && strings.TrimSpace(ep) != "" {
-			return strings.TrimRight(strings.TrimSpace(ep), "/")
+			if norm, err := normalizeSecureAPIBaseURL(ep); err == nil {
+				return norm
+			}
+			return ""
 		}
+	}
+	if norm, err := normalizeSecureAPIBaseURL(kdriveAPIBaseURL); err == nil {
+		return norm
 	}
 	return strings.TrimRight(kdriveAPIBaseURL, "/")
 }
 
 func resolveKoofrAPIBase(mem *MemoryStorage, remote string) string {
 	if strings.TrimSpace(koofrAPIBaseOverride) != "" {
-		return strings.TrimRight(strings.TrimSpace(koofrAPIBaseOverride), "/")
+		if norm, err := normalizeSecureAPIBaseURL(koofrAPIBaseOverride); err == nil {
+			return norm
+		}
+		return ""
 	}
 	endpoint := ""
 	provider := ""
@@ -149,13 +212,16 @@ func resolveKoofrAPIBase(mem *MemoryStorage, remote string) string {
 	case "digistorage":
 		return "https://storage.rcs-rds.ro"
 	default:
-		return strings.TrimRight(endpoint, "/")
+		if norm, err := normalizeSecureAPIBaseURL(endpoint); err == nil {
+			return norm
+		}
+		return ""
 	}
 }
 
 func resolveSeafileAPIBase(mem *MemoryStorage, remote string) (string, error) {
 	if strings.TrimSpace(seafileAPIBaseOverride) != "" {
-		return strings.TrimRight(strings.TrimSpace(seafileAPIBaseOverride), "/"), nil
+		return normalizeSecureAPIBaseURL(seafileAPIBaseOverride)
 	}
 	rawURL := ""
 	if mem != nil {
@@ -165,12 +231,11 @@ func resolveSeafileAPIBase(mem *MemoryStorage, remote string) (string, error) {
 	if rawURL == "" {
 		return "", fmt.Errorf("seafile remote %q is missing url", remote)
 	}
-	u, err := url.Parse(rawURL)
-	if err != nil || u.Scheme == "" || u.Host == "" {
-		return "", fmt.Errorf("seafile remote %q has invalid url", remote)
+	norm, err := normalizeSecureAPIBaseURL(rawURL)
+	if err != nil {
+		return "", fmt.Errorf("seafile remote %q has invalid url: %w", remote, err)
 	}
-	u.User = nil
-	return strings.TrimRight(u.String(), "/"), nil
+	return norm, nil
 }
 
 func revealConfigPassword(mem *MemoryStorage, remote, key string) string {

@@ -230,9 +230,11 @@ bool SniTray::LoadIconPng(const std::string& path) {
   if (color_type == PNG_COLOR_TYPE_GRAY && bit_depth < 8) {
     png_set_expand_gray_1_2_4_to_8(png);
   }
-  if (png_get_valid(png, info, PNG_INFO_tRNS)) png_set_tRNS_to_alpha(png);
-  if (color_type == PNG_COLOR_TYPE_RGB || color_type == PNG_COLOR_TYPE_GRAY ||
-      color_type == PNG_COLOR_TYPE_PALETTE) {
+  const bool has_trns = png_get_valid(png, info, PNG_INFO_tRNS) != 0;
+  if (has_trns) png_set_tRNS_to_alpha(png);
+  if (!has_trns &&
+      (color_type == PNG_COLOR_TYPE_RGB || color_type == PNG_COLOR_TYPE_GRAY ||
+       color_type == PNG_COLOR_TYPE_PALETTE)) {
     png_set_filler(png, 0xFF, PNG_FILLER_AFTER);
   }
   if (color_type == PNG_COLOR_TYPE_GRAY ||
@@ -242,6 +244,13 @@ bool SniTray::LoadIconPng(const std::string& path) {
   png_read_update_info(png, info);
 
   const size_t row_bytes = png_get_rowbytes(png, info);
+  if (row_bytes != static_cast<size_t>(width) * 4) {
+    g_warning("[TraySupervisor] Unexpected PNG row stride (%zu for width %d)",
+              row_bytes, width);
+    png_destroy_read_struct(&png, &info, nullptr);
+    std::fclose(fp);
+    return false;
+  }
   raw_rgba_.assign(row_bytes * static_cast<size_t>(height), 0);
   std::vector<png_bytep> row_pointers(static_cast<size_t>(height));
   for (int y = 0; y < height; ++y) {

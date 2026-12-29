@@ -4,6 +4,7 @@
 
 #include <optional>
 #include <string>
+#include <cstring>
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -137,9 +138,27 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
             cds->cbData > 0 && cds->cbData <= kMaxDeepLinkBytes) {
           std::string url(static_cast<const char*>(cds->lpData),
                           static_cast<size_t>(cds->cbData));
-          BringToFront(hwnd);
-          DispatchDeepLink(url);
-          return TRUE;
+          while (!url.empty() && url.back() == '\0') {
+            url.pop_back();
+          }
+          bool valid = !url.empty();
+          for (unsigned char ch : url) {
+            if (ch < 0x20 || ch == 0x7F) {
+              valid = false;
+              break;
+            }
+          }
+          if (valid) {
+            const bool is_http =
+                (url.size() >= 8 && _strnicmp(url.c_str(), "https://", 8) == 0) ||
+                (url.size() >= 7 && _strnicmp(url.c_str(), "http://", 7) == 0);
+            if (is_http) {
+              BringToFront(hwnd);
+              DispatchDeepLink(url);
+              return TRUE;
+            }
+          }
+          return FALSE;
         }
       }
       break;

@@ -246,7 +246,7 @@ The embedded Go backend must be compiled into native dynamic libraries (`.so`, `
 #### A. For Linux Desktop:
 ```bash
 cd go_backend
-go build -ldflags="-s -w" -buildmode=c-shared -o librclone_wrapper.so main.go
+go build -ldflags="-s -w" -buildmode=c-shared -o librclone_wrapper.so .
 cd ..
 ```
 
@@ -278,14 +278,14 @@ Or compile just the Go DLL manually with MinGW-w64 GCC:
 cd go_backend
 set CGO_ENABLED=1
 set CC=gcc
-go build -ldflags="-s -w" -buildmode=c-shared -o librclone_wrapper.dll main.go
+go build -ldflags="-s -w" -buildmode=c-shared -o librclone_wrapper.dll .
 cd ..
 ```
 
 #### D. For macOS Desktop:
 ```bash
 cd go_backend
-go build -ldflags="-s -w" -buildmode=c-shared -o librclone_wrapper.dylib main.go
+go build -ldflags="-s -w" -buildmode=c-shared -o librclone_wrapper.dylib .
 cd ..
 ```
 

@@ -164,6 +164,11 @@ build_abi() {
 
     echo "--> Compiling Go backend for $abi (GOARCH=$goarch, CC=$(basename "$cc_compiler"))..."
 
+    local ldflags="-s -w"
+    if [ "$abi" = "arm64-v8a" ] || [ "$abi" = "x86_64" ]; then
+        ldflags="-s -w -extldflags=-Wl,-z,max-page-size=16384"
+    fi
+
     (
         cd "$GO_BACKEND_DIR"
         export CGO_ENABLED=1
@@ -172,8 +177,10 @@ build_abi() {
         [ -n "$goarm" ] && export GOARM="$goarm"
         export CC="$cc_compiler"
 
-        go build -ldflags="-s -w" -buildmode=c-shared -o "$output_file" .
+        go build -trimpath -ldflags="$ldflags" -buildmode=c-shared -o "$output_file" .
     )
+
+    rm -f "$target_dir/librclone_wrapper.h"
 
     if [ -x "$llvm_bin/llvm-strip" ]; then
         "$llvm_bin/llvm-strip" --strip-unneeded "$output_file"

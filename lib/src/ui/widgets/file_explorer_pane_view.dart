@@ -181,7 +181,11 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
     final currentRemote = state.currentRemote ?? '';
     if (items.isEmpty || currentRemote.isEmpty) return;
 
-    ref.read(clipboardProvider.notifier).copyAll(items, currentRemote);
+    ref.read(clipboardProvider.notifier).copyAll(
+          items,
+          currentRemote,
+          currentPath: state.currentPath,
+        );
     ref.read(widget.provider.notifier).clearSelection();
 
     ScaffoldMessenger.of(context).showSnackBar(
@@ -201,7 +205,11 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
     final currentRemote = state.currentRemote ?? '';
     if (items.isEmpty || currentRemote.isEmpty) return;
 
-    ref.read(clipboardProvider.notifier).cutAll(items, currentRemote);
+    ref.read(clipboardProvider.notifier).cutAll(
+          items,
+          currentRemote,
+          currentPath: state.currentPath,
+        );
     ref.read(widget.provider.notifier).clearSelection();
 
     ScaffoldMessenger.of(context).showSnackBar(
@@ -3065,12 +3073,20 @@ class _FileExplorerPaneViewState extends ConsumerState<FileExplorerPaneView> {
               );
         }
       case 'copy':
-        ref.read(clipboardProvider.notifier).copy(item, currentRemote);
+        ref.read(clipboardProvider.notifier).copy(
+              item,
+              currentRemote,
+              currentPath: ref.read(widget.provider).currentPath,
+            );
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(l10n.itemCopiedToClipboard(item.name))),
         );
       case 'cut':
-        ref.read(clipboardProvider.notifier).cut(item, currentRemote);
+        ref.read(clipboardProvider.notifier).cut(
+              item,
+              currentRemote,
+              currentPath: ref.read(widget.provider).currentPath,
+            );
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(l10n.itemCutToClipboard(item.name))),
         );

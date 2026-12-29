@@ -122,6 +122,20 @@ struct CtxGuard {
   }
 };
 
+void SecureZeroMemory(void* ptr, size_t len) {
+  if (ptr == nullptr || len == 0) return;
+  volatile unsigned char* p = static_cast<volatile unsigned char*>(ptr);
+  while (len-- > 0) {
+    *p++ = 0;
+  }
+}
+
+struct VectorWiper {
+  std::vector<uint8_t>& buf;
+  explicit VectorWiper(std::vector<uint8_t>& b) : buf(b) {}
+  ~VectorWiper() { SecureZeroMemory(buf.data(), buf.size()); }
+};
+
 void RespondError(FlMethodCall* call, const char* code, const char* message) {
   g_autoptr(FlMethodResponse) response =
       FL_METHOD_RESPONSE(fl_method_error_response_new(code, message, nullptr));
@@ -292,6 +306,7 @@ void HandleDecrypt(FlMethodCall* call, FlValue* args) {
   }
 
   std::vector<uint8_t> plain(cipher_len + 16);
+  VectorWiper plain_wiper(plain);
   int out_len = 0;
   size_t plain_len = 0;
   if (cipher_len > 0) {

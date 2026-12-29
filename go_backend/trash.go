@@ -268,7 +268,7 @@ func RestoreTrashItemInternal(remote, itemID, originalPath string) Response {
 		err = fmt.Errorf("restoring individual deleted files is not supported for %s; open Trash in browser instead", remoteType)
 	case "local":
 		if isLinuxLocalTrashSupported() {
-			err = restoreLocalOSTrashItem(trimmedID)
+			err = restoreLocalOSTrashItem(mem, baseRemote, trimmedID, originalPath)
 		} else {
 			err = restoreManagedTrashItem(ctx, baseRemote, trimmedID)
 		}
@@ -343,7 +343,7 @@ func DeleteTrashItemInternal(remote, itemID string) Response {
 		err = fmt.Errorf("permanent deletion of individual deleted files is not supported for %s", remoteType)
 	case "local":
 		if isLinuxLocalTrashSupported() {
-			err = deleteLocalOSTrashItem(trimmedID)
+			err = deleteLocalOSTrashItem(mem, baseRemote, trimmedID)
 		} else {
 			err = deleteManagedTrashItem(ctx, baseRemote, trimmedID)
 		}
@@ -415,7 +415,7 @@ func EmptyTrashInternal(remote string) Response {
 		err = emptyViaRcloneCleanUp(ctx, baseRemote)
 	case "local":
 		if isLinuxLocalTrashSupported() {
-			err = emptyLocalOSTrash()
+			err = emptyLocalOSTrash(mem, baseRemote)
 		} else {
 			err = emptyManagedTrash(ctx, baseRemote)
 		}

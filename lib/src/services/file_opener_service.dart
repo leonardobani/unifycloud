@@ -114,6 +114,32 @@ String resolveRemoteItemPath(String itemPath, [String? currentPath]) {
   return '$cleanCurrent/$cleanItem';
 }
 
+/// Returns `true` when copying/moving a directory [srcPath] on [srcRemote]
+/// into [dstPath] on [dstRemote] would place the folder inside itself or one
+/// of its own descendants.
+bool isCyclicFolderTransfer({
+  required String srcRemote,
+  required String srcPath,
+  required bool isDir,
+  required String dstRemote,
+  required String dstPath,
+}) {
+  if (!isDir) return false;
+  if (srcRemote.trim() != dstRemote.trim()) return false;
+  final normSrc = p.posix
+      .normalize(srcPath.replaceAll(r'\', '/').replaceAll(_leadingSlashRegex, ''))
+      .replaceAll(_trailingSlashRegex, '');
+  final normDst = p.posix
+      .normalize(dstPath.replaceAll(r'\', '/').replaceAll(_leadingSlashRegex, ''))
+      .replaceAll(_trailingSlashRegex, '');
+  if (normSrc.isEmpty || normSrc == '.') return false;
+  if (normDst.isEmpty || normDst == '.') return false;
+  if (normDst == normSrc || normDst.startsWith('$normSrc/')) {
+    return true;
+  }
+  return false;
+}
+
 /// Extracts a safe single filename from a remote path or item name, preventing
 /// path traversal (`../`), null bytes, or directory escape.
 String sanitizeLocalFileName(String rawName, {String fallback = 'file'}) {
@@ -272,10 +298,31 @@ class FileOpenerService {
   }
 
   static Future<Directory> _defaultVaultTempDir() async {
-    if (Platform.isLinux ||
-        Platform.isMacOS ||
-        Platform.isWindows ||
-        Platform.environment.containsKey('FLUTTER_TEST')) {
+    if (Platform.environment.containsKey('FLUTTER_TEST')) {
+      return Directory.systemTemp;
+    }
+    if (Platform.isLinux) {
+      final runtimeDir = Platform.environment['XDG_RUNTIME_DIR']?.trim() ?? '';
+      if (runtimeDir.isNotEmpty) {
+        final type = FileSystemEntity.typeSync(runtimeDir, followLinks: false);
+        if (type == FileSystemEntityType.directory) {
+          return Directory(runtimeDir);
+        }
+      }
+      final xdgCache = Platform.environment['XDG_CACHE_HOME']?.trim() ?? '';
+      if (xdgCache.isNotEmpty &&
+          FileSystemEntity.typeSync(xdgCache, followLinks: false) ==
+              FileSystemEntityType.directory) {
+        return Directory(xdgCache);
+      }
+      final home = Platform.environment['HOME']?.trim() ?? '';
+      if (home.isNotEmpty) {
+        final cacheDir = Directory(p.join(home, '.cache'));
+        if (FileSystemEntity.typeSync(cacheDir.path, followLinks: false) ==
+            FileSystemEntityType.directory) {
+          return cacheDir;
+        }
+      }
       return Directory.systemTemp;
     }
     return getTemporaryDirectory();
@@ -285,6 +332,15 @@ class FileOpenerService {
     if (Platform.isLinux || Platform.isMacOS || Platform.isAndroid) {
       try {
         await Process.run('chmod', ['700', dir.path])
+            .timeout(const Duration(seconds: 2));
+      } catch (_) {}
+    }
+  }
+
+  static Future<void> _restrictPosixFilePermissions(File file) async {
+    if (Platform.isLinux || Platform.isMacOS || Platform.isAndroid) {
+      try {
+        await Process.run('chmod', ['600', file.path])
             .timeout(const Duration(seconds: 2));
       } catch (_) {}
     }
@@ -635,11 +691,15 @@ class FileOpenerService {
         isVault ? vaultCacheFolderName : regularCacheFolderName;
 
     final rootDir = Directory(p.join(baseDir.path, rootFolder));
-    if (!rootDir.existsSync()) {
+    final rootType = FileSystemEntity.typeSync(rootDir.path, followLinks: false);
+    if (rootType == FileSystemEntityType.link) {
+      throw StateError('Refusing symlinked preview cache directory: ${rootDir.path}');
+    }
+    if (rootType == FileSystemEntityType.notFound) {
       rootDir.createSync(recursive: true);
-      if (isVault) {
-        unawaited(_restrictPosixDirectoryPermissions(rootDir));
-      }
+    }
+    if (isVault) {
+      await _restrictPosixDirectoryPermissions(rootDir);
     }
 
     final sanitizedRemote =
@@ -654,6 +714,9 @@ class FileOpenerService {
     );
     if (!previewDir.existsSync()) {
       previewDir.createSync(recursive: true);
+    }
+    if (isVault) {
+      await _restrictPosixDirectoryPermissions(previewDir);
     }
 
     final safeName = sanitizeLocalFileName(item.name, fallback: 'preview_file');
@@ -742,11 +805,17 @@ class FileOpenerService {
 
     final mountRoot = _resolveLocalMountRoot(remote);
     if (mountRoot != null) {
+      final normRoot = p.normalize(mountRoot);
       final rel = item.path.replaceAll(_leadingSlashRegex, '');
-      final mountedCandidate = _joinMountRelativePath(mountRoot, rel);
+      final mountedCandidate = p.normalize(_joinMountRelativePath(normRoot, rel));
+      if (!p.equals(normRoot, mountedCandidate) &&
+          !p.isWithin(normRoot, mountedCandidate)) {
+        return null;
+      }
       if (await File(mountedCandidate).exists()) {
         return mountedCandidate;
       }
+      return null;
     }
     if (await File(item.path).exists()) {
       return item.path;
@@ -782,15 +851,21 @@ class FileOpenerService {
     String? localPath;
     final mountRoot = _resolveLocalMountRoot(remote);
     if (mountRoot != null) {
+      final normRoot = p.normalize(mountRoot);
       final rel = item.path.replaceAll(_leadingSlashRegex, '');
-      final mountedCandidate = _joinMountRelativePath(mountRoot, rel);
-      if (File(mountedCandidate).existsSync()) {
-        localPath = mountedCandidate;
+      final mountedCandidate = p.normalize(_joinMountRelativePath(normRoot, rel));
+      if (!p.equals(normRoot, mountedCandidate) &&
+          !p.isWithin(normRoot, mountedCandidate)) {
+        return null;
       }
+      if (File(mountedCandidate).existsSync()) {
+        return mountedCandidate;
+      }
+      return null;
     }
-    if (localPath == null && File(item.path).existsSync()) {
+    if (File(item.path).existsSync()) {
       localPath = item.path;
-    } else if (localPath == null && (Platform.isLinux || Platform.isMacOS)) {
+    } else if (Platform.isLinux || Platform.isMacOS) {
       if (File('/${item.path}').existsSync()) {
         localPath = '/${item.path}';
       }
@@ -1245,7 +1320,7 @@ class FileOpenerService {
     required String fullSrcPath,
     required File cachedFile,
   }) async {
-    return _pollPreviewTransfer(
+    final ok = await _pollPreviewTransfer(
       token: token,
       cachedFile: cachedFile,
       startJob: () => rcloneService.startTransfer(
@@ -1255,6 +1330,10 @@ class FileOpenerService {
         dstPath: cachedFile.path,
       ),
     );
+    if (ok && _isCryptRemote(remote)) {
+      await _restrictPosixFilePermissions(cachedFile);
+    }
+    return ok;
   }
 
   Future<bool> _downloadSharedToPreviewCache({
@@ -2060,7 +2139,9 @@ class FileOpenerService {
         completer.complete(null);
         return null;
       }
-      if (!isVault) {
+      if (isVault) {
+        await _restrictPosixFilePermissions(cachedFile);
+      } else {
         try {
           await cachedFile.setLastModified(_clock());
         } catch (_) {}
@@ -2219,7 +2300,9 @@ class FileOpenerService {
       if (token.cancelled) return;
 
       // Update mtime on hit/write so LRU size eviction keeps recently opened previews.
-      if (!isVault) {
+      if (isVault) {
+        await _restrictPosixFilePermissions(cachedFile);
+      } else {
         try {
           await cachedFile.setLastModified(_clock());
         } catch (_) {}

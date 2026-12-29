@@ -10,8 +10,17 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 )
+
+func isDirOwnedByCurrentUser(fi os.FileInfo) bool {
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok || st == nil {
+		return true
+	}
+	return int(st.Uid) == os.Getuid()
+}
 
 func isLinuxLocalTrashSupported() bool {
 	return true
@@ -62,15 +71,63 @@ func encodeTrashInfoPath(absPath string) string {
 	return strings.Join(parts, "/")
 }
 
+func resolveLocalTrashRootFilter(mem *MemoryStorage, remote string) string {
+	if mem == nil || strings.TrimSpace(remote) == "" {
+		return ""
+	}
+	if r, ok := mem.GetValue(remote, "root"); ok {
+		clean := filepath.Clean(strings.TrimSpace(r))
+		if clean != "" && clean != "." && clean != "/" {
+			return clean
+		}
+	}
+	return ""
+}
+
+func resolveExistingAncestors(absPath string) string {
+	cur := filepath.Clean(absPath)
+	var tail []string
+	for {
+		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
+			for i := len(tail) - 1; i >= 0; i-- {
+				resolved = filepath.Join(resolved, tail[i])
+			}
+			return filepath.Clean(resolved)
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return filepath.Clean(absPath)
+		}
+		tail = append(tail, filepath.Base(cur))
+		cur = parent
+	}
+}
+
+func isPathWithinRoot(candPath, rootFilter string) bool {
+	if rootFilter == "" {
+		return true
+	}
+	if !filepath.IsAbs(candPath) || strings.ContainsRune(candPath, '\x00') {
+		return false
+	}
+	cleanRoot := resolveExistingAncestors(rootFilter)
+	cleanCand := resolveExistingAncestors(candPath)
+	if cleanCand == cleanRoot {
+		return true
+	}
+	return strings.HasPrefix(cleanCand, cleanRoot+string(filepath.Separator))
+}
+
 func parseTrashInfoFile(raw []byte) (origPath string, deletionTime string, err error) {
 	inSection := false
-	for _, line := range strings.Split(string(raw), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
+	for _, rawLine := range strings.Split(string(raw), "\n") {
+		line := strings.TrimRight(rawLine, "\r\n")
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
 			continue
 		}
-		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
-			inSection = (line == "[Trash Info]")
+		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
+			inSection = (trimmed == "[Trash Info]")
 			continue
 		}
 		if !inSection {
@@ -84,9 +141,9 @@ func parseTrashInfoFile(raw []byte) (origPath string, deletionTime string, err e
 			} else {
 				origPath = escaped
 			}
-		} else if strings.HasPrefix(line, "DeletionDate=") {
-			rawDate := strings.TrimPrefix(line, "DeletionDate=")
-			if t, pErr := time.Parse("2006-01-02T15:04:05", rawDate); pErr == nil {
+		} else if strings.HasPrefix(trimmed, "DeletionDate=") {
+			rawDate := strings.TrimPrefix(trimmed, "DeletionDate=")
+			if t, pErr := time.ParseInLocation("2006-01-02T15:04:05", rawDate, time.Local); pErr == nil {
 				deletionTime = t.UTC().Format(time.RFC3339)
 			} else if t, pErr := time.Parse(time.RFC3339, rawDate); pErr == nil {
 				deletionTime = t.UTC().Format(time.RFC3339)
@@ -228,15 +285,7 @@ func listLocalOSTrashItems(mem *MemoryStorage, remote string) (TrashListResponse
 		return TrashListResponse{}, err
 	}
 
-	rootFilter := ""
-	if mem != nil {
-		if r, ok := mem.GetValue(remote, "root"); ok {
-			clean := filepath.Clean(strings.TrimSpace(r))
-			if clean != "" && clean != "." && clean != "/" {
-				rootFilter = clean
-			}
-		}
-	}
+	rootFilter := resolveLocalTrashRootFilter(mem, remote)
 
 	items := make([]TrashItem, 0, len(entries))
 	for _, entry := range entries {
@@ -259,7 +308,7 @@ func listLocalOSTrashItems(mem *MemoryStorage, remote string) (TrashListResponse
 		if parseErr != nil {
 			continue
 		}
-		if rootFilter != "" && !strings.HasPrefix(filepath.Clean(origPath), rootFilter+string(filepath.Separator)) && filepath.Clean(origPath) != rootFilter {
+		if rootFilter != "" && !isPathWithinRoot(origPath, rootFilter) {
 			continue
 		}
 		filePath := filepath.Join(filesDir, trashID)
@@ -294,7 +343,7 @@ func listLocalOSTrashItems(mem *MemoryStorage, remote string) (TrashListResponse
 	}, nil
 }
 
-func restoreLocalOSTrashItem(itemID string) error {
+func restoreLocalOSTrashItem(mem *MemoryStorage, remote, itemID, originalPathOverride string) error {
 	if !isValidTrashEntryID(itemID) {
 		return fmt.Errorf("invalid local trash item ID")
 	}
@@ -312,13 +361,32 @@ func restoreLocalOSTrashItem(itemID string) error {
 	if err != nil {
 		return err
 	}
+	if origPath == "" || strings.ContainsRune(origPath, '\x00') || !filepath.IsAbs(origPath) {
+		return fmt.Errorf("invalid restore path in .trashinfo: must be an absolute path")
+	}
+	if override := strings.TrimSpace(originalPathOverride); override != "" {
+		if strings.ContainsRune(override, '\x00') || !filepath.IsAbs(override) {
+			return fmt.Errorf("invalid restore path override")
+		}
+		if filepath.Clean(override) != filepath.Clean(origPath) {
+			return fmt.Errorf("restore path does not match .trashinfo metadata")
+		}
+	}
+	rootFilter := resolveLocalTrashRootFilter(mem, remote)
+	if rootFilter != "" && !isPathWithinRoot(origPath, rootFilter) {
+		return fmt.Errorf("refusing to restore trash item outside remote root %q", rootFilter)
+	}
 	target := filepath.Clean(origPath)
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return err
 	}
+	if rootFilter != "" && !isPathWithinRoot(target, rootFilter) {
+		return fmt.Errorf("refusing to restore trash item through symlink outside remote root %q", rootFilter)
+	}
 	if _, statErr := os.Lstat(target); statErr == nil {
 		ext := filepath.Ext(target)
 		stem := strings.TrimSuffix(target, ext)
+		found := false
 		for i := 1; i < 1000; i++ {
 			suffix := " (restored)"
 			if i > 1 {
@@ -327,8 +395,12 @@ func restoreLocalOSTrashItem(itemID string) error {
 			candidate := stem + suffix + ext
 			if _, cErr := os.Lstat(candidate); os.IsNotExist(cErr) {
 				target = candidate
+				found = true
 				break
 			}
+		}
+		if !found {
+			return fmt.Errorf("cannot restore %q: too many destination name collisions", filepath.Base(origPath))
 		}
 	}
 	if err := moveLocalPathCrossDevice(srcPath, target); err != nil {
@@ -338,7 +410,7 @@ func restoreLocalOSTrashItem(itemID string) error {
 	return nil
 }
 
-func deleteLocalOSTrashItem(itemID string) error {
+func deleteLocalOSTrashItem(mem *MemoryStorage, remote, itemID string) error {
 	if !isValidTrashEntryID(itemID) {
 		return fmt.Errorf("invalid local trash item ID")
 	}
@@ -346,19 +418,65 @@ func deleteLocalOSTrashItem(itemID string) error {
 	if err != nil {
 		return err
 	}
+	infoPath := filepath.Join(infoDir, itemID+".trashinfo")
+	rootFilter := resolveLocalTrashRootFilter(mem, remote)
+	if rootFilter != "" {
+		rawInfo, rErr := os.ReadFile(infoPath)
+		if rErr != nil {
+			return fmt.Errorf("trash item metadata not found: %w", rErr)
+		}
+		origPath, _, pErr := parseTrashInfoFile(rawInfo)
+		if pErr != nil || !isPathWithinRoot(origPath, rootFilter) {
+			return fmt.Errorf("refusing to delete trash item outside remote root %q", rootFilter)
+		}
+	}
 	if err := os.RemoveAll(filepath.Join(filesDir, itemID)); err != nil {
 		return err
 	}
-	_ = os.Remove(filepath.Join(infoDir, itemID+".trashinfo"))
+	_ = os.Remove(infoPath)
 	return nil
 }
 
-func emptyLocalOSTrash() error {
+func emptyLocalOSTrash(mem *MemoryStorage, remote string) error {
 	filesDir, infoDir, err := ensureLinuxTrashSubdirs()
 	if err != nil {
 		return err
 	}
+	rootFilter := resolveLocalTrashRootFilter(mem, remote)
 	var firstErr error
+	if rootFilter != "" {
+		entries, rErr := os.ReadDir(infoDir)
+		if rErr != nil {
+			return rErr
+		}
+		for _, entry := range entries {
+			infoName := entry.Name()
+			if entry.IsDir() || !strings.HasSuffix(infoName, ".trashinfo") {
+				continue
+			}
+			trashID := strings.TrimSuffix(infoName, ".trashinfo")
+			if !isValidTrashEntryID(trashID) {
+				continue
+			}
+			infoPath := filepath.Join(infoDir, infoName)
+			rawInfo, readErr := os.ReadFile(infoPath)
+			if readErr != nil {
+				continue
+			}
+			origPath, _, parseErr := parseTrashInfoFile(rawInfo)
+			if parseErr != nil || origPath == "" || !isPathWithinRoot(origPath, rootFilter) {
+				continue
+			}
+			if rmErr := os.RemoveAll(filepath.Join(filesDir, trashID)); rmErr != nil && firstErr == nil {
+				firstErr = rmErr
+			}
+			if rmErr := os.Remove(infoPath); rmErr != nil && !os.IsNotExist(rmErr) && firstErr == nil {
+				firstErr = rmErr
+			}
+		}
+		return firstErr
+	}
+
 	if entries, rErr := os.ReadDir(filesDir); rErr == nil {
 		for _, e := range entries {
 			if err := os.RemoveAll(filepath.Join(filesDir, e.Name())); err != nil && firstErr == nil {

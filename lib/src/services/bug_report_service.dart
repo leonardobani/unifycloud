@@ -39,16 +39,16 @@ class BugReportService {
       'https://gitlab.com/unifycloud-app/unifycloud/-/issues/new';
 
   static final RegExp _jsonSecretPattern = RegExp(
-    r'''"(access_token|refresh_token|id_token|client_secret|password|password2|pass|salt|secret_access_key|secret_key|access_key_id|private_key|key_pem|key_file_pass|cookie|authorization|sas_url|token)"\s*:\s*("([^"\\]|\\.)*"|\{[^}]*\})''',
+    r'''"(access_token|refresh_token|id_token|client_secret|password|password2|pass|salt|secret_access_key|secret_key|access_key_id|private_key|key_pem|key_file_pass|cookie|set-cookie|authorization|x-goog-drive-resource-keys|x-auth-token|api_key|apikey|sas_url|token)"\s*:\s*("([^"\\]|\\.)*"|\{[^}]*\})''',
     caseSensitive: false,
   );
   static final RegExp _iniSecretPattern = RegExp(
-    r'^(\s*(?:token|pass|password|password2|salt|client_secret|secret_access_key|secret_key|access_key_id|private_key|key_pem|key_file_pass|cookie|authorization|sas_url)\s*=\s*)(.+)$',
+    r'^(\s*(?:token|pass|password|password2|salt|client_secret|secret_access_key|secret_key|access_key_id|private_key|key_pem|key_file_pass|cookie|set-cookie|authorization|x-goog-drive-resource-keys|x-auth-token|api_key|apikey|sas_url)\s*=\s*)(.+)$',
     caseSensitive: false,
     multiLine: true,
   );
   static final RegExp _inlineSecretPattern = RegExp(
-    r'(\b(?:token|pass|password|password2|salt|client_secret|secret_access_key|secret_key|access_key_id|private_key|key_pem|key_file_pass|cookie|authorization|sas_url)\s*[=:]\s*)(?!(?:Bearer|Basic)\s+\[REDACTED\])([^\s,;&]+)',
+    r'(\b(?:token|pass|password|password2|salt|client_secret|secret_access_key|secret_key|access_key_id|private_key|key_pem|key_file_pass|cookie|set-cookie|authorization|x-goog-drive-resource-keys|x-auth-token|api_key|apikey|sas_url)\s*[=:]\s*)(?!(?:Bearer|Basic)\s+\[REDACTED\])([^\s,;&]+)',
     caseSensitive: false,
   );
   static final RegExp _bearerPattern = RegExp(
@@ -64,11 +64,11 @@ class BugReportService {
     caseSensitive: false,
   );
   static final RegExp _querySecretPattern = RegExp(
-    r'([?&](?:access_token|refresh_token|client_secret|code|password|sig|signature|token)=)([^&\s]+)',
+    r'([?&](?:access_token|refresh_token|client_secret|api_key|apikey|code|password|sig|signature|token)=)([^&\s]+)',
     caseSensitive: false,
   );
   static final RegExp _unixHomePathPattern = RegExp(
-    r'(/(?:home|Users)/)([^/\s:,"' "'" r')]+)',
+    r'(/(?:var/home|home|Users)/)([^/\s:,"' "'" r')]+)',
   );
   static final RegExp _windowsHomePathPattern = RegExp(
     r'([A-Za-z]:\\Users\\)([^\\\s:,"' "'" r')]+)',

@@ -27,6 +27,9 @@ class ListDirectoryPriority {
 
 const String _opListDir = 'listDir';
 const String _opGetRemoteAbout = 'getRemoteAbout';
+const String _opListSupportedBackends = 'listSupportedBackends';
+const String _opGetTransferProgress = 'getTransferProgress';
+const String _opGetAllTransfers = 'getAllTransfers';
 const String _opCopyFile = 'copyFile';
 const String _opMoveItem = 'moveItem';
 const String _opDeleteFile = 'deleteFile';
@@ -76,6 +79,9 @@ void _ffiWorkerMain(SendPort mainPort) {
             path: args[1]! as String,
           ),
         _opGetRemoteAbout => worker._getRemoteAboutInternal(args[0]! as String),
+        _opListSupportedBackends => worker._listSupportedBackendsInternal(),
+        _opGetTransferProgress => worker._getTransferProgressInternal(args[0]! as String),
+        _opGetAllTransfers => worker._getAllTransfersInternal(),
         _opCopyFile => () {
             worker._copyFileInternal(
               srcRemote: args[0]! as String,
@@ -478,6 +484,15 @@ class _FfiWorkerPool {
     }
   }
 
+  void shutdownIdleWorkers() {
+    for (final worker in List<_FfiWorker>.from(_workers)) {
+      if (!worker.busy) {
+        _workers.remove(worker);
+        worker.shutdown();
+      }
+    }
+  }
+
   void dispose() {
     _disposed = true;
     for (final worker in List<_FfiWorker>.from(_workers)) {
@@ -752,6 +767,17 @@ class RcloneService {
     final cached = _cachedBackends;
     if (cached != null) return cached;
 
+    final result = _isCustomDylib
+        ? _listSupportedBackendsInternal()
+        : await _pool.enqueue<List<RcloneBackendInfo>>(
+            op: _opListSupportedBackends,
+            args: const [],
+          );
+    _cachedBackends = result;
+    return result;
+  }
+
+  List<RcloneBackendInfo> _listSupportedBackendsInternal() {
     final raw = _invokeAndFree(() => _bindings.ListSupportedBackends());
     final response = RcloneResponse.fromJson(raw, (data) {
       final list = data as List<dynamic>;
@@ -764,9 +790,7 @@ class RcloneService {
     if (!response.success) {
       throw Exception('ListSupportedBackends failed: ${response.error}');
     }
-    final result = response.data ?? const <RcloneBackendInfo>[];
-    _cachedBackends = result;
-    return result;
+    return response.data ?? const <RcloneBackendInfo>[];
   }
 
   /// Gets storage quota and usage information for [remote].
@@ -1162,6 +1186,17 @@ class RcloneService {
 
   /// Returns the live progress of a specific transfer job by [jobId].
   Future<TransferJob?> getTransferProgress(String jobId) async {
+    if (_isCustomDylib) {
+      return _getTransferProgressInternal(jobId);
+    }
+    return _pool.enqueue<TransferJob?>(
+      op: _opGetTransferProgress,
+      args: [jobId],
+      priority: ListDirectoryPriority.prefetch,
+    );
+  }
+
+  TransferJob? _getTransferProgressInternal(String jobId) {
     return using((Arena arena) {
       final cJobId = jobId.toNativeUtf8(allocator: arena).cast<ffi.Char>();
       final raw = _invokeAndFree(
@@ -1182,6 +1217,17 @@ class RcloneService {
 
   /// Returns a snapshot of all active, queued, and recent transfers.
   Future<List<TransferJob>> getAllTransfers() async {
+    if (_isCustomDylib) {
+      return _getAllTransfersInternal();
+    }
+    return _pool.enqueue<List<TransferJob>>(
+      op: _opGetAllTransfers,
+      args: const [],
+      priority: ListDirectoryPriority.prefetch,
+    );
+  }
+
+  List<TransferJob> _getAllTransfersInternal() {
     return using((Arena arena) {
       final cEmpty = ''.toNativeUtf8(allocator: arena).cast<ffi.Char>();
       final raw = _invokeAndFree(
@@ -1837,6 +1883,24 @@ class RcloneService {
     final response = RcloneResponse.fromJson(raw, (data) => data);
     if (!response.success) {
       throw Exception('SetManagedTrashEnabled failed: ${response.error}');
+    }
+  }
+
+  /// Immediately shuts down idle background FFI worker isolates without
+  /// interrupting active requests.
+  void shutdownIdleWorkers() {
+    _pool.shutdownIdleWorkers();
+  }
+
+  /// Flushes idle Go/rclone caches and returns freed heap pages to the OS.
+  ///
+  /// Safe to call while transfers/searches are active: Go preserves active job
+  /// caches and still runs `runtime.GC()` + `debug.FreeOSMemory()`.
+  Future<void> trimMemory({bool aggressive = false}) async {
+    try {
+      _invokeAndFree(() => _bindings.TrimMemory(aggressive ? 1 : 0));
+    } catch (_) {
+      // Safe no-op on platforms with older prebuilt native libraries or test fakes.
     }
   }
 }

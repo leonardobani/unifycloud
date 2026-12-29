@@ -1611,7 +1611,8 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
       return;
     }
 
-    final normalizedSrc = DirectoryCacheService.normalizePath(item.path);
+    final canonicalSrc = resolveRemoteItemPath(item.path, state.currentPath);
+    final normalizedSrc = DirectoryCacheService.normalizePath(canonicalSrc);
     final dir = p.posix.dirname(normalizedSrc);
     final targetPath =
         (dir == '.' || dir == '/') ? validatedName : '$dir/$validatedName';
@@ -1620,14 +1621,14 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
     try {
       await _rcloneService.moveItem(
         remote: remote,
-        srcPath: item.path,
+        srcPath: canonicalSrc,
         dstPath: targetPath,
         isDir: item.isDir,
       );
       if (!ref.mounted) return;
       _cache.invalidateDirectory(remote, state.currentPath);
       if (item.isDir) {
-        _cache.invalidateSubtree(remote, item.path);
+        _cache.invalidateSubtree(remote, canonicalSrc);
         _cache.invalidateSubtree(remote, targetPath);
       }
       await refresh();
@@ -1660,6 +1661,17 @@ class FileExplorerNotifier extends Notifier<FileExplorerState> {
     for (final item in items) {
       final src = resolveRemoteItemPath(item.path, state.currentPath);
       final dst = dstPath.isEmpty ? item.name : '$dstPath/${item.name}';
+      if (isCyclicFolderTransfer(
+        srcRemote: remote,
+        srcPath: src,
+        isDir: item.isDir,
+        dstRemote: dstRemote,
+        dstPath: dst,
+      )) {
+        throw ArgumentError(
+          'Cannot ${isMove ? 'move' : 'copy'} folder "${item.name}" into itself or a subfolder.',
+        );
+      }
       final job = await ref.read(transferProvider.notifier).startTransfer(
             srcRemote: remote,
             srcPath: src,

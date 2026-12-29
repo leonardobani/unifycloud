@@ -518,7 +518,7 @@ func resolveOneDriveLink(
 		}
 
 		// Fallback for onedrive.live.com/?cid=...&id=... links when /shares/u!... isn't accepted.
-		if queryCID != "" && queryItemID != "" {
+		if queryCID != "" && queryItemID != "" && isValidCloudResourceID(queryCID) && isValidCloudResourceID(queryItemID) {
 			if fbItem, _, fbErr := fetchOneDriveDirectItem(ctx, mem, remote, queryCID, queryItemID, rawURL); fbErr == nil && fbItem != nil {
 				return ResolveCloudLinkResult{
 					Provider: "onedrive",
@@ -716,6 +716,9 @@ func fetchOneDriveDirectItem(
 	mem *MemoryStorage,
 	remote, driveID, itemID, fallbackWebURL string,
 ) (*SharedItem, int, error) {
+	if !isValidCloudResourceID(driveID) || !isValidCloudResourceID(itemID) {
+		return nil, http.StatusBadRequest, fmt.Errorf("invalid OneDrive drive or item ID")
+	}
 	client, err := buildOAuthRemoteClient(ctx, remote, mem, "onedrive", cloudLinkResolveTimeout)
 	if err != nil {
 		return nil, 0, err

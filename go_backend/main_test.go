@@ -1106,8 +1106,10 @@ func TestGetRemoteAboutAndMakeFsTargetInternal(t *testing.T) {
 	if got := makeFsTarget("local_about", "sub/dir"); got != "local_about:"+strings.TrimSuffix(tmpDir, "/")+"/sub/dir" {
 		t.Errorf("makeFsTarget custom root sub = %q", got)
 	}
-	if got := makeFsTarget("local_about", "/storage/emulated/0/DCIM"); got != "local_about:/storage/emulated/0/DCIM" {
-		t.Errorf("makeFsTarget /storage prefix = %q", got)
+	// Hardened behavior: explicit root on non-Android MUST contain /storage paths inside tmpDir.
+	wantContained := "local_about:" + strings.TrimSuffix(tmpDir, "/") + "/storage/emulated/0/DCIM"
+	if got := makeFsTarget("local_about", "/storage/emulated/0/DCIM"); got != wantContained {
+		t.Errorf("makeFsTarget /storage prefix = %q; want %q", got, wantContained)
 	}
 }
 
@@ -2119,6 +2121,55 @@ func TestResolveRemoteFsAndRelPath_WindowsDriveNormalization(t *testing.T) {
 	_, _, otherDriveTarget, _ := resolveRemoteFsAndRelPath(context.Background(), "win_c_test", `D:\Other\file.txt`)
 	if !strings.HasPrefix(otherDriveTarget, "win_c_test:C:/Data/") {
 		t.Errorf("unexpected target for other Windows drive: %q", otherDriveTarget)
+	}
+}
+
+func TestTrimMemoryInternal(t *testing.T) {
+	InitRcloneInternal("")
+
+	// 1. Idle non-aggressive trim clears caches.
+	resp := TrimMemoryInternal(false)
+	if !resp.Success {
+		t.Fatalf("TrimMemoryInternal(false) failed: %s", resp.Error)
+	}
+	data, ok := resp.Data.(map[string]interface{})
+	if !ok {
+		t.Fatalf("expected map response data, got %T", resp.Data)
+	}
+	if data["busy"] != false || data["caches_cleared"] != true || data["aggressive"] != false {
+		t.Fatalf("unexpected idle non-aggressive result: %+v", data)
+	}
+
+	// 2. Idle aggressive trim also succeeds and clears auth/provider caches.
+	respAgg := TrimMemoryInternal(true)
+	if !respAgg.Success {
+		t.Fatalf("TrimMemoryInternal(true) failed: %s", respAgg.Error)
+	}
+	dataAgg := respAgg.Data.(map[string]interface{})
+	if dataAgg["busy"] != false || dataAgg["caches_cleared"] != true || dataAgg["aggressive"] != true {
+		t.Fatalf("unexpected idle aggressive result: %+v", dataAgg)
+	}
+
+	// 3. Active transfer protects caches while still running GC/FreeOSMemory.
+	globalTransferManager.mu.Lock()
+	globalTransferManager.jobs["trim_test_running"] = &TransferJob{
+		ID:     "trim_test_running",
+		Status: "running",
+	}
+	globalTransferManager.mu.Unlock()
+	defer func() {
+		globalTransferManager.mu.Lock()
+		delete(globalTransferManager.jobs, "trim_test_running")
+		globalTransferManager.mu.Unlock()
+	}()
+
+	respBusy := TrimMemoryInternal(true)
+	if !respBusy.Success {
+		t.Fatalf("TrimMemoryInternal(true) while busy failed: %s", respBusy.Error)
+	}
+	dataBusy := respBusy.Data.(map[string]interface{})
+	if dataBusy["busy"] != true || dataBusy["caches_cleared"] != false {
+		t.Fatalf("expected caches preserved while transfer active, got: %+v", dataBusy)
 	}
 }
 

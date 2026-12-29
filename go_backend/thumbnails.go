@@ -91,7 +91,7 @@ func (m *memoryConfigMapper) Set(key, value string) {
 	if m.mem == nil {
 		return
 	}
-	m.mem.SetValue(m.remote, key, value)
+	m.mem.SetValueIfSectionExists(m.remote, key, value)
 }
 
 func clampThumbnailSize(maxSize int) int {
@@ -124,8 +124,24 @@ func stripAuthOnCrossHostRedirect(req *http.Request, via []*http.Request) error 
 	return nil
 }
 
+var sharedPlainHTTPTransport = &http.Transport{
+	Proxy: http.ProxyFromEnvironment,
+	DialContext: (&net.Dialer{
+		Timeout:   15 * time.Second,
+		KeepAlive: 30 * time.Second,
+	}).DialContext,
+	ForceAttemptHTTP2:     true,
+	MaxIdleConns:          64,
+	MaxIdleConnsPerHost:   16,
+	IdleConnTimeout:       90 * time.Second,
+	TLSHandshakeTimeout:   10 * time.Second,
+	ResponseHeaderTimeout: 30 * time.Second,
+	ExpectContinueTimeout: 1 * time.Second,
+}
+
 func newPlainHTTPClient(timeout time.Duration) *http.Client {
 	return &http.Client{
+		Transport:     sharedPlainHTTPTransport,
 		Timeout:       timeout,
 		CheckRedirect: stripAuthOnCrossHostRedirect,
 	}
@@ -516,6 +532,9 @@ func fetchDriveThumbnail(ctx context.Context, mem *MemoryStorage, remote, filePa
 	if id == "" {
 		return ResponseSuccess(ThumbnailResult{Source: "unsupported"})
 	}
+	if !isValidCloudResourceID(id) {
+		return ResponseError(fmt.Errorf("invalid Google Drive file ID"))
+	}
 
 	client, err := buildOAuthThumbnailClient(ctx, remote, mem, "drive")
 	if err != nil {
@@ -697,17 +716,11 @@ func fetchOneDriveThumbnail(ctx context.Context, mem *MemoryStorage, remote, fil
 		driveID = itemID[:idx]
 		itemID = itemID[idx+1:]
 	}
+	if !isValidCloudResourceID(itemID) || (driveID != "" && !isValidCloudResourceID(driveID)) {
+		return ResponseError(fmt.Errorf("invalid OneDrive drive or item ID"))
+	}
 
-	region, _ := mem.GetValue(remote, "region")
-	region = strings.ToLower(strings.TrimSpace(region))
-	graphBase, ok := oneDriveGraphBase[region]
-	if !ok {
-		graphBase = oneDriveGraphBase["global"]
-	}
-	graphRoot := strings.TrimRight(graphBase, "/") + "/v1.0"
-	if tenantURL, ok := mem.GetValue(remote, "tenant_url"); ok && strings.TrimSpace(tenantURL) != "" {
-		graphRoot = strings.TrimRight(strings.TrimSpace(tenantURL), "/") + "/v2.0"
-	}
+	graphRoot := resolveOneDriveGraphRoot(mem, remote)
 
 	var itemBase string
 	if driveID != "" {

@@ -90,9 +90,13 @@ tasks.register("buildGoAndroid") {
     val goBackendDir = File(rootDir, "go_backend")
     val jniLibsDir = File(projectDir, "src/main/jniLibs")
     val arm64Lib = File(jniLibsDir, "arm64-v8a/librclone_wrapper.so")
+    val armv7Lib = File(jniLibsDir, "armeabi-v7a/librclone_wrapper.so")
+    val x64Lib = File(jniLibsDir, "x86_64/librclone_wrapper.so")
 
-    inputs.dir(goBackendDir)
-    outputs.file(arm64Lib)
+    inputs.files(project.fileTree(goBackendDir) {
+        include("*.go", "go.mod", "go.sum")
+    })
+    outputs.files(arm64Lib, armv7Lib, x64Lib)
 
     doLast {
         val script = if (org.gradle.internal.os.OperatingSystem.current().isWindows) {
@@ -111,8 +115,8 @@ tasks.register("buildGoAndroid") {
                 .redirectError(ProcessBuilder.Redirect.INHERIT)
                 .start()
             val exitCode = process.waitFor()
-            if (exitCode != 0 && !arm64Lib.exists()) {
-                println("WARNING: build_go_android exited with code $exitCode and no librclone_wrapper.so found in jniLibs.")
+            if (exitCode != 0) {
+                throw GradleException("build_go_android exited with code $exitCode")
             }
         }
     }

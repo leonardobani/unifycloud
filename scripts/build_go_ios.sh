@@ -135,9 +135,9 @@ if [ "$BUILD_SIMULATOR" = true ]; then
     echo "✓ Built iOS Simulator library: $OUTPUT_DIR/librclone_wrapper_sim.a"
 fi
 
-# Ensure header is accessible in Libraries/ (avoid overwriting freshly generated header)
-if [ ! -f "$OUTPUT_DIR/librclone_wrapper.h" ] && [ -f "$GO_BACKEND_DIR/librclone_wrapper.h" ]; then
-    cp "$GO_BACKEND_DIR/librclone_wrapper.h" "$OUTPUT_DIR/librclone_wrapper.h"
+# Always synchronize header into Libraries/
+if [ -f "$GO_BACKEND_DIR/librclone_wrapper.h" ]; then
+    cp -f "$GO_BACKEND_DIR/librclone_wrapper.h" "$OUTPUT_DIR/librclone_wrapper.h"
 fi
 
 echo "=== iOS Go compilation finished successfully! ==="
