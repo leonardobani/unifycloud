@@ -23,6 +23,9 @@
 .PARAMETER SkipInstaller
     Build the Flutter release and portable ZIP only, skipping Inno Setup compilation.
 
+.PARAMETER SkipGoBuild
+    Skip compiling Go CGO backend and reuse an existing prebuilt go_backend\librclone_wrapper.dll.
+
 .PARAMETER DartDefines
     Optional extra --dart-define arguments (e.g. @("UC_DRIVE_CLIENT_ID=...")).
 
@@ -38,6 +41,7 @@ param(
     [string]$BuildNumber,
     [switch]$RunGoTests,
     [switch]$SkipInstaller,
+    [switch]$SkipGoBuild,
     [string[]]$DartDefines = @()
 )
 
@@ -175,24 +179,33 @@ function Invoke-EnvironmentCheck {
         $allOk = $false
     }
 
-    # 2. Go
-    $goCmd = Get-Command "go" -ErrorAction SilentlyContinue
-    if ($goCmd) {
-        $goVer = (& go version 2>&1)
-        Write-Ok "Go found: $goVer"
+    # 2. Go & 3. MinGW-w64 GCC (skipped when reusing a prebuilt librclone_wrapper.dll)
+    if ($SkipGoBuild) {
+        if (Test-Path $GoDllPath) {
+            $dllSizeMb = [math]::Round((Get-Item $GoDllPath).Length / 1MB, 2)
+            Write-Ok "Using prebuilt librclone_wrapper.dll ($dllSizeMb MB) (-SkipGoBuild)"
+        } else {
+            Write-Fail "Prebuilt librclone_wrapper.dll not found at $GoDllPath (required with -SkipGoBuild)."
+            $allOk = $false
+        }
     } else {
-        Write-Fail "Go not found on PATH. Install Go 1.26+ (winget install GoLang.Go)."
-        $allOk = $false
-    }
+        $goCmd = Get-Command "go" -ErrorAction SilentlyContinue
+        if ($goCmd) {
+            $goVer = (& go version 2>&1)
+            Write-Ok "Go found: $goVer"
+        } else {
+            Write-Fail "Go not found on PATH. Install Go 1.26+ (winget install GoLang.Go)."
+            $allOk = $false
+        }
 
-    # 3. MinGW-w64 GCC (required by Go CGO on Windows)
-    $gccCmd = Get-Command "gcc" -ErrorAction SilentlyContinue
-    if ($gccCmd) {
-        $gccVer = (& gcc --version 2>&1 | Select-Object -First 1)
-        Write-Ok "MinGW-w64 GCC found: $gccVer ($($gccCmd.Source))"
-    } else {
-        Write-Fail "MinGW-w64 gcc not found on PATH (required for CGO librclone_wrapper.dll). Install via: winget install BrechtSanders.WinLibs.POSIX.UCRT"
-        $allOk = $false
+        $gccCmd = Get-Command "gcc" -ErrorAction SilentlyContinue
+        if ($gccCmd) {
+            $gccVer = (& gcc --version 2>&1 | Select-Object -First 1)
+            Write-Ok "MinGW-w64 GCC found: $gccVer ($($gccCmd.Source))"
+        } else {
+            Write-Fail "MinGW-w64 gcc not found on PATH (required for CGO librclone_wrapper.dll). Install via: winget install BrechtSanders.WinLibs.POSIX.UCRT"
+            $allOk = $false
+        }
     }
 
     # 4. Visual Studio C++ Build Tools + ATL
@@ -257,39 +270,48 @@ if ([string]::IsNullOrWhiteSpace($BuildNumber)) {
 Write-Step "Building UnifyCloud v$Version+$BuildNumber for Windows (x64)"
 
 # 1. Build Go CGO shared library (librclone_wrapper.dll)
-Write-Step "Step 1/5: Compiling Go Rclone backend (librclone_wrapper.dll)"
-Push-Location $GoBackendDir
-try {
-    $env:CGO_ENABLED = "1"
-    $env:GOOS = "windows"
-    $env:GOARCH = "amd64"
-    $env:CC = "gcc"
-
-    if ($RunGoTests) {
-        Write-Step "Running Go backend unit tests on Windows"
-        & go test ./...
-        if ($LASTEXITCODE -ne 0) {
-            throw "Go backend tests failed with exit code $LASTEXITCODE"
-        }
-        Write-Ok "Go backend tests passed"
-    }
-
-    if (Test-Path $GoDllPath) {
-        Remove-Item $GoDllPath -Force
-    }
-
-    & go build "-ldflags=-s -w" -buildmode=c-shared -o $GoDllPath .
-    if ($LASTEXITCODE -ne 0) {
-        throw "Go CGO build failed with exit code $LASTEXITCODE"
-    }
+if ($SkipGoBuild) {
+    Write-Step "Step 1/5: Verifying prebuilt Go Rclone backend (librclone_wrapper.dll)"
     if (-not (Test-Path $GoDllPath)) {
-        throw "Expected DLL not found at $GoDllPath"
+        throw "Prebuilt DLL not found at $GoDllPath (required with -SkipGoBuild)."
     }
-
     $dllSizeMb = [math]::Round((Get-Item $GoDllPath).Length / 1MB, 2)
-    Write-Ok "Built librclone_wrapper.dll ($dllSizeMb MB)"
-} finally {
-    Pop-Location
+    Write-Ok "Using prebuilt librclone_wrapper.dll ($dllSizeMb MB)"
+} else {
+    Write-Step "Step 1/5: Compiling Go Rclone backend (librclone_wrapper.dll)"
+    Push-Location $GoBackendDir
+    try {
+        $env:CGO_ENABLED = "1"
+        $env:GOOS = "windows"
+        $env:GOARCH = "amd64"
+        $env:CC = "gcc"
+
+        if ($RunGoTests) {
+            Write-Step "Running Go backend unit tests on Windows"
+            & go test ./...
+            if ($LASTEXITCODE -ne 0) {
+                throw "Go backend tests failed with exit code $LASTEXITCODE"
+            }
+            Write-Ok "Go backend tests passed"
+        }
+
+        if (Test-Path $GoDllPath) {
+            Remove-Item $GoDllPath -Force
+        }
+
+        & go build "-ldflags=-s -w" -buildmode=c-shared -o $GoDllPath .
+        if ($LASTEXITCODE -ne 0) {
+            throw "Go CGO build failed with exit code $LASTEXITCODE"
+        }
+        if (-not (Test-Path $GoDllPath)) {
+            throw "Expected DLL not found at $GoDllPath"
+        }
+
+        $dllSizeMb = [math]::Round((Get-Item $GoDllPath).Length / 1MB, 2)
+        Write-Ok "Built librclone_wrapper.dll ($dllSizeMb MB)"
+    } finally {
+        Pop-Location
+    }
 }
 
 # 2. Build Flutter Windows release bundle
@@ -370,11 +392,12 @@ if ($crtDir) {
 
 # Check if librclone_wrapper.dll dynamically links any MinGW runtime DLLs and bundle them if needed
 $objdump = Get-Command "objdump" -ErrorAction SilentlyContinue
-if ($objdump) {
+$gccCmd = Get-Command "gcc" -ErrorAction SilentlyContinue
+if ($objdump -and $gccCmd) {
     $imports = & objdump -p (Join-Path $ReleaseDir "librclone_wrapper.dll") 2>$null |
         Select-String "DLL Name:" |
         ForEach-Object { ($_ -split "DLL Name:")[1].Trim() }
-    $gccDir = Split-Path (Get-Command "gcc").Source -Parent
+    $gccDir = Split-Path $gccCmd.Source -Parent
     foreach ($imp in $imports) {
         if ($imp -match '^(libgcc|libwinpthread|libstdc\+\+)') {
             $mingwDll = Join-Path $gccDir $imp
