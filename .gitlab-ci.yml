@@ -38,6 +38,11 @@ stages:
   - release
   - deploy
 
+include:
+  - template: Jobs/SAST.gitlab-ci.yml
+  - template: Jobs/Dependency-Scanning.gitlab-ci.yml
+  - template: Jobs/Secret-Detection.gitlab-ci.yml
+
 variables:
   GO_VERSION: "1.26.8"
   ANDROID_COMPILE_SDK: "37.0"
@@ -52,6 +57,9 @@ variables:
   GRADLE_USER_HOME: "$CI_PROJECT_DIR/.ci-cache/gradle"
   GOPATH: "$CI_PROJECT_DIR/.ci-cache/go"
   GOCACHE: "$CI_PROJECT_DIR/.ci-cache/go-build"
+  SAST_EXCLUDED_PATHS: ".ci-cache,build,dist,android/app/src/main/jniLibs,packaging/flatpak/flathub/generated,lib/l10n"
+  DS_EXCLUDED_PATHS: ".ci-cache,build,dist,packaging/flatpak/flathub/generated"
+  SECRET_DETECTION_EXCLUDED_PATHS: ".ci-cache,build,dist,packaging/flatpak/flathub/generated"
 
 workflow:
   rules:
@@ -67,6 +75,7 @@ workflow:
   - export DEBIAN_FRONTEND=noninteractive
   - apt-get update -qq
   - apt-get install -y -qq --no-install-recommends ca-certificates curl git unzip xz-utils python3 build-essential ${EXTRA_APT_PACKAGES:-}
+  - rm -rf /var/lib/apt/lists/*
   - export FLUTTER_VERSION="$(tr -d '[:space:]' < .flutter-version)"
   - mkdir -p "$CI_PROJECT_DIR/.ci-cache/sdks" "$PUB_CACHE" "$GOPATH" "$GOCACHE"
   - |
@@ -237,12 +246,19 @@ flutter_analyze_and_test:
 build_android_release:
   stage: build
   image: ubuntu:24.04
+  tags:
+    - saas-linux-medium-amd64
   variables:
     EXTRA_APT_PACKAGES: "openjdk-17-jdk-headless"
   rules: *release_tag_rules
   cache:
     - *cache_flutter_sdks
-    - *cache_go
+    - key:
+        prefix: go-mod-only
+        files:
+          - go_backend/go.sum
+      paths:
+        - .ci-cache/go/pkg/mod/
     - *cache_android
   script:
     - *install_flutter_and_go
@@ -274,8 +290,10 @@ build_android_release:
       else
         echo "==> Android SDK components already cached."
       fi
-    # Adjust Gradle JVM memory and JDK path for GitLab Linux CI runners
+    # Adjust Gradle JVM memory/JDK path and skip redundant Gradle buildGoAndroid
+    # hook since CI already compiles all 3 Android ABIs with per-ABI GOCACHE cleanup.
     - sed -i -e '/org\.gradle\.java\.home/d' -e 's/-Xmx8G/-Xmx3G/' -e 's/-XX:MaxMetaspaceSize=4G/-XX:MaxMetaspaceSize=1G/' android/gradle.properties
+    - sed -i '/dependsOn("buildGoAndroid")/d' android/app/build.gradle.kts
     - *resolve_release_version
     - *collect_dart_defines
     # Configure Android release signing from protected CI/CD variables (never echoed)
@@ -320,7 +338,13 @@ build_android_release:
       EOF
       echo "==> Verified keystore alias '${ANDROID_KEY_ALIAS}' successfully."
     - flutter pub get
-    - bash scripts/build_go_android.sh
+    # Build each Android ABI with an ephemeral GOCACHE cleaned between ABIs so
+    # full-backend Rclone compiles never exhaust CI runner disk space.
+    - |
+      for abi in arm64-v8a armeabi-v7a x86_64; do
+        GOCACHE="/tmp/go-build-${abi}" bash scripts/build_go_android.sh --abi "$abi"
+        rm -rf "/tmp/go-build-${abi}"
+      done
     - mkdir -p dist
     - flutter build appbundle --release --no-pub --build-name="$VERSION" --build-number="$BUILD_NUMBER" ${DART_DEFINES[@]+"${DART_DEFINES[@]}"}
     - cp -f build/app/outputs/bundle/release/app-release.aab "dist/unifycloud-${VERSION}-android-playstore.aab"
