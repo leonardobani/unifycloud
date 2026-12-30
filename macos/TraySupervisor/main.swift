@@ -3,6 +3,10 @@ import Darwin
 import Foundation
 import Security
 
+// Bind POSIX flock(2) directly so Swift does not resolve Darwin.flock to C's `struct flock`.
+@_silgen_name("flock")
+private func sysFlock(_ fd: Int32, _ operation: Int32) -> Int32
+
 private let appId = "dev.leonardobani.unifycloud"
 private let uiBinaryName = "unifycloud-ui"
 private let bootSyncGraceMs: Int64 = 10 * 1000
@@ -424,7 +428,7 @@ private final class TraySupervisorDelegate: NSObject, NSApplicationDelegate, NSM
     let lockPath = cacheDir.appendingPathComponent("supervisor.lock").path
     let fd = Darwin.open(lockPath, O_CREAT | O_RDWR, 0o600)
     guard fd >= 0 else { return true }
-    if Darwin.flock(fd, LOCK_EX | LOCK_NB) != 0 {
+    if sysFlock(fd, LOCK_EX | LOCK_NB) != 0 {
       Darwin.close(fd)
       return false
     }
