@@ -38,11 +38,6 @@ stages:
   - release
   - deploy
 
-include:
-  - template: Jobs/SAST.gitlab-ci.yml
-  - template: Jobs/Dependency-Scanning.gitlab-ci.yml
-  - template: Jobs/Secret-Detection.gitlab-ci.yml
-
 variables:
   GO_VERSION: "1.26.8"
   ANDROID_COMPILE_SDK: "37.0"
@@ -57,8 +52,12 @@ variables:
   GRADLE_USER_HOME: "$CI_PROJECT_DIR/.ci-cache/gradle"
   GOPATH: "$CI_PROJECT_DIR/.ci-cache/go"
   GOCACHE: "$CI_PROJECT_DIR/.ci-cache/go-build"
+  # Scoped exclusions read by GitLab Security Scan Profiles (SAST, Dependency
+  # Scanning, Secret Detection). Exclude `android` from Dependency Scanning
+  # because Flutter's `android/settings.gradle.kts` requires a Flutter SDK and
+  # local.properties unavailable inside GitLab's standalone Gradle DS image.
   SAST_EXCLUDED_PATHS: ".ci-cache,build,dist,android/app/src/main/jniLibs,packaging/flatpak/flathub/generated,lib/l10n"
-  DS_EXCLUDED_PATHS: ".ci-cache,build,dist,packaging/flatpak/flathub/generated"
+  DS_EXCLUDED_PATHS: "android,.ci-cache,build,dist,packaging/flatpak/flathub/generated"
   SECRET_DETECTION_EXCLUDED_PATHS: ".ci-cache,build,dist,packaging/flatpak/flathub/generated"
 
 workflow:
