@@ -570,127 +570,171 @@ build_windows_release:
       $ProgressPreference = "SilentlyContinue"
       [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-      $SdksDir = Join-Path $env:CI_PROJECT_DIR ".ci-cache\win-sdks"
-      $env:PUB_CACHE = Join-Path $env:CI_PROJECT_DIR ".ci-cache\win-pub-cache"
-      $env:GOPATH = Join-Path $env:CI_PROJECT_DIR ".ci-cache\win-go"
-      $env:GOCACHE = Join-Path $env:CI_PROJECT_DIR ".ci-cache\win-go-build"
-      $env:FLUTTER_SUPPRESS_ANALYTICS = "true"
-      New-Item -ItemType Directory -Force -Path $SdksDir, $env:PUB_CACHE, $env:GOPATH, $env:GOCACHE | Out-Null
+      try {
+        $SdksDir = Join-Path $env:CI_PROJECT_DIR ".ci-cache\win-sdks"
+        $env:PUB_CACHE = Join-Path $env:CI_PROJECT_DIR ".ci-cache\win-pub-cache"
+        $env:GOPATH = Join-Path $env:CI_PROJECT_DIR ".ci-cache\win-go"
+        $env:GOCACHE = Join-Path $env:CI_PROJECT_DIR ".ci-cache\win-go-build"
+        $env:FLUTTER_SUPPRESS_ANALYTICS = "true"
+        New-Item -ItemType Directory -Force -Path $SdksDir, $env:PUB_CACHE, $env:GOPATH, $env:GOCACHE | Out-Null
 
-      # 1. Ensure Visual Studio C++ ATL (atlstr.h) is installed for flutter_secure_storage_windows
-      $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-      if (-not (Test-Path $vswhere)) {
-        throw "vswhere.exe not found on Windows CI runner."
-      }
-      $vsPath = (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1)
-      if (-not $vsPath) {
-        throw "Visual Studio C++ build tools not found on Windows CI runner."
-      }
-      $vsPath = $vsPath.Trim()
-      $atlHeader = Get-ChildItem -Path (Join-Path $vsPath "VC\Tools\MSVC") -Filter "atlstr.h" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-      if (-not $atlHeader) {
-        Write-Host "==> Installing Visual Studio C++ ATL component..."
-        $vsInstaller = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vs_installer.exe"
-        if (-not (Test-Path $vsInstaller)) {
-          $vsInstaller = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe"
+        # 1. Ensure Visual Studio C++ ATL (atlstr.h) is installed for flutter_secure_storage_windows
+        $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+        if (-not (Test-Path $vswhere)) {
+          throw "vswhere.exe not found on Windows CI runner."
         }
-        $proc = Start-Process -FilePath $vsInstaller -ArgumentList @(
-          "modify",
-          "--installPath", "`"$vsPath`"",
-          "--add", "Microsoft.VisualStudio.Component.VC.ATL",
-          "--quiet", "--norestart", "--wait"
-        ) -Wait -PassThru -NoNewWindow
-        if ($proc.ExitCode -ne 0 -and $proc.ExitCode -ne 3010) {
-          throw "Visual Studio Installer failed to add C++ ATL (exit code $($proc.ExitCode))."
+        $vsPath = (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1)
+        if (-not $vsPath) {
+          throw "Visual Studio C++ build tools not found on Windows CI runner."
         }
-      }
-
-      # 2. Install/cache Go
-      $GoVersion = $env:GO_VERSION
-      $GoDir = Join-Path $SdksDir "go-$GoVersion"
-      $GoExe = Join-Path $GoDir "bin\go.exe"
-      if (-not (Test-Path $GoExe)) {
-        Write-Host "==> Installing Go $GoVersion for Windows..."
-        $goZip = Join-Path $env:TEMP "go-$GoVersion.zip"
-        $goExtract = Join-Path $env:TEMP "go-extract-$GoVersion"
-        if (Test-Path $goExtract) { Remove-Item $goExtract -Recurse -Force }
-        if (Test-Path $GoDir) { Remove-Item $GoDir -Recurse -Force }
-        Invoke-WebRequest -Uri "https://go.dev/dl/go$GoVersion.windows-amd64.zip" -OutFile $goZip -UseBasicParsing
-        Expand-Archive -Path $goZip -DestinationPath $goExtract -Force
-        Move-Item -Path (Join-Path $goExtract "go") -Destination $GoDir
-        Remove-Item $goZip, $goExtract -Recurse -Force -ErrorAction SilentlyContinue
-      }
-
-      # 3. Install/cache Flutter
-      $FlutterVersion = (Get-Content ".flutter-version" -Raw).Trim()
-      $FlutterDir = Join-Path $SdksDir "flutter-$FlutterVersion"
-      $FlutterBat = Join-Path $FlutterDir "bin\flutter.bat"
-      if (-not (Test-Path $FlutterBat)) {
-        Write-Host "==> Installing Flutter $FlutterVersion for Windows..."
-        $flutterZip = Join-Path $env:TEMP "flutter-$FlutterVersion.zip"
-        $flutterExtract = Join-Path $env:TEMP "flutter-extract-$FlutterVersion"
-        if (Test-Path $flutterExtract) { Remove-Item $flutterExtract -Recurse -Force }
-        if (Test-Path $FlutterDir) { Remove-Item $FlutterDir -Recurse -Force }
-        Invoke-WebRequest -Uri "https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_$FlutterVersion-stable.zip" -OutFile $flutterZip -UseBasicParsing
-        Expand-Archive -Path $flutterZip -DestinationPath $flutterExtract -Force
-        Move-Item -Path (Join-Path $flutterExtract "flutter") -Destination $FlutterDir
-        Remove-Item $flutterZip, $flutterExtract -Recurse -Force -ErrorAction SilentlyContinue
-      }
-
-      $env:GOROOT = $GoDir
-      $env:FLUTTER_ROOT = $FlutterDir
-      $env:PATH = "$FlutterDir\bin;$GoDir\bin;$env:GOPATH\bin;$env:PATH"
-
-      git config --global --add safe.directory ($FlutterDir -replace '\\', '/')
-      if ($LASTEXITCODE -ne 0) { throw "git config safe.directory failed." }
-      flutter config --no-analytics | Out-Null
-      flutter config --enable-windows-desktop
-      if ($LASTEXITCODE -ne 0) { throw "flutter config --enable-windows-desktop failed." }
-
-      # 4. Ensure MinGW-w64 gcc is available for Go CGO
-      if (-not (Get-Command "gcc" -ErrorAction SilentlyContinue)) {
-        Write-Host "==> Installing MinGW-w64 GCC via Chocolatey..."
-        choco install mingw -y --no-progress
-        if ($LASTEXITCODE -ne 0) { throw "choco install mingw failed." }
-        $mingwBin = "C:\ProgramData\mingw64\mingw64\bin"
-        if (Test-Path $mingwBin) {
-          $env:PATH = "$mingwBin;$env:PATH"
-        } elseif (Test-Path "C:\tools\mingw64\bin") {
-          $env:PATH = "C:\tools\mingw64\bin;$env:PATH"
+        $vsPath = $vsPath.Trim().TrimEnd('\')
+        $atlHeader = Get-ChildItem -Path (Join-Path $vsPath "VC\Tools\MSVC") -Filter "atlstr.h" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $atlHeader) {
+          Write-Host "==> Installing Visual Studio C++ ATL component..."
+          # Use setup.exe without --wait (vs_installer.exe rejects --wait with exit code 87);
+          # fall back to downloading the official VS 2022 Build Tools bootstrapper if needed.
+          $vsSetup = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe"
+          $atlInstalled = $false
+          if (Test-Path $vsSetup) {
+            $proc = Start-Process -FilePath $vsSetup -ArgumentList @(
+              "modify",
+              "--installPath", "`"$vsPath`"",
+              "--add", "Microsoft.VisualStudio.Component.VC.ATL",
+              "--quiet", "--norestart"
+            ) -Wait -PassThru -NoNewWindow
+            if ($proc.ExitCode -eq 0 -or $proc.ExitCode -eq 3010) {
+              $atlInstalled = $true
+            } else {
+              Write-Host "WARNING: setup.exe modify exited with code $($proc.ExitCode); trying vs_buildtools bootstrapper..."
+            }
+          }
+          if (-not $atlInstalled) {
+            $btExe = Join-Path $env:TEMP "vs_buildtools.exe"
+            Invoke-WebRequest -Uri "https://aka.ms/vs/17/release/vs_buildtools.exe" -OutFile $btExe -UseBasicParsing
+            $proc = Start-Process -FilePath $btExe -ArgumentList @(
+              "modify",
+              "--installPath", "`"$vsPath`"",
+              "--add", "Microsoft.VisualStudio.Component.VC.ATL",
+              "--quiet", "--norestart", "--wait"
+            ) -Wait -PassThru -NoNewWindow
+            Remove-Item $btExe -Force -ErrorAction SilentlyContinue
+            if ($proc.ExitCode -ne 0 -and $proc.ExitCode -ne 3010) {
+              throw "Visual Studio Build Tools bootstrapper failed to add C++ ATL (exit code $($proc.ExitCode))."
+            }
+          }
+          $atlHeader = Get-ChildItem -Path (Join-Path $vsPath "VC\Tools\MSVC") -Filter "atlstr.h" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $atlHeader) {
+            throw "Visual Studio C++ ATL (atlstr.h) still not found after installation."
+          }
+          Write-Host "  [OK] Installed C++ ATL: $($atlHeader.FullName)"
         }
-      }
 
-      # 5. Ensure Inno Setup 6 is available
-      $isccCandidates = @(
-        "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
-        "${env:ProgramFiles}\Inno Setup 6\ISCC.exe",
-        "C:\ProgramData\chocolatey\bin\ISCC.exe"
-      )
-      $isccFound = (Get-Command "ISCC.exe" -ErrorAction SilentlyContinue) -or ($isccCandidates | Where-Object { Test-Path $_ })
-      if (-not $isccFound) {
-        Write-Host "==> Installing Inno Setup 6 via Chocolatey..."
-        choco install innosetup -y --no-progress
-        if ($LASTEXITCODE -ne 0) { throw "choco install innosetup failed." }
-      }
+        # 2. Install/cache Go (use bsdtar tar.exe instead of slow/buggy PS 5.1 Expand-Archive)
+        $GoVersion = $env:GO_VERSION
+        $GoDir = Join-Path $SdksDir "go-$GoVersion"
+        $GoExe = Join-Path $GoDir "bin\go.exe"
+        if (-not (Test-Path $GoExe)) {
+          Write-Host "==> Installing Go $GoVersion for Windows..."
+          $goZip = Join-Path $env:TEMP "go-$GoVersion.zip"
+          $goExtract = Join-Path $env:TEMP "go-extract-$GoVersion"
+          if (Test-Path $goExtract) { Remove-Item $goExtract -Recurse -Force }
+          if (Test-Path $GoDir) { Remove-Item $GoDir -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $goExtract | Out-Null
+          Invoke-WebRequest -Uri "https://go.dev/dl/go$GoVersion.windows-amd64.zip" -OutFile $goZip -UseBasicParsing
+          & tar.exe -xf $goZip -C $goExtract
+          if ($LASTEXITCODE -ne 0) { throw "tar.exe failed extracting Go archive (exit code $LASTEXITCODE)." }
+          Move-Item -Path (Join-Path $goExtract "go") -Destination $GoDir
+          Remove-Item $goZip, $goExtract -Recurse -Force -ErrorAction SilentlyContinue
+        }
 
-      # 6. Resolve version and verify tag alignment
-      $pubspecLine = Get-Content "pubspec.yaml" | Where-Object { $_ -match '^\s*version:\s*([^\s#]+)' } | Select-Object -First 1
-      if (-not $pubspecLine) { throw "Could not parse version from pubspec.yaml." }
-      $pubspecFull = $Matches[1].Trim()
-      $parts = $pubspecFull -split '\+', 2
-      $pubspecVer = $parts[0].Trim()
-      $buildNum = if ($parts.Length -gt 1) { $parts[1].Trim() } else { "1" }
-      $version = $env:CI_COMMIT_TAG.TrimStart('v')
-      if ($version -ne $pubspecVer) {
-        throw "Git tag $($env:CI_COMMIT_TAG) does not match pubspec.yaml version ($pubspecVer)."
-      }
+        # 3. Install/cache Flutter (tar.exe avoids PowerShell 5.1 Expand-Archive MAX_PATH/.agents bug)
+        $FlutterVersion = (Get-Content ".flutter-version" -Raw).Trim()
+        $FlutterDir = Join-Path $SdksDir "flutter-$FlutterVersion"
+        $FlutterBat = Join-Path $FlutterDir "bin\flutter.bat"
+        if (-not (Test-Path $FlutterBat)) {
+          Write-Host "==> Installing Flutter $FlutterVersion for Windows..."
+          $flutterZip = Join-Path $env:TEMP "flutter-$FlutterVersion.zip"
+          $flutterExtract = Join-Path $env:TEMP "flutter-extract-$FlutterVersion"
+          if (Test-Path $flutterExtract) { Remove-Item $flutterExtract -Recurse -Force }
+          if (Test-Path $FlutterDir) { Remove-Item $FlutterDir -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $flutterExtract | Out-Null
+          Invoke-WebRequest -Uri "https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_$FlutterVersion-stable.zip" -OutFile $flutterZip -UseBasicParsing
+          & tar.exe -xf $flutterZip -C $flutterExtract
+          if ($LASTEXITCODE -ne 0) { throw "tar.exe failed extracting Flutter archive (exit code $LASTEXITCODE)." }
+          Move-Item -Path (Join-Path $flutterExtract "flutter") -Destination $FlutterDir
+          Remove-Item $flutterZip, $flutterExtract -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        if (-not (Test-Path $FlutterBat)) {
+          throw "Expected Flutter executable not found at $FlutterBat"
+        }
 
-      Write-Host "==> Building Windows release $version+$buildNum..."
-      & .\packaging\windows\build_windows_release.ps1 -Version $version -BuildNumber $buildNum
-      if ($LASTEXITCODE -ne 0) {
-        throw "Windows release build failed with exit code $LASTEXITCODE"
+        $env:GOROOT = $GoDir
+        $env:FLUTTER_ROOT = $FlutterDir
+        $env:PATH = "$FlutterDir\bin;$GoDir\bin;$env:GOPATH\bin;$env:PATH"
+
+        git config --global --add safe.directory ($FlutterDir -replace '\\', '/')
+        if ($LASTEXITCODE -ne 0) { throw "git config safe.directory failed." }
+        flutter config --no-analytics | Out-Null
+        flutter config --enable-windows-desktop
+        if ($LASTEXITCODE -ne 0) { throw "flutter config --enable-windows-desktop failed." }
+
+        # 4. Ensure MinGW-w64 gcc is available for Go CGO
+        if (-not (Get-Command "gcc" -ErrorAction SilentlyContinue)) {
+          Write-Host "==> Installing MinGW-w64 GCC via Chocolatey..."
+          choco install mingw -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "choco install mingw failed." }
+          $mingwBin = "C:\ProgramData\mingw64\mingw64\bin"
+          if (Test-Path $mingwBin) {
+            $env:PATH = "$mingwBin;$env:PATH"
+          } elseif (Test-Path "C:\tools\mingw64\bin") {
+            $env:PATH = "C:\tools\mingw64\bin;$env:PATH"
+          }
+        }
+
+        # 5. Ensure Inno Setup 6 is available
+        $isccCandidates = @(
+          "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+          "${env:ProgramFiles}\Inno Setup 6\ISCC.exe",
+          "C:\ProgramData\chocolatey\bin\ISCC.exe"
+        )
+        $isccFound = (Get-Command "ISCC.exe" -ErrorAction SilentlyContinue) -or ($isccCandidates | Where-Object { Test-Path $_ })
+        if (-not $isccFound) {
+          Write-Host "==> Installing Inno Setup 6 via Chocolatey..."
+          choco install innosetup -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "choco install innosetup failed." }
+        }
+
+        # 6. Resolve version and verify tag alignment
+        $pubspecLine = Get-Content "pubspec.yaml" | Where-Object { $_ -match '^\s*version:\s*([^\s#]+)' } | Select-Object -First 1
+        if (-not $pubspecLine) { throw "Could not parse version from pubspec.yaml." }
+        $pubspecFull = $Matches[1].Trim()
+        $parts = $pubspecFull -split '\+', 2
+        $pubspecVer = $parts[0].Trim()
+        $buildNum = if ($parts.Length -gt 1) { $parts[1].Trim() } else { "1" }
+        $version = $env:CI_COMMIT_TAG.TrimStart('v')
+        if ($version -ne $pubspecVer) {
+          throw "Git tag $($env:CI_COMMIT_TAG) does not match pubspec.yaml version ($pubspecVer)."
+        }
+
+        Write-Host "==> Building Windows release $version+$buildNum..."
+        & .\packaging\windows\build_windows_release.ps1 -Version $version -BuildNumber $buildNum
+        if ($LASTEXITCODE -ne 0) {
+          throw "Windows release build failed with exit code $LASTEXITCODE"
+        }
+        foreach ($expected in @(
+          "dist\UnifyCloud-Setup-$version-x64.exe",
+          "dist\unifycloud-$version-windows-x64.zip",
+          "dist\SHA256SUMS.txt"
+        )) {
+          if (-not (Test-Path $expected)) {
+            throw "Expected Windows build artifact missing: $expected"
+          }
+        }
+        Get-ChildItem dist\
+      } catch {
+        Write-Host "ERROR: $_" -ForegroundColor Red
+        exit 1
       }
-      Get-ChildItem dist\
   artifacts:
     name: "unifycloud-windows-${CI_COMMIT_TAG}"
     expire_in: 1 week
