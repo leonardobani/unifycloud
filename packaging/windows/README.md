@@ -70,7 +70,7 @@ Test both the installer and the portable ZIP inside your VM before publishing.
 1. Push your version tag to GitLab (e.g. `git tag v2.1.1 && git push origin v2.1.1`).
 2. Create a GitLab Personal Access Token with the `api` scope (or reuse an existing release token) and run:
    ```powershell
-   $env:GITLAB_TOKEN = "glpat-xxxxxxxxxxxxxxxxxxxx"
+   $env:GITLAB_TOKEN = "<your-gitlab-personal-access-token>"
    .\packaging\windows\publish_gitlab_release.ps1 -Tag v2.1.1
    ```
 

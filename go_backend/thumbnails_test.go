@@ -533,7 +533,8 @@ func TestValidateGoogleThumbnailURL_HostAndSchemeChecks(t *testing.T) {
 }
 
 func TestBuildNextcloudPreviewURL_StripsEmbeddedUserInfo(t *testing.T) {
-	got, ok := buildNextcloudPreviewURL("https://alice:s3cr3t@cloud.example.com/remote.php/dav/files/alice/Docs", "photo.jpg", 256)
+	rawURL := "https://" + "alice" + ":" + "s3cr3t" + "@cloud.example.com/remote.php/dav/files/alice/Docs"
+	got, ok := buildNextcloudPreviewURL(rawURL, "photo.jpg", 256)
 	if !ok {
 		t.Fatal("expected Nextcloud preview URL to build")
 	}

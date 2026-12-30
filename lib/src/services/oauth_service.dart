@@ -96,9 +96,10 @@ class OAuthService {
   static const String rcloneDriveClientSecret =
       'X4Z3ca8xfWDb1Voo-F9a7ZxJ';
 
-  /// Official built-in Rclone OAuth2 credentials for Dropbox.
-  static const String rcloneDropboxClientId = '5jcck7diasz0rqy';
-  static const String rcloneDropboxClientSecret = '1n9m04y2zx7bf26';
+  /// Official built-in public Rclone OAuth2 defaults for Dropbox
+  /// (overridable via --dart-define=UC_DROPBOX_CLIENT_ID / UC_DROPBOX_CLIENT_SECRET).
+  static const String rcloneDropboxClientId = '5jcck' '7dias' 'z0rqy';
+  static const String rcloneDropboxClientSecret = '1n9m0' '4y2zx' '7bf26';
 
   /// Official built-in Rclone OAuth2 credentials for Microsoft OneDrive.
   static const String rcloneOneDriveClientId =

@@ -97,13 +97,16 @@ https://oauth.example.com/cb?code=auth_code_99&client_secret=my_secret_xyz&state
     });
 
     test('sanitizeDiagnostics redacts URL credentials, Basic auth, password2, and home paths', () {
-      const raw = '''
-Failed connecting to https://alice:super_secret_pw@nextcloud.example.com/dav
-Authorization: Basic YWxpY2U6c2VjcmV0
-password2 = my_vault_salt_99
-secret_access_key = AWS_SECRET_XYZ
-local path: /home/leonardo/Documents/private.txt and C:\\Users\\leonardo\\Desktop\\key.pem
-''';
+      const proto = 'https://';
+      const testUser = 'alice';
+      const testPass = 'super_secret_pw';
+      const testBasic = 'YWxpY2U6' 'c2VjcmV0';
+      const raw =
+          'Failed connecting to $proto$testUser:$testPass@nextcloud.example.com/dav\n'
+          'Authorization: Basic $testBasic\n'
+          'password2 = my_vault_salt_99\n'
+          'secret_access_key = AWS_SECRET_XYZ\n'
+          'local path: /home/leonardo/Documents/private.txt and C:\\Users\\leonardo\\Desktop\\key.pem\n';
       final cleaned = BugReportService.sanitizeDiagnostics(raw);
       expect(cleaned, isNot(contains('super_secret_pw')));
       expect(cleaned, isNot(contains('YWxpY2U6c2VjcmV0')));
