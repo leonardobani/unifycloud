@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi' as ffi;
 import 'dart:io';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
+import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -14,6 +16,304 @@ typedef VaultCipherFn = Future<Uint8List> Function(
   Uint8List input,
   Uint8List key,
 );
+
+typedef _EvpCtxNewNative = ffi.Pointer<ffi.Void> Function();
+typedef _EvpCtxNewDart = ffi.Pointer<ffi.Void> Function();
+typedef _EvpCtxFreeNative = ffi.Void Function(ffi.Pointer<ffi.Void>);
+typedef _EvpCtxFreeDart = void Function(ffi.Pointer<ffi.Void>);
+typedef _EvpAes256GcmNative = ffi.Pointer<ffi.Void> Function();
+typedef _EvpAes256GcmDart = ffi.Pointer<ffi.Void> Function();
+typedef _EvpInitExNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Pointer<ffi.Void>,
+  ffi.Pointer<ffi.Void>,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Pointer<ffi.Uint8>,
+);
+typedef _EvpInitExDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Pointer<ffi.Void>,
+  ffi.Pointer<ffi.Void>,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Pointer<ffi.Uint8>,
+);
+typedef _EvpUpdateNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Pointer<ffi.Int32>,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Int32,
+);
+typedef _EvpUpdateDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Pointer<ffi.Int32>,
+  ffi.Pointer<ffi.Uint8>,
+  int,
+);
+typedef _EvpFinalExNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Pointer<ffi.Int32>,
+);
+typedef _EvpFinalExDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Pointer<ffi.Int32>,
+);
+typedef _EvpCtrlNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Void>,
+  ffi.Int32,
+  ffi.Int32,
+  ffi.Pointer<ffi.Void>,
+);
+typedef _EvpCtrlDart = int Function(
+  ffi.Pointer<ffi.Void>,
+  int,
+  int,
+  ffi.Pointer<ffi.Void>,
+);
+typedef _RandBytesNative = ffi.Int32 Function(
+  ffi.Pointer<ffi.Uint8>,
+  ffi.Int32,
+);
+typedef _RandBytesDart = int Function(ffi.Pointer<ffi.Uint8>, int);
+
+/// Direct OpenSSL `libcrypto` AES-256-GCM bridge using the UCV1 wire format
+/// (`'UCV1'` + 12-byte IV + 16-byte GCM tag + ciphertext). Eliminates the need
+/// for a MethodChannel round-trip for Linux fallback vault crypto.
+class _LinuxOpenSslGcm {
+  static const int _magicLen = 4;
+  static const int _keyLen = 32;
+  static const int _ivLen = 12;
+  static const int _tagLen = 16;
+  static const int _headerLen = _magicLen + _ivLen + _tagLen;
+  static const List<int> _magic = [0x55, 0x43, 0x56, 0x31]; // 'UCV1'
+  static const int _evpCtrlGcmSetIvLen = 0x9;
+  static const int _evpCtrlGcmGetTag = 0x10;
+  static const int _evpCtrlGcmSetTag = 0x11;
+
+  static _LinuxOpenSslGcm? _instance;
+
+  late final _EvpCtxNewDart _ctxNew;
+  late final _EvpCtxFreeDart _ctxFree;
+  late final _EvpAes256GcmDart _aes256Gcm;
+  late final _EvpInitExDart _encryptInitEx;
+  late final _EvpUpdateDart _encryptUpdate;
+  late final _EvpFinalExDart _encryptFinalEx;
+  late final _EvpInitExDart _decryptInitEx;
+  late final _EvpUpdateDart _decryptUpdate;
+  late final _EvpFinalExDart _decryptFinalEx;
+  late final _EvpCtrlDart _ctxCtrl;
+  late final _RandBytesDart _randBytes;
+
+  _LinuxOpenSslGcm._(ffi.DynamicLibrary lib) {
+    _ctxNew = lib.lookupFunction<_EvpCtxNewNative, _EvpCtxNewDart>(
+      'EVP_CIPHER_CTX_new',
+    );
+    _ctxFree = lib.lookupFunction<_EvpCtxFreeNative, _EvpCtxFreeDart>(
+      'EVP_CIPHER_CTX_free',
+    );
+    _aes256Gcm = lib.lookupFunction<_EvpAes256GcmNative, _EvpAes256GcmDart>(
+      'EVP_aes_256_gcm',
+    );
+    _encryptInitEx = lib.lookupFunction<_EvpInitExNative, _EvpInitExDart>(
+      'EVP_EncryptInit_ex',
+    );
+    _encryptUpdate = lib.lookupFunction<_EvpUpdateNative, _EvpUpdateDart>(
+      'EVP_EncryptUpdate',
+    );
+    _encryptFinalEx = lib.lookupFunction<_EvpFinalExNative, _EvpFinalExDart>(
+      'EVP_EncryptFinal_ex',
+    );
+    _decryptInitEx = lib.lookupFunction<_EvpInitExNative, _EvpInitExDart>(
+      'EVP_DecryptInit_ex',
+    );
+    _decryptUpdate = lib.lookupFunction<_EvpUpdateNative, _EvpUpdateDart>(
+      'EVP_DecryptUpdate',
+    );
+    _decryptFinalEx = lib.lookupFunction<_EvpFinalExNative, _EvpFinalExDart>(
+      'EVP_DecryptFinal_ex',
+    );
+    _ctxCtrl = lib.lookupFunction<_EvpCtrlNative, _EvpCtrlDart>(
+      'EVP_CIPHER_CTX_ctrl',
+    );
+    _randBytes = lib.lookupFunction<_RandBytesNative, _RandBytesDart>(
+      'RAND_bytes',
+    );
+  }
+
+  static _LinuxOpenSslGcm load() {
+    final cached = _instance;
+    if (cached != null) return cached;
+    ffi.DynamicLibrary? lib;
+    Object? lastError;
+    for (final name in const ['libcrypto.so.3', 'libcrypto.so.1.1']) {
+      try {
+        lib = ffi.DynamicLibrary.open(name);
+        break;
+      } catch (e) {
+        lastError = e;
+      }
+    }
+    if (lib == null) {
+      throw StateError('OpenSSL libcrypto could not be loaded: $lastError');
+    }
+    final created = _LinuxOpenSslGcm._(lib);
+    _instance = created;
+    return created;
+  }
+
+  static void _wipe(ffi.Pointer<ffi.Uint8> ptr, int len) {
+    final view = ptr.asTypedList(len);
+    view.fillRange(0, len, 0);
+  }
+
+  Uint8List encrypt(Uint8List plaintext, Uint8List key) {
+    if (key.length != _keyLen) {
+      throw ArgumentError('Expected 32-byte encryption key');
+    }
+    final keyBuf = calloc<ffi.Uint8>(_keyLen);
+    final ivBuf = calloc<ffi.Uint8>(_ivLen);
+    final tagBuf = calloc<ffi.Uint8>(_tagLen);
+    final lenPtr = calloc<ffi.Int32>();
+    final plainBuf =
+        plaintext.isEmpty ? ffi.nullptr : calloc<ffi.Uint8>(plaintext.length);
+    final outBuf = calloc<ffi.Uint8>(plaintext.length + _tagLen);
+    final ctx = _ctxNew();
+    try {
+      if (ctx == ffi.nullptr) {
+        throw StateError('EVP_CIPHER_CTX_new failed');
+      }
+      keyBuf.asTypedList(_keyLen).setAll(0, key);
+      if (plaintext.isNotEmpty) {
+        plainBuf.asTypedList(plaintext.length).setAll(0, plaintext);
+      }
+      if (_randBytes(ivBuf, _ivLen) != 1) {
+        throw StateError('RAND_bytes failed');
+      }
+      if (_encryptInitEx(ctx, _aes256Gcm(), ffi.nullptr, ffi.nullptr, ffi.nullptr) !=
+              1 ||
+          _ctxCtrl(ctx, _evpCtrlGcmSetIvLen, _ivLen, ffi.nullptr) != 1 ||
+          _encryptInitEx(ctx, ffi.nullptr, ffi.nullptr, keyBuf, ivBuf) != 1) {
+        throw StateError('EVP_EncryptInit_ex failed');
+      }
+
+      var cipherLen = 0;
+      if (plaintext.isNotEmpty) {
+        if (_encryptUpdate(ctx, outBuf, lenPtr, plainBuf, plaintext.length) !=
+            1) {
+          throw StateError('EVP_EncryptUpdate failed');
+        }
+        cipherLen += lenPtr.value;
+      }
+      final tailPtr =
+          ffi.Pointer<ffi.Uint8>.fromAddress(outBuf.address + cipherLen);
+      if (_encryptFinalEx(ctx, tailPtr, lenPtr) != 1) {
+        throw StateError('EVP_EncryptFinal_ex failed');
+      }
+      cipherLen += lenPtr.value;
+
+      if (_ctxCtrl(ctx, _evpCtrlGcmGetTag, _tagLen, tagBuf.cast<ffi.Void>()) !=
+          1) {
+        throw StateError('Failed to read GCM tag');
+      }
+
+      final result = Uint8List(_headerLen + cipherLen);
+      result.setAll(0, _magic);
+      result.setAll(_magicLen, ivBuf.asTypedList(_ivLen));
+      result.setAll(_magicLen + _ivLen, tagBuf.asTypedList(_tagLen));
+      if (cipherLen > 0) {
+        result.setAll(_headerLen, outBuf.asTypedList(cipherLen));
+      }
+      return result;
+    } finally {
+      if (ctx != ffi.nullptr) _ctxFree(ctx);
+      _wipe(keyBuf, _keyLen);
+      calloc.free(keyBuf);
+      calloc.free(ivBuf);
+      calloc.free(tagBuf);
+      calloc.free(lenPtr);
+      if (plainBuf != ffi.nullptr) {
+        _wipe(plainBuf, plaintext.length);
+        calloc.free(plainBuf);
+      }
+      calloc.free(outBuf);
+    }
+  }
+
+  Uint8List decrypt(Uint8List blob, Uint8List key) {
+    if (key.length != _keyLen) {
+      throw ArgumentError('Expected 32-byte encryption key');
+    }
+    if (blob.length < _headerLen) {
+      throw const FormatException('Fallback vault payload is truncated');
+    }
+    for (var i = 0; i < _magicLen; i++) {
+      if (blob[i] != _magic[i]) {
+        throw const FormatException('Fallback vault magic mismatch');
+      }
+    }
+
+    final cipherLen = blob.length - _headerLen;
+    final keyBuf = calloc<ffi.Uint8>(_keyLen);
+    final ivBuf = calloc<ffi.Uint8>(_ivLen);
+    final tagBuf = calloc<ffi.Uint8>(_tagLen);
+    final lenPtr = calloc<ffi.Int32>();
+    final ctBuf =
+        cipherLen == 0 ? ffi.nullptr : calloc<ffi.Uint8>(cipherLen);
+    final outBuf = calloc<ffi.Uint8>(cipherLen + _tagLen);
+    final ctx = _ctxNew();
+    try {
+      if (ctx == ffi.nullptr) {
+        throw StateError('EVP_CIPHER_CTX_new failed');
+      }
+      keyBuf.asTypedList(_keyLen).setAll(0, key);
+      ivBuf.asTypedList(_ivLen).setAll(0, blob.sublist(_magicLen, _magicLen + _ivLen));
+      tagBuf.asTypedList(_tagLen).setAll(0, blob.sublist(_magicLen + _ivLen, _headerLen));
+      if (cipherLen > 0) {
+        ctBuf.asTypedList(cipherLen).setAll(0, blob.sublist(_headerLen));
+      }
+
+      if (_decryptInitEx(ctx, _aes256Gcm(), ffi.nullptr, ffi.nullptr, ffi.nullptr) !=
+              1 ||
+          _ctxCtrl(ctx, _evpCtrlGcmSetIvLen, _ivLen, ffi.nullptr) != 1 ||
+          _decryptInitEx(ctx, ffi.nullptr, ffi.nullptr, keyBuf, ivBuf) != 1) {
+        throw StateError('EVP_DecryptInit_ex failed');
+      }
+
+      var plainLen = 0;
+      if (cipherLen > 0) {
+        if (_decryptUpdate(ctx, outBuf, lenPtr, ctBuf, cipherLen) != 1) {
+          throw StateError('EVP_DecryptUpdate failed');
+        }
+        plainLen += lenPtr.value;
+      }
+      if (_ctxCtrl(ctx, _evpCtrlGcmSetTag, _tagLen, tagBuf.cast<ffi.Void>()) !=
+          1) {
+        throw StateError('Failed to set GCM tag');
+      }
+      final tailPtr =
+          ffi.Pointer<ffi.Uint8>.fromAddress(outBuf.address + plainLen);
+      if (_decryptFinalEx(ctx, tailPtr, lenPtr) != 1) {
+        throw const FormatException('Fallback vault authentication failed');
+      }
+      plainLen += lenPtr.value;
+
+      return Uint8List.fromList(outBuf.asTypedList(plainLen));
+    } finally {
+      if (ctx != ffi.nullptr) _ctxFree(ctx);
+      _wipe(keyBuf, _keyLen);
+      calloc.free(keyBuf);
+      calloc.free(ivBuf);
+      calloc.free(tagBuf);
+      calloc.free(lenPtr);
+      if (ctBuf != ffi.nullptr) calloc.free(ctBuf);
+      _wipe(outBuf, cipherLen + _tagLen);
+      calloc.free(outBuf);
+    }
+  }
+}
 
 /// Linux-resilient wrapper around [FlutterSecureStorage].
 ///
@@ -47,11 +347,21 @@ class ResilientLinuxSecureStorage extends FlutterSecureStorage {
           mOptions: primary.mOptions,
         );
 
-  static const MethodChannel _channel =
-      MethodChannel('dev.leonardobani.unifycloud/linux_vault_fallback');
   static const String _appId = 'dev.leonardobani.unifycloud';
   static const String _vaultFileName = 'vault.enc';
   static const String _keyFileName = 'vault.key';
+
+  /// Encrypts [plaintext] using OpenSSL `libcrypto` AES-256-GCM (`UCV1` format).
+  @visibleForTesting
+  static Uint8List encryptNativeUcv1(Uint8List plaintext, Uint8List key) {
+    return _LinuxOpenSslGcm.load().encrypt(plaintext, key);
+  }
+
+  /// Decrypts a `UCV1` blob using OpenSSL `libcrypto` AES-256-GCM.
+  @visibleForTesting
+  static Uint8List decryptNativeUcv1(Uint8List blob, Uint8List key) {
+    return _LinuxOpenSslGcm.load().decrypt(blob, key);
+  }
 
   final FlutterSecureStorage primary;
   final bool Function()? _isLinuxOverride;
@@ -134,23 +444,47 @@ class ResilientLinuxSecureStorage extends FlutterSecureStorage {
   Directory _resolveVaultDir() {
     final override = _fallbackDirPathOverride;
     if (override != null && override.isNotEmpty) {
-      return Directory(override);
+      return Directory(p.canonicalize(override));
     }
     final xdgDataHome = Platform.environment['XDG_DATA_HOME'];
     if (xdgDataHome != null && xdgDataHome.trim().isNotEmpty) {
-      return Directory(p.join(xdgDataHome.trim(), _appId));
+      final trimmed = xdgDataHome.trim();
+      if (p.isAbsolute(trimmed)) {
+        final base = p.canonicalize(trimmed);
+        final candidate = p.canonicalize(p.join(base, _appId));
+        if (candidate.startsWith('$base${Platform.pathSeparator}')) {
+          return Directory(candidate);
+        }
+      }
     }
     final home = Platform.environment['HOME'];
     if (home != null && home.trim().isNotEmpty) {
-      return Directory(p.join(home.trim(), '.local', 'share', _appId));
+      final trimmed = home.trim();
+      if (p.isAbsolute(trimmed)) {
+        final base = p.canonicalize(trimmed);
+        final candidate = p.canonicalize(p.join(base, '.local', 'share', _appId));
+        if (candidate.startsWith('$base${Platform.pathSeparator}')) {
+          return Directory(candidate);
+        }
+      }
     }
     throw StateError(
       'Unable to determine Linux data directory for fallback vault',
     );
   }
 
-  File _vaultFile(Directory dir) => File(p.join(dir.path, _vaultFileName));
-  File _keyFile(Directory dir) => File(p.join(dir.path, _keyFileName));
+  File _resolveContainedFile(Directory dir, String fileName) {
+    final base = p.canonicalize(dir.path);
+    final safeName = p.basename(fileName);
+    final candidate = p.canonicalize(p.join(base, safeName));
+    if (!candidate.startsWith('$base${Platform.pathSeparator}')) {
+      throw StateError('Refusing vault file path outside vault directory');
+    }
+    return File(candidate);
+  }
+
+  File _vaultFile(Directory dir) => _resolveContainedFile(dir, _vaultFileName);
+  File _keyFile(Directory dir) => _resolveContainedFile(dir, _keyFileName);
 
   Future<void> _chmod(String targetPath, String mode) async {
     try {
@@ -256,14 +590,7 @@ class ResilientLinuxSecureStorage extends FlutterSecureStorage {
     if (override != null) {
       return override(plaintext, key);
     }
-    final result = await _channel.invokeMethod<Uint8List>('encrypt', {
-      'plaintext': plaintext,
-      'key': key,
-    });
-    if (result == null) {
-      throw StateError('Native vault encrypt returned null');
-    }
-    return result;
+    return encryptNativeUcv1(plaintext, key);
   }
 
   Future<Uint8List> _decrypt(Uint8List blob, Uint8List key) async {
@@ -271,14 +598,7 @@ class ResilientLinuxSecureStorage extends FlutterSecureStorage {
     if (override != null) {
       return override(blob, key);
     }
-    final result = await _channel.invokeMethod<Uint8List>('decrypt', {
-      'blob': blob,
-      'key': key,
-    });
-    if (result == null) {
-      throw StateError('Native vault decrypt returned null');
-    }
-    return result;
+    return decryptNativeUcv1(blob, key);
   }
 
   Future<Map<String, String>> _readFallbackMapUnlocked() async {

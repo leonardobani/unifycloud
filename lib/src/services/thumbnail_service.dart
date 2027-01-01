@@ -130,6 +130,8 @@ class ThumbnailService {
   static const int defaultMaxDimension = 256;
   static const int maxSmallImageBytes = 128 * 1024;
   static const int maxDropboxImageBytes = 20 * 1024 * 1024;
+  static const int _maxLocalPdfRenderBytes = 64 * 1024 * 1024;
+  static int _pdfRenderSeq = 0;
   static const Duration _meteredCacheTtl = Duration(seconds: 5);
   static const Duration _negativeUnsupportedTtl = Duration(minutes: 10);
   static const Duration _negativeTransientTtl = Duration(seconds: 30);
@@ -721,13 +723,35 @@ class ThumbnailService {
       }
     }
     if (Platform.isAndroid) {
+      File? stagedFile;
       try {
+        final src = File(pdfPath);
+        if (!await src.exists()) return null;
+        final length = await src.length();
+        if (length <= 0 || length > _maxLocalPdfRenderBytes) return null;
+        final stageDir = Directory(
+          p.join(Directory.systemTemp.path, 'uc_pdf_render'),
+        );
+        if (!stageDir.existsSync()) {
+          await stageDir.create(recursive: true);
+        }
+        final stageName =
+            'pdf_${DateTime.now().microsecondsSinceEpoch}_${_pdfRenderSeq++}.pdf';
+        stagedFile = await src.copy(p.join(stageDir.path, stageName));
         return await _platformChannel.invokeMethod<Uint8List>(
           'renderPdfThumbnail',
-          {'path': pdfPath, 'maxDimension': maxSize},
+          {'fileName': stageName, 'maxDimension': maxSize},
         );
       } catch (_) {
         return null;
+      } finally {
+        if (stagedFile != null) {
+          try {
+            if (await stagedFile.exists()) {
+              await stagedFile.delete();
+            }
+          } catch (_) {}
+        }
       }
     }
     if (Platform.isLinux) {

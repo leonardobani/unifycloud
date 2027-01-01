@@ -326,8 +326,13 @@ std::string ResolveTrayStatePath() {
   if (xdg_cache != nullptr && xdg_cache[0] != '\0') {
     base = xdg_cache;
   } else {
-    const char* home = g_get_home_dir();
-    base = std::string(home ? home : "/tmp") + "/.cache";
+    const char* user_cache = g_get_user_cache_dir();
+    if (user_cache != nullptr && user_cache[0] != '\0') {
+      base = user_cache;
+    } else {
+      base = "/tmp/unifycloud-cache-" +
+             std::to_string(static_cast<long>(getuid()));
+    }
   }
   return base + "/" + APPLICATION_ID + "/tray_state.json";
 }
@@ -372,10 +377,22 @@ TrayPersistedState LoadTrayState(const std::string& path) {
 
 bool SaveTrayState(const std::string& path, const TrayPersistedState& state) {
   g_autofree gchar* dir = g_path_get_dirname(path.c_str());
+  g_autofree gchar* base_name = g_path_get_basename(path.c_str());
   if (g_mkdir_with_parents(dir, 0700) != 0) {
     return false;
   }
-  chmod(dir, 0700);
+  const int dir_fd =
+      openat(AT_FDCWD, dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+  if (dir_fd < 0) {
+    return false;
+  }
+  struct stat dir_st{};
+  if (fstat(dir_fd, &dir_st) != 0 || !S_ISDIR(dir_st.st_mode) ||
+      dir_st.st_uid != getuid()) {
+    close(dir_fd);
+    return false;
+  }
+  (void)fchmod(dir_fd, 0700);
 
   std::ostringstream oss;
   oss << "{"
@@ -389,10 +406,16 @@ bool SaveTrayState(const std::string& path, const TrayPersistedState& state) {
       << "}\n";
   const std::string payload = oss.str();
 
-  const std::string tmp_path =
-      path + ".tmp." + std::to_string(static_cast<long>(getpid()));
-  int fd = open(tmp_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-  if (fd < 0) return false;
+  const std::string tmp_name =
+      std::string(base_name) + ".tmp." + std::to_string(static_cast<long>(getpid()));
+  (void)unlinkat(dir_fd, tmp_name.c_str(), 0);
+  int fd = openat(dir_fd, tmp_name.c_str(),
+                  O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+  if (fd < 0) {
+    close(dir_fd);
+    return false;
+  }
+  (void)fchmod(fd, 0600);
 
   bool ok = WriteAll(fd, payload.data(), payload.size());
   if (ok) {
@@ -402,13 +425,17 @@ bool SaveTrayState(const std::string& path, const TrayPersistedState& state) {
     ok = false;
   }
   if (!ok) {
-    unlink(tmp_path.c_str());
+    (void)unlinkat(dir_fd, tmp_name.c_str(), 0);
+    close(dir_fd);
     return false;
   }
-  if (rename(tmp_path.c_str(), path.c_str()) != 0) {
-    unlink(tmp_path.c_str());
+  if (renameat(dir_fd, tmp_name.c_str(), dir_fd, base_name) != 0) {
+    (void)unlinkat(dir_fd, tmp_name.c_str(), 0);
+    close(dir_fd);
     return false;
   }
+  fsync(dir_fd);
+  close(dir_fd);
   return true;
 }
 

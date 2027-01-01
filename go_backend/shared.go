@@ -1985,7 +1985,7 @@ func executeSharedStreamTransfer(
 	}
 
 	if localTargetPath != "" {
-		if err := os.MkdirAll(filepath.Dir(localTargetPath), 0755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(localTargetPath), 0o750); err != nil {
 			return fmt.Errorf("failed to create destination directory: %w", err)
 		}
 		tmpPath := fmt.Sprintf("%s.ucpart_%d", localTargetPath, time.Now().UnixNano())

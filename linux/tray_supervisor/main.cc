@@ -1,7 +1,11 @@
+#include <fcntl.h>
 #include <gio/gio.h>
 #include <glib-unix.h>
 #include <glib.h>
+#include <sys/stat.h>
 #include <unistd.h>
+
+extern char** environ;
 
 #include <cerrno>
 #include <csignal>
@@ -588,9 +592,27 @@ int main(int argc, char** argv) {
   const std::string ui_exe = bundle_dir + "/" + UI_BINARY_NAME;
 
   if (ShouldPassthroughToUi(argc, argv)) {
-    execv(ui_exe.c_str(), argv);
+    const int ui_fd =
+        openat(AT_FDCWD, ui_exe.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (ui_fd < 0) {
+      g_printerr("[TraySupervisor] Failed to open %s: %s\n", ui_exe.c_str(),
+                 std::strerror(errno));
+      return 127;
+    }
+    struct stat st{};
+    if (fstat(ui_fd, &st) != 0 || !S_ISREG(st.st_mode) ||
+        (st.st_mode & S_IWOTH) != 0 ||
+        (st.st_uid != getuid() && st.st_uid != 0)) {
+      close(ui_fd);
+      g_printerr("[TraySupervisor] Refusing unsafe UI binary: %s\n",
+                 ui_exe.c_str());
+      return 127;
+    }
+    fexecve(ui_fd, argv, environ);
+    const int exec_err = errno;
+    close(ui_fd);
     g_printerr("[TraySupervisor] Failed to exec %s: %s\n", ui_exe.c_str(),
-               std::strerror(errno));
+               std::strerror(exec_err));
     return 127;
   }
 

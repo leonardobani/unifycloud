@@ -47,7 +47,8 @@ type MediaStreamResult struct {
 }
 
 const (
-	maxMediaStreamSessions = 32
+	maxMediaStreamSessions   = 32
+	maxMediaStreamProxyBytes = int64(64) << 30
 	mediaStreamIdleTTL     = 2 * time.Hour
 )
 
@@ -505,7 +506,7 @@ func (m *mediaStreamManager) handleStreamRequest(w http.ResponseWriter, r *http.
 			}
 			defer rc.Close()
 			w.WriteHeader(http.StatusOK)
-			_, _ = io.Copy(w, rc)
+			_, _ = io.Copy(w, io.LimitReader(rc, maxMediaStreamProxyBytes))
 			return
 		}
 		seeker := &rcloneObjectReadSeeker{
@@ -740,6 +741,6 @@ func (m *mediaStreamManager) serveSharedRangeStream(
 	}
 	w.WriteHeader(resp.StatusCode)
 	if r.Method != http.MethodHead {
-		_, _ = io.Copy(w, resp.Body)
+		_, _ = io.Copy(w, io.LimitReader(resp.Body, maxMediaStreamProxyBytes))
 	}
 }

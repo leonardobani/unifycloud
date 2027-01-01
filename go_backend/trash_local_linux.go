@@ -171,7 +171,7 @@ func copyPathRecursiveForTrash(src, dst string) error {
 		return os.Symlink(target, dst)
 	}
 	if fi.IsDir() {
-		if err := os.MkdirAll(dst, fi.Mode().Perm()); err != nil {
+		if err := os.MkdirAll(dst, fi.Mode().Perm()&0o750); err != nil {
 			return err
 		}
 		entries, err := os.ReadDir(src)
@@ -190,7 +190,7 @@ func copyPathRecursiveForTrash(src, dst string) error {
 		return err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, fi.Mode().Perm())
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, fi.Mode().Perm()&0o600)
 	if err != nil {
 		return err
 	}
@@ -377,7 +377,7 @@ func restoreLocalOSTrashItem(mem *MemoryStorage, remote, itemID, originalPathOve
 		return fmt.Errorf("refusing to restore trash item outside remote root %q", rootFilter)
 	}
 	target := filepath.Clean(origPath)
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
 		return err
 	}
 	if rootFilter != "" && !isPathWithinRoot(target, rootFilter) {

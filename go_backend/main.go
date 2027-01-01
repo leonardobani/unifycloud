@@ -2,6 +2,7 @@ package main
 
 /*
 #include <stdlib.h>
+static inline void uc_free_cstr(char *p) { free(p); }
 */
 import "C"
 
@@ -22,7 +23,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unsafe"
 
 	rclonebisync "github.com/rclone/rclone/cmd/bisync"
 	"github.com/rclone/rclone/cmd/bisync/bilib"
@@ -367,14 +367,7 @@ func cJsonString(v interface{}) *C.char {
 	if err != nil {
 		return C.CString(fmt.Sprintf(`{"success":false,"error":%q}`, err.Error()))
 	}
-	ptr := C.malloc(C.size_t(len(b) + 1))
-	if ptr == nil {
-		return C.CString(`{"success":false,"error":"out of memory"}`)
-	}
-	buf := unsafe.Slice((*byte)(ptr), len(b)+1)
-	copy(buf, b)
-	buf[len(b)] = 0
-	return (*C.char)(ptr)
+	return C.CString(string(b))
 }
 
 func cResponse(resp Response) *C.char {
@@ -1760,18 +1753,32 @@ func ensurePrivateDir(candidate string, checkOwner bool) (string, error) {
 	if err := os.MkdirAll(candidate, 0o700); err != nil {
 		return "", err
 	}
-	fi, err := os.Lstat(candidate)
+	lfi, err := os.Lstat(candidate)
 	if err != nil {
 		return "", err
 	}
-	if !fi.IsDir() {
+	if !lfi.IsDir() {
 		return "", fmt.Errorf("private directory %q is not a regular directory", candidate)
+	}
+	dirFile, err := os.Open(candidate)
+	if err != nil {
+		return "", err
+	}
+	defer dirFile.Close()
+	fi, err := dirFile.Stat()
+	if err != nil {
+		return "", err
+	}
+	if !fi.IsDir() || !os.SameFile(lfi, fi) {
+		return "", fmt.Errorf("private directory %q changed during verification", candidate)
 	}
 	if checkOwner && !isDirOwnedByCurrentUser(fi) {
 		return "", fmt.Errorf("private directory %q is not owned by current user", candidate)
 	}
-	if err := os.Chmod(candidate, 0o700); err != nil {
-		return "", err
+	if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o700 {
+		if err := dirFile.Chmod(0o700); err != nil {
+			return "", err
+		}
 	}
 	return candidate, nil
 }
@@ -1795,7 +1802,6 @@ func resolveBisyncWorkdir(requested string) string {
 		}
 	}
 	if tmpFallback, err := os.MkdirTemp("", "unifycloud-bisync-*"); err == nil {
-		_ = os.Chmod(tmpFallback, 0o700)
 		return tmpFallback
 	}
 	fallback := filepath.Join(os.TempDir(), fmt.Sprintf("unifycloud_bisync_%s", currentUserSuffix()))
@@ -1840,7 +1846,7 @@ func StartSyncInternal(srcRemote, srcPath, dstRemote, dstPath, syncMode string) 
 				return ResponseError(fmt.Errorf("destination path %q is not a directory", trimmedDst))
 			}
 		} else if os.IsNotExist(err) {
-			if mkErr := os.MkdirAll(trimmedDst, 0755); mkErr != nil {
+			if mkErr := os.MkdirAll(trimmedDst, 0o750); mkErr != nil {
 				return ResponseError(fmt.Errorf("failed to create destination directory %q: %w", trimmedDst, mkErr))
 			}
 		} else {
@@ -2972,7 +2978,7 @@ func TrimMemory(aggressive C.int) *C.char {
 //export FreeString
 func FreeString(str *C.char) {
 	if str != nil {
-		C.free(unsafe.Pointer(str))
+		C.uc_free_cstr(str)
 	}
 }
 

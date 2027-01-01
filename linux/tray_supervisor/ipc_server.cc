@@ -1,11 +1,15 @@
 #include "ipc_server.h"
 
+#include <fcntl.h>
 #include <gio/gunixsocketaddress.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 #include <cctype>
+#include <cerrno>
+#include <cstring>
 #include <memory>
 
 #include "tray_state_store.h"
@@ -32,18 +36,28 @@ std::string BuildSocketPath(const std::string& app_id) {
   if (g_mkdir_with_parents(dir.c_str(), 0700) != 0) {
     return "";
   }
+  const int dir_fd = openat(AT_FDCWD, dir.c_str(),
+                            O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+  if (dir_fd < 0) {
+    g_warning("[TraySupervisor] Refusing unsafe IPC socket directory: %s (%s)",
+              dir.c_str(), std::strerror(errno));
+    return "";
+  }
   struct stat st{};
-  if (lstat(dir.c_str(), &st) != 0 || !S_ISDIR(st.st_mode) ||
+  if (fstat(dir_fd, &st) != 0 || !S_ISDIR(st.st_mode) ||
       st.st_uid != getuid()) {
+    close(dir_fd);
     g_warning("[TraySupervisor] Refusing unsafe IPC socket directory: %s",
               dir.c_str());
     return "";
   }
-  if (chmod(dir.c_str(), 0700) != 0) {
-    g_warning("[TraySupervisor] Failed to chmod IPC socket directory: %s",
+  if (fchmod(dir_fd, 0700) != 0) {
+    close(dir_fd);
+    g_warning("[TraySupervisor] Failed to fchmod IPC socket directory: %s",
               dir.c_str());
     return "";
   }
+  close(dir_fd);
   return dir + "/tray-" + std::to_string(static_cast<long>(getpid())) + ".sock";
 }
 
@@ -109,27 +123,68 @@ bool IpcServer::Start(const std::string& app_id) {
   if (socket_path_.empty()) {
     return false;
   }
-  unlink(socket_path_.c_str());
-
-  g_autoptr(GSocketAddress) addr =
-      g_unix_socket_address_new(socket_path_.c_str());
-  service_ = g_socket_service_new();
-
-  g_autoptr(GError) error = nullptr;
-  const mode_t old_umask = umask(0077);
-  const gboolean bound = g_socket_listener_add_address(
-      G_SOCKET_LISTENER(service_), addr, G_SOCKET_TYPE_STREAM,
-      G_SOCKET_PROTOCOL_DEFAULT, nullptr, nullptr, &error);
-  umask(old_umask);
-  if (!bound) {
-    g_warning("[TraySupervisor] Failed to bind IPC socket %s: %s",
-              socket_path_.c_str(), error ? error->message : "unknown");
-    g_clear_object(&service_);
+  sockaddr_un addr_un{};
+  if (socket_path_.size() >= sizeof(addr_un.sun_path)) {
+    g_warning("[TraySupervisor] IPC socket path too long: %s",
+              socket_path_.c_str());
+    socket_path_.clear();
     return false;
   }
-  if (chmod(socket_path_.c_str(), 0600) != 0) {
-    g_warning("[TraySupervisor] Failed to chmod IPC socket %s",
-              socket_path_.c_str());
+  unlink(socket_path_.c_str());
+
+  const int sock_fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+  if (sock_fd < 0) {
+    g_warning("[TraySupervisor] Failed to create IPC socket: %s",
+              std::strerror(errno));
+    socket_path_.clear();
+    return false;
+  }
+  // Set permissions on the unbound AF_UNIX fd prior to bind() so the socket
+  // node is materialized with 0600 permissions atomically (no umask mutation
+  // or post-bind chmod TOCTOU window).
+  if (fchmod(sock_fd, 0600) != 0) {
+    g_warning("[TraySupervisor] Failed to fchmod IPC socket %s: %s",
+              socket_path_.c_str(), std::strerror(errno));
+    close(sock_fd);
+    socket_path_.clear();
+    return false;
+  }
+
+  addr_un.sun_family = AF_UNIX;
+  std::memcpy(addr_un.sun_path, socket_path_.c_str(), socket_path_.size() + 1);
+  if (bind(sock_fd, reinterpret_cast<const sockaddr*>(&addr_un),
+           sizeof(addr_un)) != 0) {
+    g_warning("[TraySupervisor] Failed to bind IPC socket %s: %s",
+              socket_path_.c_str(), std::strerror(errno));
+    close(sock_fd);
+    socket_path_.clear();
+    return false;
+  }
+  if (listen(sock_fd, 16) != 0) {
+    g_warning("[TraySupervisor] Failed to listen on IPC socket %s: %s",
+              socket_path_.c_str(), std::strerror(errno));
+    close(sock_fd);
+    unlink(socket_path_.c_str());
+    socket_path_.clear();
+    return false;
+  }
+
+  g_autoptr(GError) error = nullptr;
+  g_autoptr(GSocket) gsock = g_socket_new_from_fd(sock_fd, &error);
+  if (!gsock) {
+    g_warning("[TraySupervisor] Failed to wrap IPC socket fd %s: %s",
+              socket_path_.c_str(), error ? error->message : "unknown");
+    close(sock_fd);
+    unlink(socket_path_.c_str());
+    socket_path_.clear();
+    return false;
+  }
+
+  service_ = g_socket_service_new();
+  if (!g_socket_listener_add_socket(G_SOCKET_LISTENER(service_), gsock, nullptr,
+                                    &error)) {
+    g_warning("[TraySupervisor] Failed to attach IPC socket %s: %s",
+              socket_path_.c_str(), error ? error->message : "unknown");
     g_clear_object(&service_);
     unlink(socket_path_.c_str());
     socket_path_.clear();

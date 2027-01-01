@@ -133,13 +133,13 @@ class MainActivity : FlutterFragmentActivity() {
                     "isMeteredNetwork" -> result.success(isMeteredNetwork())
                     "renderPdfThumbnail" -> {
                         val args = call.arguments as? Map<*, *>
-                        val path = (args?.get("path") as? String)?.trim().orEmpty()
+                        val fileName = (args?.get("fileName") as? String)?.trim().orEmpty()
                         val maxDimension = ((args?.get("maxDimension") as? Number)?.toInt() ?: 256)
                             .coerceIn(64, 512)
-                        if (path.isEmpty()) {
+                        if (fileName.isEmpty()) {
                             result.success(null)
                         } else {
-                            renderPdfThumbnailAsync(path, maxDimension, result)
+                            renderPdfThumbnailAsync(fileName, maxDimension, result)
                         }
                     }
                     else -> result.notImplemented()
@@ -338,14 +338,14 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun renderPdfThumbnailAsync(
-        filePath: String,
+        fileName: String,
         maxDimension: Int,
         result: MethodChannel.Result
     ) {
         try {
             thumbnailExecutor.execute {
                 val bytes = try {
-                    renderPdfFirstPageJpeg(filePath, maxDimension)
+                    renderPdfFirstPageJpeg(fileName, maxDimension)
                 } catch (_: Throwable) {
                     null
                 }
@@ -368,13 +368,21 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
-    private fun renderPdfFirstPageJpeg(filePath: String, maxDimension: Int): ByteArray? {
-        val file = File(filePath)
-        if (!file.exists() || !file.isFile || !file.canRead()) {
+    private fun renderPdfFirstPageJpeg(rawName: String, maxDimension: Int): ByteArray? {
+        val base = File(cacheDir, "uc_pdf_render").canonicalFile
+        val safeName = File(rawName).name
+        if (safeName.isEmpty() || !safeName.endsWith(".pdf", ignoreCase = true)) {
+            return null
+        }
+        val candidate = File(base, safeName).canonicalFile
+        if (!candidate.path.startsWith(base.path + File.separator)) {
+            return null
+        }
+        if (!candidate.exists() || !candidate.isFile || !candidate.canRead()) {
             return null
         }
         return try {
-            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+            ParcelFileDescriptor.open(candidate, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
                 PdfRenderer(pfd).use { renderer ->
                     if (renderer.pageCount <= 0) {
                         return null

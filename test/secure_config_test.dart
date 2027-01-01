@@ -577,5 +577,58 @@ user = testuser
       expect(keyFile.existsSync(), isFalse);
       expect(recoveredStorage.isUsingFallback, isFalse);
     });
+
+    test('native dart:ffi OpenSSL UCV1 encrypt/decrypt round-trip rejects tampering', () async {
+      if (!Platform.isLinux) return;
+      final vaultDirPath = p.join(tempDir.path, 'vault_ffi');
+      final unavailable = PlatformException(
+        code: 'Libsecret error',
+        message: 'No Secret Service on bus',
+      );
+      final storage = ResilientLinuxSecureStorage(
+        primary: _ThrowingSecureStorage(unavailable),
+        isLinuxOverride: () => true,
+        fallbackDirPathOverride: vaultDirPath,
+        machineIdOverride: 'machine-ffi',
+      );
+      await storage.write(key: 'native_secret', value: 'hello-openssl-gcm');
+      expect(await storage.read(key: 'native_secret'), 'hello-openssl-gcm');
+
+      final key = Uint8List.fromList(List<int>.generate(32, (i) => i * 5 + 1));
+      final plain = Uint8List.fromList(utf8.encode('ucv1-ffi-payload'));
+      final blob = ResilientLinuxSecureStorage.encryptNativeUcv1(plain, key);
+      expect(ResilientLinuxSecureStorage.decryptNativeUcv1(blob, key), equals(plain));
+
+      // Flip magic byte -> must fail
+      final badMagic = Uint8List.fromList(blob)..[0] ^= 0x01;
+      expect(
+        () => ResilientLinuxSecureStorage.decryptNativeUcv1(badMagic, key),
+        throwsFormatException,
+      );
+      // Flip IV byte -> must fail
+      final badIv = Uint8List.fromList(blob)..[6] ^= 0x40;
+      expect(
+        () => ResilientLinuxSecureStorage.decryptNativeUcv1(badIv, key),
+        throwsFormatException,
+      );
+      // Flip GCM tag byte -> must fail
+      final badTag = Uint8List.fromList(blob)..[20] ^= 0x80;
+      expect(
+        () => ResilientLinuxSecureStorage.decryptNativeUcv1(badTag, key),
+        throwsFormatException,
+      );
+      // Flip ciphertext byte -> must fail
+      final badCt = Uint8List.fromList(blob)..[34] ^= 0x04;
+      expect(
+        () => ResilientLinuxSecureStorage.decryptNativeUcv1(badCt, key),
+        throwsFormatException,
+      );
+      // Wrong key -> must fail
+      final wrongKey = Uint8List.fromList(key)..[31] ^= 0xFF;
+      expect(
+        () => ResilientLinuxSecureStorage.decryptNativeUcv1(blob, wrongKey),
+        throwsFormatException,
+      );
+    });
   });
 }

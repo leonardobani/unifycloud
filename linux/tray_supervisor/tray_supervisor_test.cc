@@ -229,7 +229,7 @@ int ConnectUnixSocket(const std::string& path) {
 void TestIpcServerSecurityAndFraming(const fs::path& tmp_dir) {
   const fs::path runtime_dir = tmp_dir / "run";
   fs::create_directories(runtime_dir);
-  chmod(runtime_dir.c_str(), 0700);
+  fs::permissions(runtime_dir, fs::perms::owner_all, fs::perm_options::replace);
   setenv("XDG_RUNTIME_DIR", runtime_dir.c_str(), 1);
 
   int state_count = 0;
